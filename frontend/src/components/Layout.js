@@ -14,6 +14,7 @@ import {
   ChartNoAxesColumn,
   Settings,
   Layers,
+  LayoutDashboard,
   UserRound,
   LogOut,
   Bell,
@@ -36,6 +37,7 @@ const ICONS = {
   Activity,
   FileText,
   Users,
+  LayoutDashboard,
 };
 
 // ลิงก์เมนูหนึ่งรายการ — ใช้ร่วมกันทั้งเมนูหลักและเมนูผู้ดูแลระบบ

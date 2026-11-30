@@ -431,7 +431,17 @@ export const CheckSquare = createIcon(
   'CheckSquare'
 );
 
-// 38. FileText
+// 38. LayoutDashboard (บอร์ด / แดชบอร์ด — เส้นตัดกลางแบ่งพื้นที่ออกเป็นสี่ส่วน)
+export const LayoutDashboard = createIcon(
+  <>
+    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+    <path d="M3 9h18" />
+    <path d="M9 3v18" />
+  </>,
+  'LayoutDashboard'
+);
+
+// 39. FileText
 export const FileText = createIcon(
   <>
     <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />

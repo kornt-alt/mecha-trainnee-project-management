@@ -4,7 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Form } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
 import { createBlankBoard, loadBoards, saveBoards } from '../../utils/boardStore';
-import { Folder, Layers, Plus } from '../common/Icons';
+import { Folder, LayoutDashboard, Plus } from '../common/Icons';
 import '../../styles/boards.css';
 
 const SECTIONS = [
@@ -130,7 +130,7 @@ export default function BoardsOverview() {
             </div>
             {items.length === 0 ? (
               <div className="boards-empty" data-testid={`boards-empty-${section.key}`}>
-                <Layers size={28} className="boards-empty-icon" />
+                <LayoutDashboard size={28} className="boards-empty-icon" />
                 <p className="boards-empty-title">ยังไม่มีบอร์ด</p>
                 <p className="boards-empty-text">
                   {section.key === 'mine' ? 'สร้างบอร์ดใหม่เพื่อเริ่มทำงานบนแคนวาส' : 'บอร์ดที่เกี่ยวข้องจะแสดงที่นี่'}
@@ -149,7 +149,7 @@ export default function BoardsOverview() {
                       data-testid={`board-card-${board.id}`}
                     >
                       <div className="board-card-preview">
-                        <Layers size={30} className="board-card-preview-icon" />
+                        <LayoutDashboard size={30} className="board-card-preview-icon" />
                       </div>
                       <div className="board-card-body">
                         <div className="board-card-title">{board.title || 'Untitled board'}</div>
