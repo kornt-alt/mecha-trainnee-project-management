@@ -1,0 +1,56 @@
+/* frontend/src/components/workload.css — หน้าภาระงานของทีม (Workload.js) · สีระดับอยู่ที่ .workload-level-* ใน styles/tokens.css */
+/* เขียนใหม่ทั้งไฟล์: ของเดิมเป็นกราฟชั่วโมง / Matrix / Advisory ที่เลิกใช้แล้ว */
+
+.workload-kpi { gap: 2px; }
+
+.workload-toolbar { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+.workload-toolbar .form-select, .workload-toolbar .form-control { width: auto; min-width: 160px; flex: 1 1 160px; max-width: 260px; }
+.workload-view-toggle { margin-left: auto; }
+
+.workload-table-head, .workload-member-row {
+  display: grid;
+  grid-template-columns: minmax(150px, 1.4fr) minmax(170px, 1.7fr) minmax(130px, 1.3fr) repeat(5, minmax(52px, 0.55fr));
+  align-items: center;
+  gap: 10px;
+}
+.workload-table-head { padding: 6px 12px; font-size: 0.78rem; font-weight: 600; color: var(--muted, #64748b); border-bottom: 1px solid var(--line); }
+.workload-table .num { text-align: center; }
+.workload-member { border-bottom: 1px solid var(--line); }
+.workload-member-row { width: 100%; padding: 10px 12px; border: 0; background: transparent; text-align: left; color: var(--ink); }
+.workload-member-row:hover, .workload-member-row:focus-visible, .workload-member.is-expanded .workload-member-row { background: var(--blue-tint); }
+.workload-member-name, .workload-member-level { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.workload-member-name small, .workload-member-level small, .workload-member-row .num small { color: var(--muted, #64748b); font-size: 0.75rem; overflow-wrap: anywhere; }
+.workload-member-level .workload-level { align-self: flex-start; }
+
+.workload-member-tasks { list-style: none; margin: 0; padding: 4px 12px 12px 24px; display: flex; flex-direction: column; gap: 6px; }
+.workload-member-tasks button { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.workload-member-tasks button:hover, .workload-member-tasks button:focus-visible { border-color: var(--blue); }
+.workload-task-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.workload-task-meta { font-size: 0.8rem; color: var(--muted, #64748b); }
+.workload-member-empty { margin: 0; padding: 4px 24px 12px; font-size: 0.85rem; color: var(--muted, #64748b); }
+
+.workload-team-card { height: 100%; border: 1px solid var(--line); border-radius: 12px; padding: 14px; background: #fff; }
+.workload-team-card-name { font-size: 1rem; font-weight: 700; margin: 0; color: var(--ink); }
+.workload-team-card-emp { font-size: 0.8rem; color: var(--muted, #64748b); }
+.workload-team-levels { display: flex; flex-wrap: wrap; gap: 8px 12px; margin: 10px 0; font-size: 0.85rem; }
+.workload-team-members { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 4px; }
+.workload-team-member { display: flex; justify-content: space-between; align-items: center; gap: 8px; font-size: 0.85rem; }
+
+.workload-points { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.workload-points b { min-width: 34px; text-align: right; }
+.workload-points-track { position: relative; flex: 1; height: 8px; border-radius: 999px; background: #EEF2F7; }
+.workload-points-fill { position: absolute; inset: 0 auto 0 0; border-radius: 999px; background: var(--green); }
+.workload-points-fill.level-heavy { background: var(--amber); }
+.workload-points-fill.level-over { background: var(--red); }
+.workload-points-median { position: absolute; top: -3px; bottom: -3px; width: 2px; background: var(--ink); opacity: .55; }
+.workload-task-points { margin-left: 6px; font-size: 0.75rem; font-weight: 500; color: var(--muted, #64748b); }
+
+/* มือถือ: แถวเป็นการ์ด ตัวเลขเรียงเป็นแถวย่อยพร้อมป้ายชื่อคอลัมน์ */
+@media (max-width: 991px) {
+  .workload-table-head { display: none; }
+  .workload-member-row { grid-template-columns: 1fr 1fr; }
+  .workload-member-row .workload-points { grid-column: 1 / -1; }
+  .workload-member-row .num { display: flex; justify-content: space-between; text-align: left; font-size: 0.85rem; }
+  .workload-member-row .num::before { content: attr(data-label); color: var(--muted, #64748b); }
+  .workload-view-toggle { margin-left: 0; }
+}

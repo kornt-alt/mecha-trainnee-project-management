@@ -12,18 +12,116 @@
   --muted: #5B6B82;
   --blue: #1B4FA0;
   --blue-rgb: 27, 79, 160;
+  --blue-hover: #153E7E;
   --blue-tint: #EAF0F9;
   --red: #C42032;
   --red-rgb: 196, 32, 50;
+  --red-tint: #FDE8E8;
   --green: #1F7A4D;
   --green-rgb: 31, 122, 77;
+  --green-tint: #DEF7EC;
+  --amber: #D97706;
+  --amber-tint: #FEF3C7;
+
+  /* Project Workspace semantic colors keep status and priority pairs consistent. */
+  --workspace-bg: #F3F5FA;
+  --workspace-ink: #0F172A;
+  --workspace-muted: #475569;
+  --workspace-secondary-strong: #334155;
+  --workspace-blue: #2F5BD0;
+  --workspace-dark-blue: #16327D;
+  --workspace-purple: #6D5BE0;
+  --workspace-placeholder: #5B6678;
+  --workspace-success: #15803D;
+  --workspace-overdue: #B91C1C;
+  --workspace-control-border: #64748B;
+  --workspace-hover-bg: #F4F7FF;
+  --workspace-subtle-bg: #F8FAFC;
+  --workspace-attention-surface: #FFF5F6;
+  --workspace-progress-track: #E2E8F0;
+  --workspace-status-neutral-bg: #EEF2F7;
+  --workspace-status-neutral-fg: #334155;
+  --workspace-status-progress-bg: #E3ECFF;
+  --workspace-status-progress-fg: #1B3A8A;
+  --workspace-status-review-bg: #EEE8FF;
+  --workspace-status-review-fg: #4C2A99;
+  --workspace-status-review-legacy-fg: #92400E;
+  --workspace-status-done-bg: #DCFCE7;
+  --workspace-status-done-fg: #14532D;
+  --workspace-status-hold-bg: #FEF3C7;
+  --workspace-status-hold-fg: #7A3A06;
+  --workspace-status-cancelled-bg: #F1F5F9;
+  --workspace-status-cancelled-fg: #475569;
+  --workspace-priority-urgent-bg: #FEF2F2;
+  --workspace-priority-urgent-fg: #991B1B;
+  --workspace-priority-high-bg: #FFF7ED;
+  --workspace-priority-high-fg: #9A3412;
+  --workspace-priority-normal-bg: #EFF6FF;
+  --workspace-priority-normal-fg: #1D4ED8;
+  --workspace-priority-low-bg: #F8FAFC;
+  --workspace-priority-low-fg: #475569;
+  --workspace-priority-urgent-border: #FECACA;
+  --workspace-priority-high-border: #FED7AA;
+  --workspace-priority-normal-border: #BFDBFE;
+  --workspace-attention-overdue-bg: #FFE4E6;
+  --workspace-attention-overdue-fg: #8A1030;
+  --workspace-attention-review-bg: #EEE8FF;
+  --workspace-attention-review-fg: #4C2A99;
+  --workspace-attention-upcoming-bg: #FFEBC8;
+  --workspace-attention-upcoming-fg: #7A3A06;
+  --workspace-status-segment-neutral: #64748B;
+  --workspace-status-segment-progress: #2F5BD0;
+  --workspace-status-segment-review: #6D5BE0;
+  --workspace-status-segment-done: #15803D;
+  --workspace-avatar-bg: #DBEAFE;
+  --workspace-avatar-fg: #1E3A8A;
+  --workspace-date-bg: #FFE5EE;
+  --workspace-date-fg: #BE185D;
 
   --paper: #F7F8FA;
   --surface: #FFFFFF;
-  --line: #D3D9E3;
+  --line: #E2E8F0;
+  --line-strong: #CBD5E1;
 
+  /* ── Task Urgency Colors (UnfinishedTasks) ───────────────────────────── */
+  --task-urgent-overdue: #DC2626;
+  --task-urgent-overdue-tint: #FEF2F2;
+  --task-urgent-today: #EA580C;
+  --task-urgent-today-tint: #fff0e2;
+  --task-urgent-soon: #EAB308;
+  --task-urgent-soon-tint: #fff6e7;
+  --task-urgent-normal: #E5E7EB;
+
+  /* ── Chart Palette (พาเลตต์กราฟของ Dashboard) ─────────────────────────
+   * ระบบสีเดียวกันทั้ง Dashboard โดยอ้างอิงสีจาก Workload Progress Bar
+   * (legend ของ workload.css: normal #4E70DF · over #EF5555 · track #EDF2FA)
+   * ใช้ผ่าน src/utils/categoryColors.js และ var(--chart-*) เท่านั้น — ห้าม hardcode สีใน component
+   * น้ำเงิน = ตระกูลหลัก · เขียว = สำเร็จ · เหลืองอ่อน = รอ/วางแผน · แดง = ยกเลิก/เตือน · เทา = พักไว้
+   */
+  --chart-blue: #4E70DF;        /* Primary Blue — สีหลักตาม Workload (Normal Load) */
+  --chart-deep-blue: #35549E;   /* Deep Blue */
+  --chart-sky: #7B97E8;         /* Medium Blue */
+  --chart-teal: #16A6A1;        /* Teal */
+  --chart-green: #27AE75;       /* Green — สำเร็จ/เสร็จสิ้น */
+  --chart-purple: #8067D8;      /* Purple */
+  --chart-amber: #E5A52B;       /* Amber — รอดำเนินการ/วางแผน */
+  --chart-red: #EF5555;         /* Red — ยกเลิก/เตือน (โทนเดียวกับ Overcapacity ของ Workload) */
+  --chart-cyan: #279DD8;        /* Cyan */
+  --chart-indigo: #6256C9;      /* Indigo */
+  --chart-orange: #E87936;      /* Orange */
+  --chart-rose: #D95783;        /* Rose */
+  --chart-slate: #8492A6;       /* Slate Blue-Grey */
+  --chart-blue-grey: #71869E;   /* Blue Grey — พักไว้/neutral */
+  --chart-track: #EDF2FA;       /* Track — พื้นหลังแถบ progress (โทนเดียวกับ Workload Track) */
+  --chart-border: #DCE4F1;      /* Border — เส้นขอบ/เส้นกริดของกราฟ */
+  --chart-text: #344054;        /* Text — สีตัวหนังสือบนกราฟ */
+
+  --radius-sm: 6px;
   --radius: 8px;
+  --radius-lg: 12px;
   --font: 'Prompt', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --shadow-subtle: 0 1px 3px rgba(11, 31, 58, 0.05), 0 1px 2px rgba(11, 31, 58, 0.03);
+  --shadow-card: 0 4px 12px rgba(11, 31, 58, 0.05);
 
   /* ── override ตัวแปรของ bootstrap ให้เข้าธีม ─────────────────────────── */
   --bs-body-font-family: var(--font);
@@ -76,3 +174,25 @@
   --bs-btn-hover-bg: #A41A2A;
   --bs-btn-hover-border-color: #A41A2A;
 }
+
+/* ── สุขภาพโปรเจกต์ (utils/executiveMetrics.js projectHealth · ชื่อใน utils/labels.js PROJECT_HEALTH_LABELS) ── */
+.health-badge { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; border: 1px solid transparent; }
+.health-badge::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.health-on_track { color: var(--green); background: var(--green-tint); }
+.health-at_risk { color: #92400E; background: var(--amber-tint); }
+.health-late { color: var(--red); background: var(--red-tint); }
+.health-done { color: var(--muted, #64748b); background: #F1F5F9; }
+/* งานที่แจ้งติดปัญหา (task.blocked) */
+.task-blocked-badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 0.75rem; font-weight: 600; color: var(--red); background: var(--red-tint); }
+/* ระดับภาระงานต่อคน (utils/workload.js · ชื่อใน utils/labels.js WORKLOAD_LEVEL_LABELS) */
+.workload-level { display: inline-flex; align-items: center; gap: 4px; padding: 2px 10px; border-radius: 999px; font-size: 0.78rem; font-weight: 600; white-space: nowrap; }
+.workload-level::before { content: ''; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.workload-level-over { color: var(--red); background: var(--red-tint); }
+.workload-level-heavy { color: #92400E; background: var(--amber-tint); }
+.workload-level-normal { color: var(--green); background: var(--green-tint); }
+.workload-level-free { color: var(--muted, #64748b); background: #F1F5F9; }
+/* ป้ายขนาดงาน (task.size · WorkspaceTaskMetadata) */
+.task-size-badge { display: inline-flex; align-items: center; padding: 1px 8px; border-radius: 999px; font-size: 0.72rem; font-weight: 600; color: #334155; background: #F1F5F9; border: 1px solid #E2E8F0; }
+
+/* ป้าย "ปิดบัญชี" ข้างชื่อคนที่ถูกปิดบัญชีแล้ว (งาน / ทีมเดิมยังแสดงชื่อ) */
+.inactive-person-badge { display: inline-block; margin-left: 6px; padding: 0 6px; border-radius: 6px; background: #f1f5f9; color: #64748b; font-size: 0.7rem; font-weight: 600; vertical-align: middle; }

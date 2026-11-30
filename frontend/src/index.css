@@ -5,53 +5,842 @@ body {
   font-family: var(--font);
   background: var(--paper);
   color: var(--ink);
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
 }
 
-/* ── โครงหน้า: sidebar ซ้าย + เนื้อหา ─────────────────────────────────── */
+/* ── โครงสร้างหลัก (App Shell) ────────────────────────────────────────── */
 
 .app-shell {
   display: flex;
   min-height: 100vh;
+  background: var(--paper);
 }
 
 .app-sidebar {
-  width: 220px;
+  width: 240px;
   flex-shrink: 0;
   background: var(--surface);
   border-right: 1px solid var(--line);
-  padding: 20px 12px;
+  padding: 20px 14px;
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  overflow-y: auto;
+  z-index: 100;
 }
 
 .app-brand {
-  font-weight: 600;
-  color: var(--blue);
-  font-size: 1.1rem;
-  padding: 0 10px 16px;
+  padding: 4px 8px 16px;
+  margin-bottom: 16px;
   border-bottom: 1px solid var(--line);
-  margin-bottom: 12px;
+  color: var(--ink);
 }
 
-.app-nav a {
-  display: block;
-  padding: 8px 10px;
+.app-brand-icon {
+  width: 36px;
+  height: 36px;
+  background: var(--blue-tint);
+  border-radius: var(--radius);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.brand-title {
+  font-weight: 600;
+  font-size: 1.05rem;
+  color: var(--blue);
+  letter-spacing: -0.2px;
+}
+
+.app-nav {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+/* กลุ่มเมนูผู้ดูแลระบบ — แยกจากเมนูหลักด้วยเส้นคั่นและหัวข้อเล็ก */
+.app-nav-admin {
+  margin-top: 16px;
+  padding-top: 12px;
+  border-top: 1px solid var(--line);
+}
+
+.app-nav-section-title {
+  padding: 0 12px 4px;
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+}
+
+.app-nav-link {
+  display: flex;
+  align-items: center;
+  padding: 9px 12px;
   border-radius: var(--radius);
   color: var(--ink);
   text-decoration: none;
+  font-size: 0.92rem;
+  font-weight: 400;
+  transition: all 0.15s ease-in-out;
 }
 
-.app-nav a:hover {
+.app-nav-link:hover {
+  background: var(--blue-tint);
+  color: var(--blue);
+}
+
+.app-nav-link.active {
+  background: var(--blue) !important;
+  color: #FFFFFF !important;
+  font-weight: 500;
+  box-shadow: 0 2px 6px rgba(27, 79, 160, 0.2);
+}
+
+.app-nav-link.active .nav-icon {
+  color: #FFFFFF !important;
+}
+
+.nav-icon {
+  flex-shrink: 0;
+  color: var(--muted);
+  transition: color 0.15s ease-in-out;
+}
+
+.app-nav-link:hover .nav-icon {
+  color: var(--blue);
+}
+
+.app-sidebar-footer {
+  padding: 12px 8px 4px;
+  background: transparent;
+}
+
+.system-org {
+  font-size: 0.85rem;
+}
+
+.system-sub {
+  font-size: 0.75rem;
+}
+
+.version-tag {
+  display: inline-block;
+  font-size: 0.7rem;
+  padding: 1px 6px;
+  background: #F1F5F9;
+  border: 1px solid var(--line);
+  border-radius: 4px;
+  color: var(--muted);
+  font-family: monospace;
+}
+
+/* ── เมนูโปรไฟล์ผู้ใช้ด้านล่างแถบ Sidebar ──────────────────────────────── */
+
+.sidebar-profile-dropdown {
+  width: 100%;
+}
+
+.sidebar-profile-btn {
+  width: 100%;
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius) !important;
+  padding: 8px 10px !important;
+  display: flex !important;
+  align-items: center !important;
+  justify-content: space-between !important;
+  color: var(--ink) !important;
+  box-shadow: none !important;
+  transition: all 0.15s ease-in-out;
+}
+
+.sidebar-profile-btn:hover,
+.sidebar-profile-btn:focus,
+.sidebar-profile-btn:active {
+  background: var(--blue-tint) !important;
+  border-color: var(--blue-tint) !important;
+}
+
+.sidebar-profile-btn::after {
+  margin-left: 6px !important;
+  color: var(--muted);
+  flex-shrink: 0;
+}
+
+.sidebar-profile-menu {
+  width: 100%;
+  min-width: 212px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  padding: 6px 0;
+  margin-bottom: 8px !important;
+}
+
+/* ── พื้นที่หลักและ Header ────────────────────────────────────────────── */
+
+.app-main-wrapper {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.app-header {
+  height: 64px;
+  background: var(--surface);
+  border-bottom: 1px solid var(--line);
+  padding: 0 28px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  position: sticky;
+  top: 0;
+  z-index: 90;
+}
+
+.system-pill {
+  font-size: 0.8rem;
+  font-weight: 500;
+  color: var(--muted);
+  background: var(--paper);
+  padding: 4px 10px;
+  border-radius: 20px;
+  border: 1px solid var(--line);
+}
+
+.header-right {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+}
+
+.header-clock-container {
+  position: relative;
+  display: inline-flex;
+}
+
+.header-clock-btn {
+  /* ล็อกขนาดปุ่มคงที่ทุกสถานะ (เปิด/ปิด เวลาเดิน ปุ่ม active) เพราะข้อความวันที่กว้างไม่เท่ากันแต่ละวัน */
+  width: 250px;
+  height: 34px;
+  min-width: 250px;
+  min-height: 34px;
+  flex-shrink: 0;
+  justify-content: center;
+  white-space: nowrap;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  border-radius: 20px;
+  padding: 6px 12px;
+  font-size: 0.82rem;
+  font-family: inherit;
+  color: var(--ink);
+  cursor: pointer;
+  transition: all 0.2s cubic-bezier(0.16, 1, 0.3, 1);
+  user-select: none;
+}
+
+.header-clock-btn:hover {
+  background: var(--blue-tint);
+  border-color: var(--blue);
+  color: var(--blue);
+  box-shadow: 0 2px 8px rgba(27, 79, 160, 0.1);
+}
+
+.header-clock-btn.active {
+  background: var(--blue-tint);
+  border-color: var(--blue);
+  color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(27, 79, 160, 0.15);
+}
+
+.clock-chevron {
+  color: var(--muted);
+  transition: transform 0.28s cubic-bezier(0.34, 1.56, 0.64, 1), color 0.2s ease;
+  margin-left: 2px;
+}
+
+.clock-chevron.rotate-180 {
+  transform: rotate(180deg);
+  color: var(--blue);
+}
+
+.clock-icon {
+  color: var(--blue);
+  transition: transform 0.2s ease;
+}
+
+/* ไอคอนนาฬิกาและหัวลูกศรต้องไม่ถูกบีบ เพื่อให้อยู่ตำแหน่งเดิมเสมอ */
+.clock-icon,
+.clock-chevron {
+  flex-shrink: 0;
+}
+
+.header-clock-btn:hover .clock-icon {
+  transform: scale(1.1);
+}
+
+.clock-date {
+  /* คอลัมน์วันที่กว้างคงที่และจัดกึ่งกลาง เพื่อให้ตัวคั่น เวลา และไอคอนไม่ขยับเมื่อข้อความวันที่เปลี่ยนความยาว */
+  width: 78px;
+  flex: 0 0 78px;
+  text-align: center;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-divider {
+  color: var(--line-strong);
+  margin: 0 2px;
+  flex-shrink: 0;
+}
+
+/* ฟอนต์ Prompt ไม่มี tabular figures จริง (วัดจากเบราว์เซอร์: กว้างเปลี่ยนตามตัวเลข)
+   จึงล็อกช่องเวลากว้างคงที่ 64px และจัดกึ่งกลาง เพื่อไม่ให้ทั้งแถวขยับทุกวินาที */
+.clock-time {
+  width: 64px;
+  flex: 0 0 64px;
+  text-align: center;
+  font-weight: 600;
+  color: var(--blue);
+}
+
+/* ── ปฏิทินแบบเต็ม (Calendar Dropdown) พร้อมแอนิเมชันนุ่มนวล ─────────────────── */
+
+@keyframes calendarSlideDownFade {
+  0% {
+    opacity: 0;
+    transform: translateY(-10px) scale(0.96);
+    filter: blur(2px);
+  }
+  60% {
+    transform: translateY(2px) scale(1.005);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+    filter: blur(0);
+  }
+}
+
+.calendar-dropdown-menu {
+  position: absolute;
+  top: calc(100% + 10px);
+  right: 0;
+  width: 370px;
+  max-width: 92vw;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  box-shadow: 0 16px 40px -6px rgba(11, 31, 58, 0.14), 0 4px 16px rgba(11, 31, 58, 0.06);
+  z-index: 1060;
+  overflow: hidden;
+  animation: calendarSlideDownFade 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  transform-origin: top right;
+}
+
+/* ส่วนหัวนาฬิกาเรียลไทม์ด้านบนสุดของปฏิทิน */
+.calendar-clock-banner {
+  background: linear-gradient(135deg, #F0F4FA 0%, #FFFFFF 100%);
+  border-bottom: 1px solid var(--line);
+  padding: 12px 16px 10px;
+}
+
+.live-clock-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: var(--green);
+  display: inline-block;
+  box-shadow: 0 0 0 0 rgba(31, 122, 77, 0.6);
+  animation: liveDotPulse 2s infinite cubic-bezier(0.4, 0, 0.6, 1);
+}
+
+@keyframes liveDotPulse {
+  0% {
+    box-shadow: 0 0 0 0 rgba(31, 122, 77, 0.7);
+  }
+  70% {
+    box-shadow: 0 0 0 6px rgba(31, 122, 77, 0);
+  }
+  100% {
+    box-shadow: 0 0 0 0 rgba(31, 122, 77, 0);
+  }
+}
+
+.live-clock-digits {
+  font-size: 1.18rem;
+  font-weight: 700;
+  color: var(--blue);
+  letter-spacing: -0.3px;
+  font-variant-numeric: tabular-nums;
+}
+
+.live-clock-unit {
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--muted);
+}
+
+.live-clock-tz {
+  font-size: 0.68rem;
+  background: var(--surface);
+  border: 1px solid var(--line);
+  padding: 2px 7px;
+  border-radius: 10px;
+  font-weight: 500;
+}
+
+.live-clock-subtext {
+  font-size: 0.78rem;
+  color: var(--ink);
+  font-weight: 500;
+}
+
+/* แถบนำทางเดือนและปี */
+.calendar-header-nav {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.calendar-nav-btn {
+  width: 28px;
+  height: 28px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+  background: var(--surface);
+  color: var(--ink);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0;
+  cursor: pointer;
+  transition: all 0.16s ease;
+}
+
+.calendar-nav-btn:hover {
+  background: var(--blue-tint);
+  border-color: var(--blue);
+  color: var(--blue);
+  transform: scale(1.08);
+}
+
+.calendar-month-title-wrap {
+  flex-grow: 1;
+  text-align: center;
+}
+
+.calendar-month-title-btn {
+  background: transparent;
+  border: none;
+  font-family: inherit;
+  font-weight: 600;
+  font-size: 0.95rem;
+  color: var(--ink);
+  padding: 4px 8px;
+  border-radius: var(--radius-sm);
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  transition: all 0.15s ease;
+}
+
+.calendar-month-title-btn:hover {
+  background: var(--blue-tint);
+  color: var(--blue);
+}
+
+.calendar-year-be {
+  color: var(--blue);
+  font-weight: 700;
+}
+
+.calendar-year-ce {
+  font-size: 0.75rem;
+  font-weight: 400;
+}
+
+.calendar-today-btn {
+  background: var(--blue-tint);
+  color: var(--blue);
+  border: 1px solid transparent;
+  font-family: inherit;
+  font-size: 0.74rem;
+  font-weight: 600;
+  padding: 4px 9px;
+  border-radius: 14px;
+  cursor: pointer;
+  display: flex;
+  align-items: center;
+  transition: all 0.15s ease;
+}
+
+.calendar-today-btn:hover {
+  background: var(--blue);
+  color: #FFFFFF;
+}
+
+/* เมนูเลือกเดือน/ปีแบบเร็ว (Quick Selector) */
+.calendar-quick-selector {
+  background: #FAFBFD;
+  border-bottom: 1px solid var(--line);
+  padding: 10px 12px;
+}
+
+.quick-months-grid {
+  display: grid;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
+}
+
+.quick-month-btn {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  font-family: inherit;
+  font-size: 0.75rem;
+  padding: 6px 2px;
+  color: var(--ink);
+  cursor: pointer;
+  text-align: center;
+  transition: all 0.14s ease;
+}
+
+.quick-month-btn:hover {
+  background: var(--blue-tint);
+  border-color: var(--blue);
+  color: var(--blue);
+}
+
+.quick-month-btn.active {
+  background: var(--blue);
+  border-color: var(--blue);
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+/* หัวตารางวันในสัปดาห์ (อา - ส) */
+.calendar-weekdays-row {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  padding: 8px 12px 4px;
+  text-align: center;
+}
+
+.calendar-weekday-cell {
+  font-size: 0.74rem;
+  font-weight: 600;
+  color: var(--muted);
+  padding: 4px 0;
+}
+
+.calendar-weekday-cell.weekend-sun {
+  color: var(--red);
+}
+
+.calendar-weekday-cell.weekend-sat {
+  color: var(--blue);
+}
+
+/* ตารางวัน (Grid) */
+.calendar-days-grid {
+  display: grid;
+  grid-template-columns: repeat(7, 1fr);
+  gap: 4px;
+  padding: 4px 12px 10px;
+}
+
+.calendar-day-btn {
+  aspect-ratio: 1;
+  border-radius: 8px;
+  border: 1px solid transparent;
+  background: transparent;
+  font-family: inherit;
+  font-size: 0.82rem;
+  font-weight: 500;
+  color: var(--ink);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  padding: 0;
+  transition: all 0.18s cubic-bezier(0.16, 1, 0.3, 1);
+}
+
+.calendar-day-btn:hover {
+  background: var(--blue-tint);
+  color: var(--blue);
+  transform: scale(1.12);
+  z-index: 2;
+}
+
+.calendar-day-btn.other-month {
+  opacity: 0.32;
+}
+
+.calendar-day-btn.is-today {
+  border: 2px solid var(--blue);
+  color: var(--blue);
+  font-weight: 700;
+  background: rgba(27, 79, 160, 0.04);
+}
+
+.calendar-day-btn.is-selected {
+  background: var(--blue) !important;
+  color: #FFFFFF !important;
+  font-weight: 700;
+  border-color: var(--blue);
+  box-shadow: 0 3px 8px rgba(27, 79, 160, 0.32);
+  transform: scale(1.08);
+  z-index: 3;
+}
+
+.task-indicator-dot {
+  width: 5px;
+  height: 5px;
+  border-radius: 50%;
+  margin-top: 1px;
+}
+
+.task-indicator-dot.dot-urgent {
+  background: var(--red);
+}
+
+.task-indicator-dot.dot-normal {
+  background: var(--blue);
+}
+
+.calendar-day-btn.is-selected .task-indicator-dot {
+  background: #FFFFFF;
+}
+
+/* แถบรายละเอียดวันที่เลือกด้านล่าง */
+.calendar-footer-panel {
+  background: #F8FAFC;
+  border-top: 1px solid var(--line);
+  padding: 10px 14px;
+}
+
+.selected-date-badge {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.today-chip {
+  font-size: 0.68rem;
+  font-weight: 600;
+  padding: 1px 6px;
+  border-radius: 10px;
+  background: var(--green-tint);
+  color: var(--green);
+}
+
+.selected-today-link {
+  font-size: 0.72rem;
+  color: var(--blue);
+  font-weight: 500;
+}
+
+.selected-today-link:hover {
+  text-decoration: underline !important;
+}
+
+.selected-tasks-container {
+  max-height: 120px;
+  overflow-y: auto;
+}
+
+.calendar-task-item {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 5px 8px;
+  font-size: 0.74rem;
+  transition: all 0.14s ease;
+}
+
+.calendar-task-item:hover {
+  border-color: var(--blue);
   background: var(--blue-tint);
 }
 
-.app-nav a.active {
-  background: var(--blue);
-  color: #fff;
+.calendar-task-title {
+  font-weight: 500;
+  color: var(--ink);
+}
+
+.calendar-task-project {
+  font-size: 0.68rem;
+  color: var(--muted);
+}
+
+.calendar-task-badge {
+  font-size: 0.66rem;
+  font-weight: 500;
+  padding: 2px 6px;
+  white-space: nowrap;
+}
+
+.no-tasks-state {
+  font-size: 0.74rem;
+}
+
+.header-icon-btn {
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 50% !important;
+  width: 38px;
+  height: 38px;
+  padding: 0 !important;
+  display: flex !important;
+  align-items: center;
+  justify-content: center;
+  color: var(--ink) !important;
+}
+
+.header-icon-btn::after {
+  display: none !important;
+}
+
+.header-icon-btn:hover {
+  background: var(--blue-tint) !important;
+  color: var(--blue) !important;
+  border-color: var(--blue-tint) !important;
+}
+
+.notification-badge {
+  position: absolute;
+  top: -2px;
+  right: -2px;
+  background: var(--red);
+  color: #FFFFFF;
+  border-radius: 10px;
+  padding: 1px 5px;
+  font-size: 0.65rem;
+  font-weight: 600;
+  line-height: 1.2;
+  border: 2px solid var(--surface);
+}
+
+.notifications-menu {
+  width: 320px;
+  max-width: 90vw;
+  border-radius: var(--radius-lg);
+  border: 1px solid var(--line);
+  padding: 0;
+  margin-top: 8px !important;
+}
+
+.notifications-header {
+  background: #FAFAFA;
+}
+
+.notifications-list {
+  max-height: 280px;
+  overflow-y: auto;
+}
+
+.notification-item {
+  transition: background 0.15s;
+}
+
+.notification-item.unread {
+  background: #F8FAFC;
+}
+
+.notification-item:hover {
+  background: var(--blue-tint);
+}
+
+.notification-title {
+  font-size: 0.82rem;
+  color: var(--ink);
+}
+
+.notification-time {
+  font-size: 0.72rem;
+  color: var(--muted);
+}
+
+.mark-read-btn {
+  font-size: 0.75rem;
+  color: var(--blue);
+}
+
+.user-profile-btn {
+  background: var(--surface) !important;
+  border: 1px solid var(--line) !important;
+  border-radius: 30px !important;
+  padding: 3px 12px 3px 4px !important;
+  display: flex !important;
+  align-items: center;
+  gap: 10px;
+  color: var(--ink) !important;
+}
+
+.user-profile-btn::after {
+  margin-left: 4px !important;
+  color: var(--muted);
+}
+
+.user-profile-btn:hover {
+  background: var(--paper) !important;
+  border-color: var(--line-strong) !important;
+}
+
+.user-avatar {
+  width: 32px;
+  height: 32px;
+  border-radius: 50%;
+  background: var(--blue-tint);
+  color: var(--blue);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.user-name {
+  font-size: 0.85rem;
+  font-weight: 600;
+  line-height: 1.2;
+  color: var(--ink);
+}
+
+.user-role {
+  font-size: 0.72rem;
+  color: var(--muted);
+  line-height: 1.2;
+}
+
+.user-menu {
+  min-width: 200px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  padding: 6px 0;
+  margin-top: 8px !important;
+}
+
+.user-menu-header {
+  background: #FAFAFA;
 }
 
 .app-main {
+  padding: 24px 28px;
   flex: 1;
-  min-width: 0;
-  padding: 24px;
 }
 
 .page-title {
@@ -61,17 +850,847 @@ body {
   margin-bottom: 16px;
 }
 
-/* จอแคบ: sidebar ขึ้นไปอยู่บน */
-@media (max-width: 768px) {
-  .app-shell { flex-direction: column; }
-  .app-sidebar { width: auto; border-right: 0; border-bottom: 1px solid var(--line); padding: 12px; }
-  .app-nav { display: flex; gap: 4px; flex-wrap: wrap; }
-  .app-main { padding: 16px; }
+/* ── ส่วนต้อนรับ (Welcome Banner) ─────────────────────────────────────── */
+
+.welcome-banner {
+  background: linear-gradient(135deg, var(--blue) 0%, #153E7E 100%);
+  border-radius: var(--radius-lg);
+  padding: 24px 28px;
+  color: #FFFFFF;
+  box-shadow: 0 4px 14px rgba(27, 79, 160, 0.15);
 }
 
-/* ── สีสถานะ project — ⚠️ ชื่อคลาสตาม key ใน PROJECT_STATUSES (utils/config.js) ──
- * ใช้คู่กับ .status-badge (ป้าย) หรือ .status-select (dropdown ในตาราง)
- * ⚠️ ใช้ background-color ไม่ใช่ background — shorthand ล้างลูกศรของ form-select ทิ้ง */
+.welcome-tag {
+  background: rgba(255, 255, 255, 0.18);
+  color: #FFFFFF;
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-size: 0.75rem;
+  font-weight: 500;
+}
+
+.welcome-title {
+  font-weight: 600;
+  color: #FFFFFF;
+}
+
+.welcome-subtitle {
+  color: rgba(255, 255, 255, 0.9);
+  font-size: 0.92rem;
+  line-height: 1.5;
+  max-width: 650px;
+}
+
+.welcome-stats-pill {
+  border-radius: var(--radius);
+  min-width: 190px;
+}
+
+.alert-sample-mode {
+  background-color: #F0F7FF;
+  border-color: #BFDBFE;
+  color: #1E40AF;
+}
+
+/* ── การ์ดสรุปข้อมูล (Summary Cards) ─────────────────────────────────── */
+
+.summary-card {
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-lg) !important;
+  background: var(--surface) !important;
+  transition: transform 0.18s ease, box-shadow 0.18s ease;
+}
+
+.summary-card:hover {
+  transform: translateY(-2px);
+  box-shadow: 0 6px 16px rgba(11, 31, 58, 0.08) !important;
+}
+
+.summary-card-title {
+  color: var(--muted);
+}
+
+.summary-card-value {
+  font-size: 1.85rem;
+  color: var(--ink);
+  line-height: 1;
+}
+
+.summary-card-icon-wrap {
+  width: 38px;
+  height: 38px;
+  border-radius: 10px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ── Dashboard: Monthly Project Cost Overview ─────────────────────────── */
+.monthly-cost-card { border: 1px solid var(--line) !important; border-radius: var(--radius-lg) !important; background: var(--surface) !important; overflow: hidden; }
+.monthly-cost-header { background: var(--surface) !important; }
+.cost-mock-badge { background: var(--blue-tint) !important; color: var(--blue) !important; border: 1px solid rgba(var(--blue-rgb), .22); font-weight: 600; }
+.cost-month-select { min-width: 164px; border-color: var(--line); color: var(--ink); }
+.cost-month-select:focus { border-color: var(--blue); box-shadow: 0 0 0 .2rem rgba(var(--blue-rgb), .15); }
+.cost-metric { height: 100%; border-left: 3px solid var(--blue); background: var(--paper); border-radius: var(--radius); padding: 12px 14px; display: flex; flex-direction: column; gap: 3px; }
+.cost-metric > span, .cost-metric small { color: var(--muted); font-size: .77rem; }
+.cost-metric strong { color: var(--ink); font-size: 1.05rem; line-height: 1.35; }
+.cost-change-increase { color: var(--red) !important; }
+.cost-change-decrease { color: var(--green) !important; }
+.cost-chart-section { min-width: 0; }
+.cost-chart-section h3 { margin: 0; color: var(--ink); font-size: .95rem; font-weight: 600; }
+.cost-chart-svg { display: block; width: 100%; height: auto; min-height: 190px; overflow: visible; }
+.cost-grid-line { stroke: var(--line); stroke-width: 1; stroke-dasharray: 3 3; }
+.cost-axis-label, .cost-project-label { fill: var(--muted); font-size: 11px; font-family: var(--font); }
+.cost-project-label { fill: var(--ink); font-weight: 600; }
+.cost-bar { fill: var(--blue); transition: opacity .15s ease; }
+.cost-bar:hover { opacity: .72; }
+.cost-trend-line { fill: none; stroke: var(--blue); stroke-width: 3; stroke-linecap: round; stroke-linejoin: round; }
+.cost-trend-dot { fill: var(--surface); stroke: var(--blue); stroke-width: 3; cursor: help; }
+.cost-trend-dot:hover { fill: var(--blue); }
+.cost-empty-state { color: var(--muted); background: var(--paper); border-radius: var(--radius); padding: 54px 16px; text-align: center; margin: 0; }
+@media (max-width: 991.98px) { .trend-section { padding-top: 16px; border-top: 1px solid var(--line); } }
+@media (max-width: 480px) { .cost-month-select { min-width: 146px; } .cost-metric strong { font-size: .98rem; } }
+
+.card-icon-blue {
+  background: var(--blue-tint);
+  color: var(--blue);
+}
+
+.card-icon-amber {
+  background: var(--amber-tint);
+  color: var(--amber);
+}
+
+.card-icon-green {
+  background: var(--green-tint);
+  color: var(--green);
+}
+
+.card-icon-red {
+  background: var(--red-tint);
+  color: var(--red);
+}
+
+/* ── ตารางงานที่ยังไม่เสร็จ (Unfinished Tasks) ────────────────────────── */
+
+.unfinished-tasks-card {
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-lg) !important;
+  background: var(--surface) !important;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* เดสก์ท็อป: การ์ดสูงคงที่ 600px ไม่ขยายตามจำนวนงาน — ลิสต์เลื่อนภายในแทน */
+@media (min-width: 992px) {
+  .unfinished-tasks-card {
+    height: 600px;
+  }
+}
+
+.unfinished-tasks-card > .card-header {
+  flex-shrink: 0;
+}
+
+.unfinished-tasks-card > .card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* ── Dashboard: Project Category Treemap ─────────────────────────────── */
+.category-treemap-card {
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-lg) !important;
+  background: var(--surface) !important;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+/* เดสก์ท็อป: การ์ดสูงคงที่ 600px เท่ากับ UnfinishedTasks ไม่ขยายตามจำนวนโปรเจกต์ */
+@media (min-width: 992px) {
+  .category-treemap-card {
+    height: 600px !important;
+    max-height: 600px !important;
+  }
+}
+
+/* แท็บเล็ตและมือถือ: จำกัดความสูงคงที่เพื่อให้ตารางเลื่อนภายใน ไม่ดัน Dashboard ยาวตามจำนวนโปรเจกต์ */
+@media (max-width: 991.98px) {
+  .category-treemap-card {
+    height: 520px !important;
+    max-height: 520px !important;
+  }
+}
+
+@media (max-width: 575.98px) {
+  .category-treemap-card {
+    height: 480px !important;
+    max-height: 480px !important;
+  }
+}
+
+.category-treemap-card > .card-header {
+  flex-shrink: 0;
+}
+
+.category-treemap-card > .card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+}
+
+.category-treemap {
+  display: grid;
+  flex: 1 1 auto;
+  min-height: 0;
+  height: 100%;
+  gap: 6px;
+  overflow: hidden;
+  border-radius: var(--radius);
+  background: var(--paper);
+}
+.category-treemap-column { display: flex; min-width: 0; flex-direction: column; gap: 6px; }
+.category-treemap-tile { min-height: 0; display: flex; align-items: flex-end; padding: 12px; overflow: hidden; border-radius: 6px; color: #FFFFFF; box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .14); }
+.category-tile-content { display: flex; min-width: 0; flex-direction: column; gap: 2px; text-shadow: 0 1px 2px rgba(11, 31, 58, .25); }
+.category-tile-name { font-size: .84rem; font-weight: 600; line-height: 1.25; }
+.category-tile-detail { font-size: .72rem; opacity: .9; }
+.category-treemap-tile-compact .category-tile-content { display: none; }
+.category-treemap-empty { min-height: 0; flex: 1 1 auto; padding: 20px; }
+@media (max-width: 575.98px) { .category-treemap { gap: 4px; } .category-treemap-column { gap: 4px; } .category-treemap-tile { padding: 8px; } .category-tile-name { font-size: .74rem; } .category-tile-detail { font-size: .65rem; } }
+
+/* ── Interactive Treemap: hover / tooltip / focus ────────────────────── */
+/* ปิด overflow ตอน hover เพื่อให้ tooltip ล้นออกนอก tile ได้ (เลื่อนขึ้นเล็กน้อยเป็น animation แทนการขยายขนาด จึงไม่เลื่อน layout) */
+.category-treemap-tile { position: relative; transition: transform .15s ease, filter .15s ease, background-color .15s ease; }
+.category-treemap-tile[role="button"] { cursor: pointer; }
+.category-treemap-tile-hover { overflow: visible !important; z-index: 2; transform: translateY(-2px); filter: brightness(1.08); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .3), 0 4px 10px rgba(11, 31, 58, .25); }
+.category-treemap-tile[role="button"]:focus-visible { outline: 2px solid #FFFFFF; outline-offset: -4px; }
+.category-treemap-tooltip {
+  position: absolute;
+  left: 8px;
+  right: 8px;
+  bottom: calc(100% + 6px);
+  display: flex;
+  flex-direction: column;
+  gap: 1px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  background: var(--ink);
+  color: #FFFFFF;
+  font-size: .72rem;
+  line-height: 1.3;
+  box-shadow: var(--shadow-card);
+  pointer-events: none;
+  white-space: nowrap;
+}
+.category-treemap-tooltip-name { font-weight: 600; font-size: .78rem; }
+/* tooltip ชิดขอบบนของการ์ด — ติดกับ tile แทนการลอยเหนือ เพื่อไม่ถูก overflow: hidden ของ card ตัด */
+.category-treemap-tile:first-child .category-treemap-tooltip { bottom: auto; top: 6px; }
+
+/* ── Treemap: Category Detail Mode (tabs + ตารางโปรเจกต์เต็มความกว้าง) ── */
+/* boundary ชัดเจนในการ์ด — เนื้อหาไม่แนบขอบการ์ดด้านนอก (Card.Body p-3 + padding ในนี้) */
+.category-detail {
+  display: flex;
+  flex: 1 1 auto;
+  min-height: 0;
+  max-height: 100%;
+  flex-direction: column;
+  gap: 12px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  overflow: hidden;
+}
+/* แถวบน: tabs เลื่อนแนวนอนได้บนจอเล็ก (ไม่พับหลายแถว) + ปุ่มกลับภาพรวมอยู่ขวาเสมอ */
+.category-detail-top { display: flex; flex: 0 0 auto; flex-shrink: 0; align-items: center; gap: 12px; }
+.category-tabs { display: flex; flex: 1 1 auto; gap: 6px; overflow-x: auto; padding-bottom: 2px; scrollbar-width: thin; }
+.category-tab {
+  display: inline-flex;
+  flex: 0 0 auto;
+  align-items: center;
+  gap: 5px;
+  padding: 4px 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink);
+  font-size: .76rem;
+  font-weight: 500;
+  white-space: nowrap;
+  transition: border-color .15s ease, background-color .15s ease;
+}
+.category-tab:hover { border-color: var(--blue); }
+.category-tab:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; }
+/* tab ที่เลือก — พื้นสีประเภท + ตัวเลขขาว ชัดเจนทั้งจากสีและน้ำหนัก */
+.category-tab-active { color: #FFFFFF; font-weight: 600; border-color: transparent; }
+.category-tab-count { font-size: .7rem; font-weight: 600; }
+/* ปุ่มย้อนกลับแบบ icon-only ชิดซ้ายสุดของ header — โครงสร้างกลางของ Bootstrap (outline-secondary) + ธีมผ่าน variables */
+.category-back-btn {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  padding: 0;
+  border-radius: var(--radius);
+  color: var(--blue) !important;
+  border-color: var(--line-strong);
+}
+.category-back-btn:hover { color: var(--blue-hover) !important; border-color: var(--blue); background: var(--blue-tint); }
+.category-back-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 1px; box-shadow: none; }
+/* heading พื้นสีประเภทจริง (ส่งจาก categoryColors.js ผ่าน inline style) — ข้อความขาวอ่านชัดบนสีกลาง-เข้มทั้งชุด */
+.category-detail-header { display: flex; flex: 0 0 auto; flex-shrink: 0; flex-wrap: wrap; align-items: baseline; gap: 10px; padding: 10px 16px; border-radius: var(--radius); color: #FFFFFF; }
+.category-detail-title { margin: 0; font-size: 1rem; font-weight: 700; color: inherit; }
+.category-detail-count { font-size: .78rem; opacity: .9; }
+.category-detail-search { flex: 0 0 auto; flex-shrink: 0; max-width: 420px; }
+/* ตารางโปรเจกต์เลื่อนแนวตั้งเฉพาะส่วนรายการ — หัวตาราง/ปุ่มค้นหา/tabs อยู่กับที่เสมอ */
+.category-detail-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: auto;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+}
+/* หัวตารางติดอยู่ตอน scroll — พื้นทึบเพื่อไม่ให้แถวรายการโผล่ทะลุ, box-shadow แทน border กันเส้นถูก scroll พาหาย */
+.category-detail-table thead th { position: sticky; top: 0; z-index: 1; background: var(--surface); box-shadow: inset 0 -1px 0 var(--line); }
+/* ชื่อโปรเจกต์กินพื้นที่เหลือทั้งหมด — ชื่อยาวตัดคำใน cell ไม่ดันตารางกว้าง */
+/* ตารางโปร่งตัว — ทุก cell มี padding แนวนอนร่วมกัน ส่วนขอบซ้าย/ขวาของตารางเว้นมากกว่า
+   เพื่อไม่ให้คอลัมน์แรก/สุดท้ายชิดขอบกรอบ (header กับข้อมูลใช้ค่าเดียวกันจึงอยู่แนวเดียวกัน) */
+.category-detail-table { min-width: 420px; }
+.category-detail-table th,
+.category-detail-table td { padding: .65rem .85rem; }
+.category-detail-table th { vertical-align: middle; }
+.category-detail-table td:first-child,
+.category-detail-table th:first-child { padding-left: 18px; }
+.category-detail-table td:last-child,
+.category-detail-table th:last-child { padding-right: 18px; }
+.category-detail-table td:first-child { min-width: 180px; overflow-wrap: anywhere; }
+/* ชื่อโปรเจกต์ — สีหลักของธีม + น้ำหนักมากกว่าข้อมูลรอง แยกจากคอลัมน์สถานะ/วันที่ชัดเจน */
+.category-detail-name { color: var(--ink); font-weight: 600; }
+/* badge ตามความหมายสถานะ — ใช้ tint เป็นพื้น + สีเข้มเป็นตัวอักษร เพื่อ contrast และขนาด/รูปทรงเดียวกันทุก badge */
+.category-detail-status { font-weight: 600; padding: .3em .7em; border-radius: var(--radius-sm); }
+.category-status-done { background: var(--green-tint); color: var(--green); }
+.category-status-in-progress { background: var(--blue-tint); color: var(--blue); }
+.category-status-planning { background: var(--amber-tint); color: var(--amber); }
+.category-status-on-hold { background: var(--line); color: var(--muted); }
+.category-status-cancelled { background: var(--red-tint); color: var(--red); }
+.category-detail-empty { padding: 32px 12px; color: var(--muted); font-size: .85rem; text-align: center; }
+@media (max-width: 575.98px) {
+  .category-detail { min-height: 0; gap: 10px; padding: 10px; }
+  .category-detail-top { flex-wrap: nowrap; }
+  .category-detail-search { max-width: none; }
+  /* mobile: ลด padding ลงแต่ไม่ให้ข้อความชิดขอบตาราง — คง scroll แนวนอนใน wrapper เดิม */
+  .category-detail-table th,
+  .category-detail-table td { padding: .5rem .6rem; }
+  .category-detail-table td:first-child,
+  .category-detail-table th:first-child { padding-left: 14px; }
+  .category-detail-table td:last-child,
+  .category-detail-table th:last-child { padding-right: 14px; }
+}
+
+/* ตัวเลื่อนอยู่ที่ส่วนเนื้อหานี้ (ครอบทั้งตารางและ empty state) — header อยู่นอกจึงมองเห็นตลอด
+   overflow-x: auto เพื่อไม่ตัดคอลัมน์ให้เหลือบั้งท้าย — กว้างพอก็ซ่อน ต้องเลื่อนก็เป็น scrollbar เดิมของระบบ */
+.unfinished-tasks-card .unfinished-tasks-scroll {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-x: auto;
+}
+
+.unfinished-tasks-card .unfinished-tasks-empty {
+  flex: 1 1 auto;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+}
+
+.section-title {
+  font-size: 1.15rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+/* ช่องค้นหาในการ์ดงานที่ยังไม่เสร็จ — พื้นขาว เส้นขอบอ่อน ขอบมน และ focus สีน้ำเงินตามธีม */
+.task-search-wrap {
+  max-width: 420px;
+}
+
+.task-search-icon {
+  position: absolute;
+  left: 12px;
+  top: 50%;
+  transform: translateY(-50%);
+  pointer-events: none;
+}
+
+.task-search-input {
+  padding-left: 34px;
+  padding-right: 32px;
+  border-radius: var(--radius);
+  border: 1px solid var(--line);
+  background: var(--surface);
+  font-size: 0.85rem;
+}
+
+.task-search-input:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 0.2rem rgba(var(--blue-rgb), 0.15);
+}
+
+.task-search-clear {
+  position: absolute;
+  right: 10px;
+  top: 50%;
+  transform: translateY(-50%) scale(0.75);
+}
+
+.filter-pill-btn {
+  font-size: 0.82rem;
+  padding: 4px 12px;
+  border-radius: 20px;
+  color: var(--muted) !important;
+  background: #F8FAFC;
+  border: 1px solid var(--line);
+  transition: all 0.15s ease;
+  /* ปุ่มไม่ห่อข้อความและไม่ยืด/ยุบตาม flex — แนวนอนของแถวแท็บจะเลื่อนเองเมื่อจอแคบ */
+  white-space: nowrap;
+  flex-shrink: 0;
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+}
+
+.filter-pill-btn:hover {
+  background: var(--blue-tint);
+  color: var(--blue) !important;
+}
+
+.filter-nav .nav-link.active {
+  background: var(--blue) !important;
+  color: #FFFFFF !important;
+  border-color: var(--blue);
+}
+
+.task-table {
+  border-color: var(--line);
+}
+
+.table-header th {
+  background: #FAFAFA !important;
+  color: var(--muted);
+  font-size: 0.8rem;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.5px;
+  border-bottom: 1px solid var(--line) !important;
+  padding: 12px 14px;
+  position: sticky;
+  top: 0;
+  z-index: 3;
+}
+
+.task-row td {
+  padding: 12px 14px;
+}
+
+.task-row:hover {
+  background-color: #F8FAFD !important;
+}
+
+.task-title {
+  font-size: 0.92rem;
+  line-height: 1.35;
+  min-width: 0;
+}
+
+.task-progress-bar {
+  height: 6px;
+  background-color: #EEF2F6;
+  border-radius: 4px;
+}
+
+.btn-action-view {
+  font-size: 0.8rem;
+  padding: 3px 8px;
+  border-radius: 6px;
+}
+
+/* ปุ่มดูงานแบบไอคอนล้วน (คอลัมน์ดูงานกว้างเท่าไอคอน ทำให้ตารางกว้างน้อยและเหลือที่ให้คอลัมน์ข้อมูล) */
+.btn-action-view.btn-icon {
+  padding: 3px 7px;
+  line-height: 1;
+}
+
+/* ── ชื่อบล็อกงาน (ใช้ร่วมตารางและการ์ด) ────────────────────────────── */
+
+.task-title-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  min-width: 0;
+}
+
+.task-title-line {
+  display: flex;
+  align-items: start;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.task-urgent-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 1px 6px;
+  border-radius: var(--radius-sm);
+  background: var(--red-tint);
+  color: var(--red);
+  font-size: 0.72rem;
+  font-weight: 600;
+  white-space: nowrap;
+  flex-shrink: 0;
+  margin-top: 2px;
+}
+
+.task-meta-line {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+  margin-top: 2px;
+}
+
+.task-meta-text {
+  font-size: 0.82rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.task-meta-text[title] {
+  text-decoration: none;
+}
+
+.task-meta-category {
+  margin-left: auto;
+  flex-shrink: 0;
+}
+
+.task-desc {
+  font-size: 0.82rem;
+  color: var(--muted);
+  line-height: 1.5;
+}
+
+/* ── ความคืบหน้าในแถวตาราง / การ์ด ─────────────────────────────────── */
+
+.task-progress-cell {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.task-progress-value {
+  font-size: 0.82rem;
+  color: var(--muted);
+  min-width: 34px;
+  text-align: right;
+  white-space: nowrap;
+}
+
+/* ── กำหนดส่งในตาราง / การ์ด ───────────────────────────────────────── */
+
+.due-date-cell {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.due-date-rel {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 0.82rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.due-date-raw {
+  font-size: 0.75rem;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.due-date-overdue { color: var(--red); }
+.due-date-today   { color: var(--amber); }
+.due-date-soon    { color: #E8851C; }
+.due-date-later   { color: var(--muted); }
+.due-date-none    { color: var(--muted); }
+
+/* ── แถวเลยกำหนด ───────────────────────────────────────────────────── */
+
+.task-row-overdue {
+  border-left: 3px solid var(--task-urgent-overdue);
+}
+
+.task-row-overdue td {
+  background-color: var(--task-urgent-overdue-tint);
+}
+
+.task-row-today {
+  border-left: 3px solid var(--task-urgent-today);
+}
+
+.task-row-today td {
+  background-color: var(--task-urgent-today-tint);
+}
+
+.task-row-soon {
+  border-left: 3px solid var(--task-urgent-soon);
+}
+
+.task-row-soon td {
+  background-color: var(--task-urgent-soon-tint);
+}
+
+.task-row-normal {
+  border-left: 3px solid var(--task-urgent-normal);
+}
+
+.task-row-normal td {
+  background-color: #FFFFFF;
+}
+
+/* ── การ์ดงานบนมือถือ / แท็บเล็ต (<1200px) ────────────────────────── */
+
+.task-card {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  padding: 12px 14px;
+  margin-bottom: 10px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  min-width: 0;
+}
+
+.task-card-overdue {
+  border-left: 3px solid var(--task-urgent-overdue);
+  background-color: var(--task-urgent-overdue-tint);
+}
+
+.task-card-today {
+  border-left: 3px solid var(--task-urgent-today);
+  background-color: var(--task-urgent-today-tint);
+}
+
+.task-card-soon {
+  border-left: 3px solid var(--task-urgent-soon);
+  background-color: var(--task-urgent-soon-tint);
+}
+
+.task-card-normal {
+  border-left: 3px solid var(--task-urgent-normal);
+  background-color: #FFFFFF;
+}
+
+.task-card-due {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+
+.task-card-progress {
+  width: 100%;
+}
+
+.task-card-view-btn {
+  align-self: flex-start;
+}
+
+/* ── ป้ายสถานะและประเภทงาน (Badges / Pills) ───────────────────────────── */
+
+.status-pill {
+  display: inline-block;
+  padding: 2px 10px;
+  border-radius: 20px;
+  font-size: 0.78rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.status-pill-blue {
+  background: var(--blue-tint);
+  color: var(--blue);
+  border: 1px solid #BFDBFE;
+}
+
+.status-pill-orange {
+  background: var(--amber-tint);
+  color: var(--workspace-status-review-legacy-fg);
+  border: 1px solid #FDE68A;
+}
+
+.status-pill-gray {
+  background: #F1F5F9;
+  color: var(--muted);
+  border: 1px solid #E2E8F0;
+}
+
+.status-pill-green {
+  background: var(--green-tint);
+  color: var(--green);
+  border: 1px solid #A7F3D0;
+}
+
+.category-pill {
+  display: inline-block;
+  padding: 2px 8px;
+  border-radius: 6px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.category-frontend {
+  background: #EFF6FF;
+  color: #1D4ED8;
+  border: 1px solid #DBEAFE;
+}
+
+.category-backend {
+  background: #F5F3FF;
+  color: #6D28D9;
+  border: 1px solid #EDE9FE;
+}
+
+.category-testing {
+  background: #ECFDF5;
+  color: #047857;
+  border: 1px solid #D1FAE5;
+}
+
+.category-doc {
+  background: #FFFBEB;
+  color: #B45309;
+  border: 1px solid #FEF3C7;
+}
+
+.category-design {
+  background: #FDF2F8;
+  color: #BE185D;
+  border: 1px solid #FCE7F3;
+}
+
+.category-default {
+  background: #F8FAFC;
+  color: var(--muted);
+  border: 1px solid var(--line);
+}
+
+/* ── แผงด้านขวา (Right Panels) ────────────────────────────────────────── */
+
+.side-panel-card {
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-lg) !important;
+  background: var(--surface) !important;
+}
+
+.panel-title {
+  font-size: 1rem;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.progress-ring-wrap {
+  position: relative;
+  display: inline-block;
+  margin: 0 auto;
+}
+
+.progress-ring-center {
+  position: absolute;
+  top: 50%;
+  left: 50%;
+  transform: translate(-50%, -50%);
+  text-align: center;
+}
+
+.progress-number {
+  font-size: 1.45rem;
+  line-height: 1;
+}
+
+.status-indicator-dot {
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  display: inline-block;
+  flex-shrink: 0;
+}
+
+.dot-blue { background: var(--blue); }
+.dot-orange { background: var(--amber); }
+.dot-gray { background: var(--muted); }
+.dot-green { background: var(--green); }
+
+/* Activity Timeline */
+.activity-item {
+  position: relative;
+}
+
+.activity-icon-container {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  position: relative;
+}
+
+.activity-icon-dot {
+  width: 26px;
+  height: 26px;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--paper);
+  border: 1px solid var(--line);
+  flex-shrink: 0;
+  z-index: 2;
+}
+
+.activity-icon-dot.dot-green { background: var(--green-tint); border-color: #A7F3D0; }
+.activity-icon-dot.dot-blue { background: var(--blue-tint); border-color: #BFDBFE; }
+.activity-icon-dot.dot-orange { background: var(--red-tint); border-color: #FECACA; }
+
+.activity-line {
+  position: absolute;
+  top: 26px;
+  bottom: -12px;
+  width: 2px;
+  background: var(--line);
+  z-index: 1;
+}
+
+.activity-desc {
+  line-height: 1.4;
+}
+
+/* ── สีสถานะโปรเจกต์เดิม (คงความเข้ากันได้) ────────────────────────────── */
 
 .status-badge {
   display: inline-block;
@@ -87,13 +1706,1370 @@ body {
   border-color: currentColor;
 }
 
-.status-planning    { color: var(--muted); }
+.status-planning    { color: var(--muted); background-color: #F8FAFC; }
 .status-in_progress { color: var(--blue); background-color: var(--blue-tint); }
-.status-on_hold     { color: var(--red); }
-.status-done        { color: var(--green); }
+.status-on_hold     { color: var(--red); background-color: var(--red-tint); }
+.status-done        { color: var(--green); background-color: var(--green-tint); }
 .status-cancelled   { color: var(--muted); text-decoration: line-through; }
 
 .text-overdue {
   color: var(--red);
   font-weight: 500;
 }
+
+/* ── หน้ารายการโปรเจกต์ (Projects page) ────────────────────────────── */
+
+.project-desc {
+  display: -webkit-box;
+  -webkit-line-clamp: 1;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  max-width: 420px;
+}
+
+.project-progress-bar {
+  max-width: 160px;
+}
+
+.project-progress-bar .progress-bar {
+  background-color: var(--blue);
+  border-radius: 999px;
+}
+
+/* track (พื้นหลัง) ของแถบความคืบหน้า ใช้โทน track จากพาเลตต์กราฟ */
+.project-progress-bar {
+  background-color: var(--chart-track);
+  border-radius: 999px;
+}
+
+.project-pending {
+  color: var(--red);
+}
+
+/* ── ตารางโปรเจกต์ — โทนสว่างสะอาด (scoped — ไม่กระทบ dashboard ที่แชร์ .status-badge)
+ * พื้นหลังหน้าและตารางยังเป็นขาวเดิม — เน้น layout กะทัดรัด ตัวหนังสือชัด คอลัมน์ตรงแนว
+ */
+
+.project-table-card {
+  border: 1px solid var(--line) !important;
+  border-radius: var(--radius-lg) !important;
+  overflow: hidden;
+  background: var(--surface);
+}
+
+/* ── Scroll ภายในการ์ดรายการโปรเจกต์ ─────────────────────────────────
+ * ลิสต์โปรเจกต์จำกัดความสูงสูงสุด เลื่อนภายในการ์ดเท่านั้น
+ * (container เดียวจาก <Table responsive> จัดการทั้งตั้ง/นอน → ไม่มี nested scroll)
+ */
+.project-table-card .table-responsive {
+  max-height: 560px;            /* desktop — การ์ดไม่กินหน้ายาวเกิน */
+  min-height: 0;                /* ให้ shrink ได้ใน flex context */
+  overflow-y: auto;
+  scroll-behavior: smooth;      /* เลื่อนนุ่มตามธรรมชาติ */
+  -webkit-overflow-scrolling: touch;
+  scrollbar-width: thin;        /* Firefox: แถบบาง */
+  scrollbar-color: rgba(var(--blue-rgb), 0.35) var(--blue-tint);
+}
+
+/* จอแท็บเล็ต/มือถือ: ล็อกสูงด้วย vh ให้พอดีจอเล็ก */
+@media (max-width: 1199.98px) {
+  .project-table-card .table-responsive { max-height: 62vh; }
+}
+@media (max-width: 575.98px) {
+  .project-table-card .table-responsive { max-height: 55vh; }
+}
+
+/* Scrollbar WebKit: track ฟ้าอ่อนจาง · thumb ฟ้ามิวท์บาง ๆ */
+.project-table-card .table-responsive::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+.project-table-card .table-responsive::-webkit-scrollbar-track {
+  background: var(--blue-tint);
+  border-radius: 999px;
+}
+.project-table-card .table-responsive::-webkit-scrollbar-thumb {
+  background-color: rgba(var(--blue-rgb), 0.35);
+  border-radius: 999px;
+  border: 2px solid var(--blue-tint);   /* ให้ thumb ดูแทบลอยบน track */
+}
+.project-table-card .table-responsive::-webkit-scrollbar-thumb:hover {
+  background-color: rgba(var(--blue-rgb), 0.6);
+}
+.project-table-card .table-responsive::-webkit-scrollbar-corner {
+  background: var(--blue-tint);
+}
+
+/* หัวตาราง pin อยู่บนสุดตอน scroll — ชื่อคอลัมน์มองเห็นตลอด */
+.projects-table thead th {
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.projects-table {
+  --bs-table-bg: var(--surface);
+  --bs-table-hover-bg: rgba(var(--blue-rgb), 0.06);
+  --bs-table-hover-color: var(--ink);
+}
+
+/* หัวตาราง: ขาว สะอาด — ข้อความรองตัวเล็ก อยู่แนวเดียวกับคอลัมน์ข้อมูล */
+.projects-table thead th {
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+}
+
+/* แถวข้อมูล: กะทัดรัด เส้นแบ่งบางสม่ำเสมอ */
+.projects-table tbody td {
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  color: var(--ink);
+}
+
+/* แถวสลับ: ฟ้าเทาจางมากให้แนวตาไล่ลงได้ แต่ยังดูเป็นขาว */
+.projects-table tbody tr:nth-child(even) td {
+  background: rgba(var(--blue-rgb), 0.015);
+}
+
+.projects-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+/* hover แถว: ฟ้าอ่อนจาง เรียบนุ่ม */
+.projects-table tbody tr:hover td {
+  color: var(--ink);
+  background: rgba(var(--blue-rgb), 0.06);
+}
+
+/* ข้อความหลัก / รอง */
+.projects-table .project-name {
+  color: var(--ink);
+  font-weight: 600;
+  font-size: 0.9rem;
+}
+
+.projects-table .project-owner {
+  color: var(--muted);
+}
+
+.projects-table .project-date {
+  color: var(--muted);
+  font-size: 0.85rem;
+}
+
+.projects-table .project-date-muted {
+  color: var(--muted);
+}
+
+/* เลยกำหนด — แดงเน้นตามธีม */
+.projects-table .text-overdue {
+  color: var(--red) !important;
+  font-weight: 500;
+}
+
+.projects-table .project-pending {
+  color: var(--amber);
+}
+
+/* badge สถานะในตาราง: pill เตี้ย โทนอ่อนนุ่ม */
+.projects-table .status-badge {
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.02em;
+  padding: 0.22rem 0.6rem;
+  border: 1px solid transparent;
+  border-radius: 999px;
+  text-decoration: none; /* ยกเลิกขีดฆ่าของ status-cancelled ในตาราง */
+  white-space: nowrap;
+}
+
+/* วางแผน — เทาฟ้ามิวท์ */
+.projects-table .status-planning {
+  color: #64748B;
+  background-color: #F1F5F9;
+  border-color: #E2E8F0;
+}
+
+/* กำลังทำ — ฟ้ามิวท์ */
+.projects-table .status-in_progress {
+  color: #1D5BD6;
+  background-color: #EAF1FD;
+  border-color: #D5E3FA;
+}
+
+/* พักไว้ = ส้มอ่อน (muted orange) */
+.projects-table .status-on_hold {
+  color: #B45309;
+  background-color: #FEF3E2;
+  border-color: #FBEBD0;
+}
+
+/* เสร็จแล้ว — เขียวอ่อนมิวท์ */
+.projects-table .status-done {
+  color: #186A48;
+  background-color: #E3F6EC;
+  border-color: #CFEDDD;
+}
+
+/* ยกเลิก — เทากลาง */
+.projects-table .status-cancelled {
+  color: #6B7280;
+  background-color: #F3F4F6;
+  border-color: #E5E7EB;
+}
+
+/* แถบความคืบหน้า: track เทาอ่อน + fill ฟ้าหลัก */
+.projects-table .project-progress-bar {
+  background-color: var(--chart-track) !important;
+  border-radius: 999px;
+}
+
+.projects-table .project-progress-bar .progress-bar {
+  background-color: var(--blue) !important;
+  border-radius: 999px;
+}
+
+.projects-table .project-progress-label {
+  color: var(--ink);
+  font-weight: 600;
+}
+
+.projects-table .project-task-count {
+  color: var(--muted);
+}
+
+.projects-table .project-desc {
+  color: var(--muted);
+}
+
+
+/* ── แถบค้นหาและตัวกรอง: โฟกัสเป็นวงแหวนฟ้า ────────────────────────── */
+.projects-toolbar .form-control,
+.projects-toolbar .form-select {
+  border-color: var(--line);
+}
+
+.projects-toolbar .form-control:hover,
+.projects-toolbar .form-select:hover {
+  border-color: var(--line-strong);
+}
+
+.projects-toolbar .form-control:focus,
+.projects-toolbar .form-select:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 0.2rem rgba(var(--blue-rgb), 0.12);
+}
+
+.project-empty-icon {
+  width: 64px;
+  height: 64px;
+  margin-inline: auto;
+  border-radius: 50%;
+  background: var(--blue-tint);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* ปุ่มเมนูรายการ (⋯) — ghost style ให้ทัชพอดี 32px */
+.project-row-menu {
+  color: var(--muted);
+  border: 0;
+  padding: 4px 8px;
+  line-height: 1;
+  display: inline-flex;
+  align-items: center;
+}
+.project-row-menu::after { content: none; } /* ซ้อนลูกศรเริ่มต้นของ bootstrap */
+.project-row-menu:hover,
+.project-row-menu:focus,
+.project-row-menu.show {
+  color: var(--blue);
+  background: var(--blue-tint);
+}
+
+/* ปุ่ม ⋮ บนพื้นตาราง navy — ไอคอนสีอ่อนและ hover ฟ้าจางโปร่งแสง */
+.projects-table .project-row-menu {
+  color: #8FA3C0;
+}
+.projects-table .project-row-menu:hover,
+.projects-table .project-row-menu:focus,
+.projects-table .project-row-menu.show {
+  color: #B9CBEE;
+  background: rgba(78, 112, 223, 0.22);
+}
+
+/* เมนูแถว (⋮) ของหน้ารายการโปรเจกต์ — โทนเรียบ: เท็กซ์เข้ม + hover ฟ้าอ่อน */
+.project-row-dropdown .dropdown-item {
+  color: var(--ink);
+  font-weight: 500;
+  transition: background-color 0.15s ease, color 0.15s ease, translate 0.15s ease;
+}
+.project-row-dropdown .dropdown-item:hover,
+.project-row-dropdown .dropdown-item:focus,
+.project-row-dropdown .dropdown-item:focus-visible,
+.project-row-dropdown .dropdown-item:not(.disabled):active {
+  background-color: var(--blue-tint);
+  color: var(--blue);
+  translate: 2px 0;
+}
+
+/* สถานะที่เลือกอยู่ — ปิดใช้งาน แสดงเป็นเทากลาง */
+.project-row-dropdown .dropdown-item.disabled {
+  color: var(--muted);
+  cursor: default;
+}
+
+/* ── Animation: fade + slide + scale (CSS-only) ────────────────────────
+ * react-bootstrap คงเมนูไว้ใน DOM หลังจากเปิดครั้งแรก, Bootstrap 5 ควบคุม
+ * การมองเห็นด้วยคลาส .show + display:none/block จึง override display
+ * และคุมการซ่อนด้วย opacity/visibility เพื่อให้ transition ได้ทั้งเปิดและปิด
+ * ⚠️ Popper วางตำแหน่งด้วย inline style.transform — จึงต้องใช้
+ *    translate/scale (independent properties) เพื่อไม่กระทบตำแหน่ง
+ */
+.project-row-dropdown .dropdown-menu {
+  display: block;
+  opacity: 0;
+  translate: 0 -4px;
+  scale: 0.98;
+  visibility: hidden;
+  pointer-events: none;
+  transition: opacity 0.18s ease, translate 0.18s ease, scale 0.18s ease, visibility 0s linear 0.18s;
+  border-radius: var(--radius);
+  border-color: var(--line);
+  box-shadow: var(--shadow-card);
+  padding: 0.3rem;
+  min-width: 210px;
+}
+
+.project-row-dropdown .dropdown-menu.show {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+/* รายการในเมนูเป็นมุมมน + ระยะห่างเท่ากัน */
+.project-row-dropdown .dropdown-item {
+  border-radius: var(--radius-sm);
+  padding: 0.42rem 0.6rem;
+  font-size: 0.875rem;
+}
+
+/* ไอคอนในรายการตรงแนวเดียวกับข้อความ */
+.project-row-dropdown .dropdown-item .lucide-icon {
+  flex: none;
+}
+
+.project-row-dropdown .dropdown-divider {
+  margin: 0.3rem 0;
+  opacity: 1;
+}
+
+.project-row-dropdown .dropdown-header {
+  font-size: 0.72rem;
+  padding: 0.35rem 0.6rem 0.25rem;
+}
+
+.project-row-dropdown .dropdown-menu.show {
+  opacity: 1;
+  translate: 0 0;
+  scale: 1;
+  visibility: visible;
+  pointer-events: auto;
+  transition-delay: 0s;
+}
+
+/* keyboard focus ชัดเจน */
+.project-row-dropdown .dropdown-item:focus-visible {
+  outline: 2px solid var(--blue);
+  outline-offset: -2px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .project-row-dropdown .dropdown-menu,
+  .project-row-dropdown .dropdown-menu.show {
+    transition: none;
+    translate: 0 0;
+    scale: 1;
+  }
+}
+
+/* ── แถวโลโก้ + ปุ่มเมนูมือถือ (Layout.js) ── */
+.app-brand-row { display: flex; align-items: center; justify-content: space-between; gap: 8px; }
+.app-brand-row .app-brand { flex: 1; min-width: 0; }
+.app-menu-toggle { display: none; align-items: center; justify-content: center; width: 40px; height: 40px; flex-shrink: 0; border: 1px solid var(--line); border-radius: 10px; background: var(--surface); color: var(--ink); font-size: 1.2rem; line-height: 1; }
+.app-menu-toggle:hover, .app-menu-toggle:focus-visible { border-color: var(--blue); color: var(--blue); }
+/* ⚠️ rule พื้นฐานของปุ่ม ☰ ต้องอยู่ก่อน media query ด้านล่าง — อยู่ท้ายไฟล์จะทับ display ในจอเล็ก */
+
+/* ── Responsive Rules ─────────────────────────────────────────────────── */
+
+@media (max-width: 991px) {
+  .app-shell {
+    flex-direction: column;
+  }
+
+  /* แถบบนติดหัวจอเสมอ (เดิม position: relative เลื่อนหายไปกับหน้า) */
+  .app-sidebar {
+    width: 100%;
+    height: auto;
+    max-height: 100vh;
+    position: sticky;
+    top: 0;
+    border-right: none;
+    border-bottom: 1px solid var(--line);
+    padding: 8px 16px;
+    z-index: 1030;
+  }
+
+  .app-brand-row .app-brand {
+    padding: 4px 0;
+    margin-bottom: 0;
+    border-bottom: none;
+  }
+
+  .app-menu-toggle {
+    display: inline-flex;
+  }
+
+  /* เมนูพับไว้ กด ☰ ถึงแสดง (เดิมกางทุกเมนูเต็มหัวจอ + ซ่อนเมนูผู้ใช้ ทำให้ออกจากระบบไม่ได้) */
+  .app-sidebar-menu,
+  .app-sidebar-footer {
+    display: none;
+  }
+
+  .app-sidebar.is-menu-open .app-sidebar-menu,
+  .app-sidebar.is-menu-open .app-sidebar-footer {
+    display: block;
+  }
+
+  .app-sidebar.is-menu-open .app-sidebar-menu {
+    padding-top: 8px;
+  }
+
+  .app-sidebar.is-menu-open {
+    overflow-y: auto;
+  }
+
+  .app-header {
+    padding: 0 16px;
+  }
+
+  .app-main {
+    padding: 16px;
+  }
+}
+
+@media (max-width: 600px) {
+  .header-clock .clock-date,
+  .header-clock .clock-divider,
+  .header-clock-btn .clock-date,
+  .header-clock-btn .clock-divider {
+    display: none;
+  }
+
+  /* บนจอเล็กซ่อนวันที่แล้ว จึงล็อกความกว้างใหม่ที่เล็กลงแต่ยังคงที่เท่าเดิมทุกสถานะ */
+  .header-clock-btn {
+    width: 170px;
+    min-width: 170px;
+  }
+
+  .calendar-dropdown-menu {
+    width: 320px;
+    right: -40px;
+  }
+
+  .system-pill {
+    display: none;
+  }
+
+  .welcome-banner {
+    padding: 18px 16px;
+  }
+
+  .task-table {
+    font-size: 0.85rem;
+  }
+}
+
+
+/* ── Dashboard: Project Status Donut Chart ─────────────────────────── */
+/* สไตล์ของกราฟโดนัทย้ายไปอยู่ที่ src/components/DonutChart/donutChart.css (component ใหม่แทนของเดิม) */
+
+/* ── Dashboard: Employee Workload Bar Chart ────────────────────────── */
+/* ความสูงคงที่ของการ์ดกราฟสองใบบนเดสก์ท็อป — สูงเท่ากันเสมอ
+   ไม่ว่าจะมีข้อมูล workload มาก น้อย หรือไม่มีเลย (ปรับค่าเดียวที่ --block-height)
+   กำหนดที่คอลัมน์ ไม่ใช่แถว เพราะการ์ดงานค้าง wrap ไปอีกบรรทัดของ flex row */
+.dashboard-blocks-row {
+  --block-height: 420px;
+}
+
+@media (min-width: 992px) {
+  .dashboard-blocks-row > .chart-col {
+    height: var(--block-height);
+  }
+}
+
+/* การ์ด Workload: header + footer สูงตามธรรมชาติ body กินพื้นที่ที่เหลือทั้งหมด */
+.workload-card {
+  display: flex;
+  flex-direction: column;
+}
+
+.workload-card > .card-header,
+.workload-card > .card-footer {
+  flex-shrink: 0;
+}
+
+.workload-card-body {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: hidden;
+}
+
+/* Badge เกินความจุ */
+.workload-overload-badge {
+  font-size: 0.72rem;
+}
+
+.workload-period-pills {
+  background: var(--blue-tint);
+  border-radius: 10px; /* เดิม 999px (แคปซูล) → มุมโค้งขอบสี่เหลี่ยม 8-10px ตาม Tab Selector ใหม่ */
+  padding: 3px;
+}
+
+.workload-period-btn {
+  border: none;
+  background: transparent;
+  color: var(--muted);
+  font-size: 0.78rem;
+  font-weight: 500;
+  padding: 2px 10px;
+  border-radius: var(--radius, 8px); /* เดิม 999px (แคปซูล) → มุมโค้งขอบสี่เหลี่ยม 8-10px ตาม Tab Selector ใหม่ */
+  transition: background-color 0.15s ease, color 0.15s ease;
+}
+
+.workload-period-btn:hover {
+  color: var(--blue);
+}
+
+.workload-period-btn.active {
+  background: var(--surface);
+  color: var(--blue);
+  font-weight: 600;
+  box-shadow: var(--shadow-subtle);
+}
+
+.workload-date-input {
+  max-width: 150px;
+  font-size: 0.8rem;
+}
+
+.workload-list {
+  /* สูงตามพื้นที่ body ที่เหลือ (flex) แล้ว scroll ภายใน — จำนวนพนักงานไม่กระทบความสูงการ์ด */
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow-y: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding-right: 4px;
+}
+
+/* จอที่การ์ดเรียงซ้อนกัน: จำกัดความสูง list ไม่ให้ยาวเกินไป */
+@media (max-width: 991.98px) {
+  .workload-list {
+    max-height: 420px;
+  }
+}
+
+/* ── Workload Compact Row (สไตล์ Team Workload vs. Maximum Capacity) ── */
+.workload-compact-row {
+  display: grid;
+  grid-template-columns: minmax(130px, 175px) 1fr minmax(135px, 160px);
+  align-items: center;
+  gap: 12px;
+  padding: 4px 6px;
+  border-radius: 6px;
+  transition: background-color 0.15s ease;
+}
+
+.workload-compact-row:hover {
+  background-color: var(--blue-tint);
+}
+
+.workload-compact-name {
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  line-height: 1.25;
+}
+
+.workload-compact-name strong {
+  font-size: 0.78rem;
+  font-weight: 600;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workload-compact-name small {
+  font-size: 0.68rem;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workload-compact-track-wrap {
+  min-width: 0;
+  padding: 2px 0;
+}
+
+.workload-compact-track {
+  position: relative;
+  display: block;
+  height: 10px;
+  background: #edf2fa;
+  border-radius: 999px;
+  overflow: visible;
+}
+
+.workload-compact-fill {
+  position: absolute;
+  inset: 0 auto 0 0;
+  display: block;
+  max-width: 100%;
+  height: 100%;
+  background: #536fe0;
+  border-radius: 999px;
+  transition: width 0.3s ease;
+}
+
+.workload-compact-fill.is-over {
+  background: #f05b50;
+}
+
+.workload-compact-marker {
+  position: absolute;
+  z-index: 2;
+  top: -2px;
+  bottom: -2px;
+  width: 2px;
+  background: #e14c4c;
+  box-shadow: 0 0 0 1px #fff;
+  border-radius: 1px;
+}
+
+.workload-compact-values {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 8px;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.workload-compact-hours {
+  font-size: 0.76rem;
+  color: var(--ink);
+}
+
+.workload-compact-hours strong {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.workload-compact-hours small {
+  color: var(--muted);
+  font-weight: 400;
+}
+
+.workload-compact-util {
+  font-size: 0.74rem;
+  font-weight: 600;
+  min-width: 36px;
+  text-align: right;
+  color: var(--muted);
+}
+
+.workload-compact-util.is-over {
+  color: #f05b50;
+  font-weight: 700;
+}
+
+/* Legend สอดคล้องกับหน้า Workload */
+.workload-chart-legend {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  color: #718096;
+  font-size: 0.68rem;
+  white-space: nowrap;
+}
+
+.workload-chart-legend span {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.workload-chart-legend i {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  border-radius: 2px;
+}
+
+.workload-chart-legend i.normal {
+  background: #4e70df;
+}
+
+.workload-chart-legend i.over {
+  background: #ef5555;
+}
+
+.workload-chart-legend i.cap {
+  width: 12px;
+  height: 2px;
+  border-radius: 0;
+  background: #e34d4d;
+}
+
+@media (max-width: 768px) {
+  .workload-compact-row {
+    grid-template-columns: minmax(105px, 135px) 1fr auto;
+    gap: 8px;
+    padding: 3px 2px;
+  }
+  .workload-compact-name strong {
+    font-size: 0.74rem;
+  }
+  .workload-compact-name small {
+    font-size: 0.65rem;
+  }
+  .workload-compact-values {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 0;
+  }
+  .workload-compact-hours {
+    font-size: 0.7rem;
+  }
+  .workload-compact-util {
+    font-size: 0.68rem;
+    min-width: unset;
+  }
+}
+
+/* ── Scrollbar แบบ auto-hide ทั้งเว็บ ─────────────────────────────────────
+   thumb โปร่งใสตอน idle (แม้ชี้เมาส์ค้าง) และแสดงเฉพาะ "ระหว่างเลื่อนจริง" —
+   class .is-scrolling ใส่/ถอดโดย utils/scrollbarActivity.js ที่ฟัง scroll event
+   จุดเดียวแบบ capture ครอบคลุม document, modal, dropdown และ container ที่เรนเดอร์
+   dynamic โดยไม่ต้องแก้ component — สีดึงจาก tokens.css จึงไปกับธีมอัตโนมัติ */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: transparent transparent;
+  transition: scrollbar-color 0.3s ease;
+}
+
+*.is-scrolling {
+  scrollbar-color: var(--line-strong) transparent;
+}
+
+::-webkit-scrollbar {
+  width: 8px;
+  height: 8px;
+}
+
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+
+::-webkit-scrollbar-thumb {
+  background: transparent;
+  border-radius: 999px;
+  transition: background-color 0.3s ease;
+}
+
+*.is-scrolling::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+}
+
+*::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+/* ── ป็อปอัปฟอร์ม (เพิ่ม/แก้ไขโปรเจกต์ · เพิ่ม/แก้ไขงาน) — ระบบ Modern Professional ──
+   ใช้ design token จาก styles/tokens.css เท่านั้น · ห้ามแนะนำ dark mode */
+.mecha-form-modal .modal-content {
+  border: 0;
+  border-top: 3px solid var(--blue);
+  border-radius: 0.75rem;
+  box-shadow: 0 1.25rem 3rem rgba(var(--blue-rgb), 0.18);
+}
+.mecha-form-modal .modal-header {
+  border-bottom: 1px solid var(--blue-tint);
+}
+.mecha-form-modal .modal-body {
+  max-height: min(62vh, 560px);
+  overflow-y: auto;
+}
+.mecha-form-modal .modal-footer {
+  border-top: 1px solid var(--blue-tint);
+  gap: 0.5rem;
+}
+.mecha-form-modal .modal-footer .btn {
+  min-width: 6rem;
+}
+/* ป้ายชื่อหมวดของฟอร์ม — ภาษาไทยตามธรรมชาติ ไม่ใช้ตัวพิมพ์ใหญ่ภาษาอังกฤษ */
+.mecha-form-section {
+  display: inline-block;
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--blue-tint);
+  border-radius: 0.375rem;
+  padding: 0.25rem 0.625rem;
+  margin: 0 0 0.875rem;
+}
+.mecha-form-section:first-child {
+  margin-top: 0;
+}
+/* เครื่องหมาย * ของฟิลด์บังคับกรอก — ใช้สีธีม ไม่ใช้ข้อความ "*" ใน label */
+.mecha-form-required::after {
+  content: " *";
+  color: var(--blue);
+  font-weight: 700;
+}
+
+/* ── ระบบป็อปอัปตรวจสอบรายละเอียด (detail modal) — แชร์ทุกหน้าจอ ── *หัวรายละเอียด (หัวข้อ+บรอบโดย)*
+   ยังไม่ผูกเข้า JSX ในขั้น Phase A · ใช้ token จาก styles/tokens.css เท่านั้น · ห้าม dark mode */*.mecha-detail-modal .modal-content {
+  border: 0;
+  border-top: 3px solid var(--blue);
+  border-radius: 0.75rem;
+  box-shadow: 0 1.25rem 3rem rgba(var(--blue-rgb), 0.18);
+}
+.mecha-detail-modal .modal-header {
+  background: var(--surface);
+  border-bottom: 1px solid var(--blue-tint);
+}
+.mecha-detail-modal .modal-title {
+  color: var(--ink);
+  font-weight: 650;
+  font-size: 1.05rem;
+}
+.mecha-detail-modal .modal-body {
+  max-height: min(64vh, 600px);
+  overflow-y: auto;
+}
+.mecha-detail-modal .modal-footer {
+  border-top: 1px solid var(--blue-tint);
+  gap: 0.5rem;
+}
+.mecha-detail-modal .modal-footer .btn {
+  min-width: 6rem;
+}
+.mecha-detail-modal .modal-footer .btn-outline-secondary {
+  --bs-btn-color: var(--workspace-secondary-strong);
+  --bs-btn-border-color: var(--workspace-control-border);
+  --bs-btn-hover-color: var(--surface);
+  --bs-btn-hover-bg: var(--workspace-secondary-strong);
+  --bs-btn-hover-border-color: var(--workspace-secondary-strong);
+  --bs-btn-active-color: var(--surface);
+  --bs-btn-active-bg: var(--workspace-ink);
+  --bs-btn-active-border-color: var(--workspace-ink);
+}
+
+/* ── ป็อปอัปยืนยัน (confirm modal) ── ผูม สี Destructive ขึ้นกับ .is-destructive เท่านั้น (ไม่ hardcode สีใน element ก่อできจาก toolcard)
+   ปกติ = ขอบระเงินน้ำเงินเหมือนระบบป็อปอัปอื่น · .confirm-type-destructive = ขอบแดง */
+.mecha-confirm-modal .modal-content {
+  border: 0;
+  border-top: 3px solid var(--blue);
+  border-radius: 0.75rem;
+  box-shadow: 0 1.25rem 3rem rgba(var(--blue-rgb), 0.15);
+}
+.mecha-confirm-modal.is-destructive .modal-content {
+  border-top-color: var(--red);
+  box-shadow: 0 1.25rem 3rem rgba(var(--red-rgb), 0.15);
+}
+.mecha-confirm-modal .modal-header { border-bottom: 1px solid var(--line); }
+.mecha-confirm-modal .modal-footer { border-top: 1px solid var(--line); gap: 0.5rem; }
+.mecha-confirm-modal .modal-footer .btn { min-width: 6rem; }
+
+/* ── ตารางติดตามโปรเจกต์ (Project Tracking) — clean minimal light theme ──
+ * พื้นหน้า = --paper (สว่างสะอาด) · ผิวตาราง = ขาว · เส้นแบ่งบางจาง · badge pastel อ่านง่าย
+ * ใช้ตัวแปรจาก tokens.css เท่านั้น — ไม่ใส่สีตรง (กติกาของ repo)
+ */
+.tracking-table-card {
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  overflow: hidden;
+  margin-top: 1.25rem;
+}
+
+.tracking-table {
+  --bs-table-bg: var(--surface);
+  --bs-table-hover-bg: rgba(var(--blue-rgb), 0.05);
+  --bs-table-hover-color: var(--ink);
+}
+
+.tracking-table thead th {
+  background: var(--surface);
+  color: var(--muted);
+  font-size: 0.7rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  padding: 0.65rem 1rem;
+  border-bottom: 1px solid var(--line-strong);
+  white-space: nowrap;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+}
+
+.tracking-table tbody td {
+  padding: 0.6rem 1rem;
+  border-bottom: 1px solid var(--line);
+  vertical-align: middle;
+  color: var(--ink);
+  font-size: 0.85rem;
+}
+
+.tracking-table tbody tr:last-child td {
+  border-bottom: 0;
+}
+
+.tracking-table tbody td.text-overdue {
+  color: var(--red);
+  font-weight: 500;
+}
+
+/* ชื่อโปรเจกต์ / วันที่ — ลำดับสายตา: ชื่อเด่นกว่าข้อความรอง */
+.tracking-project-name {
+  font-weight: 500;
+}
+
+.tracking-date {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* ผู้รับผิดชอบ: อวตารวงกลมอักษรย่อ (ต่อยอดโทน user-avatar เดิม) */
+.tracking-owner {
+  max-width: 200px;
+}
+
+.tracking-avatar {
+  width: 30px;
+  height: 30px;
+  min-width: 30px;
+  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 0.72rem;
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--blue-tint);
+  border: 1px solid rgba(var(--blue-rgb), 0.25);
+}
+
+/* แถบความคืบหน้า — track เดียวกับ projects-table/donut chart */
+.tracking-progress-bar {
+  min-width: 90px;
+  background-color: var(--chart-track);
+  border-radius: 999px;
+}
+
+.tracking-progress-bar .progress-bar {
+  border-radius: 999px;
+}
+
+.tracking-progress-label {
+  font-variant-numeric: tabular-nums;
+  color: var(--muted);
+}
+
+/* ── Pastel badges ของตาราง tracking (compact pill) ── */
+.tracking-pill {
+  display: inline-flex;
+  align-items: center;
+  padding: 3px 10px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 500;
+  border: 1px solid transparent;
+  line-height: 1.2;
+}
+
+/* หมวดหมู่: ฟ้าอ่อนโทนเดียวกันทุกหมวด เพื่อไม่แย่งสายตากับสถานะ */
+.tracking-pill-category {
+  background: var(--blue-tint);
+  color: var(--blue);
+  border-color: rgba(var(--blue-rgb), 0.18);
+}
+
+/* ลำดับความสำคัญ: แดง=ด่วนมาก · ส้ม=สูง · ฟ้า=ปกติ (Medium) · เทา=ต่ำ (ตาม semantic mapping) */
+.tracking-pill-priority.variant-urgent {
+  background: var(--red-tint);
+  color: var(--red);
+  border-color: rgba(var(--red-rgb), 0.18);
+}
+
+.tracking-pill-priority.variant-high {
+  background: var(--task-urgent-today-tint);
+  color: var(--task-urgent-today);
+  border-color: rgba(234, 88, 12, 0.18);
+}
+
+.tracking-pill-priority.variant-medium {
+  background: var(--blue-tint);
+  color: var(--blue);
+  border-color: rgba(var(--blue-rgb), 0.18);
+}
+
+.tracking-pill-priority.variant-low {
+  background: var(--task-urgent-normal);
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+/* สถานะ:
+ * In Progress: ฟ้า
+ * Planning: เทาอ่อน / neutral
+ * Done: เขียว
+ * On Hold: เหลือง/ส้ม amber
+ * Cancelled: เทา
+ */
+.tracking-pill-status.status-done {
+  background: var(--green-tint);
+  color: var(--green);
+  border-color: rgba(var(--green-rgb), 0.18);
+}
+
+.tracking-pill-status.status-in_progress {
+  background: var(--blue-tint);
+  color: var(--blue);
+  border-color: rgba(var(--blue-rgb), 0.18);
+}
+
+.tracking-pill-status.status-planning {
+  background: #F1F5F9;
+  color: #64748B;
+  border-color: #E2E8F0;
+}
+
+.tracking-pill-status.status-on_hold {
+  background: var(--amber-tint);
+  color: var(--amber);
+  border-color: rgba(217, 119, 6, 0.18);
+}
+
+.tracking-pill-status.status-cancelled {
+  background: #F3F4F6;
+  color: #6B7280;
+  border-color: #E5E7EB;
+  text-decoration: none;
+}
+
+.tracking-pill-status {
+  background: var(--paper);
+  color: var(--muted);
+  border-color: var(--line);
+}
+
+.tracking-pill-status.is-delayed {
+  background: var(--red-tint);
+  color: var(--red);
+  border-color: rgba(var(--red-rgb), 0.18);
+}
+
+/* scrollbar บางเมื่อ 8 คอลัมน์เลื่อนนอนบนจอเล็ก — หน้ากระดาษไม่ล้นออกนอกการ์ด */
+.tracking-table-card .table-responsive::-webkit-scrollbar {
+  height: 8px;
+}
+
+.tracking-table-card .table-responsive::-webkit-scrollbar-thumb {
+  background: var(--line-strong);
+  border-radius: 999px;
+}
+
+@media (max-width: 575.98px) {
+  .tracking-table tbody td {
+    padding: 0.55rem 0.75rem;
+  }
+}
+
+/* ── Modern Enterprise Project Modal (Redesign) ────────────────────────── */
+.project-modal-dialog {
+  max-width: 880px;
+  width: 92%;
+  margin: 1.75rem auto;
+}
+
+@media (max-width: 767.98px) {
+  .project-modal-dialog {
+    width: 96%;
+    margin: 0.75rem auto;
+  }
+}
+
+.project-modal-content {
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  box-shadow: 0 16px 40px rgba(11, 31, 58, 0.1), 0 4px 12px rgba(11, 31, 58, 0.05);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.project-modal-header {
+  border-bottom: 1px solid var(--line);
+  padding: 1.25rem 1.75rem;
+  background: var(--surface);
+  position: sticky;
+  top: 0;
+  z-index: 10;
+}
+
+.project-modal-title {
+  font-size: 1.2rem;
+  font-weight: 650;
+  color: var(--ink);
+  letter-spacing: -0.2px;
+}
+
+.project-modal-subtitle {
+  font-size: 0.85rem;
+  color: var(--muted);
+  margin-top: 2px;
+}
+
+.project-modal-body {
+  padding: 1.5rem 1.75rem;
+  max-height: calc(85vh - 140px);
+  overflow-y: auto;
+  overflow-x: hidden;
+  background: var(--surface);
+}
+
+.project-modal-footer {
+  border-top: 1px solid var(--line);
+  padding: 1rem 1.75rem;
+  background: var(--surface);
+  position: sticky;
+  bottom: 0;
+  z-index: 10;
+  display: flex;
+  justify-content: flex-end;
+  gap: 0.75rem;
+}
+
+.project-modal-footer .btn {
+  min-width: 6.5rem;
+  font-weight: 500;
+  border-radius: var(--radius);
+  padding: 0.5rem 1.15rem;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 0.35rem;
+}
+
+/* ── Section Dividers & Headings ── */
+.project-form-section {
+  padding-bottom: 1.5rem;
+  margin-bottom: 1.5rem;
+  border-bottom: 1px solid var(--line);
+}
+
+.project-form-section:last-child {
+  border-bottom: none;
+  padding-bottom: 0;
+  margin-bottom: 0;
+}
+
+.project-section-heading {
+  display: flex;
+  align-items: baseline;
+  gap: 0.6rem;
+  margin-bottom: 1.15rem;
+}
+
+.project-section-num {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: var(--blue);
+  letter-spacing: 0.5px;
+}
+
+.project-section-title {
+  font-size: 0.95rem;
+  font-weight: 650;
+  color: var(--ink);
+  letter-spacing: -0.1px;
+}
+
+/* ── Field Labels & Form Controls ── */
+.project-field-label {
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--ink);
+  margin-bottom: 0.4rem;
+  display: flex;
+  align-items: center;
+}
+
+.project-req-star {
+  color: var(--red);
+  font-weight: 600;
+  margin-left: 0.25rem;
+}
+
+.project-form-control {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.9rem;
+  color: var(--ink);
+  background-color: var(--surface);
+  transition: border-color 0.15s ease-in-out, box-shadow 0.15s ease-in-out;
+}
+
+.project-form-control:focus {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 3px rgba(var(--blue-rgb), 0.12);
+}
+
+/* ── Project Team List ── */
+.project-team-container {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--surface);
+  overflow: hidden;
+}
+
+.project-team-scroll {
+  max-height: 230px;
+  overflow-y: auto;
+  overflow-x: hidden;
+  padding: 0.35rem;
+}
+
+.project-team-item {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 0.55rem 0.75rem;
+  border-radius: var(--radius-sm);
+  transition: background-color 0.12s ease;
+  user-select: none;
+}
+
+.project-team-item:hover {
+  background-color: var(--blue-tint);
+}
+
+.project-team-item.is-owner {
+  background-color: #F8FAFC;
+}
+
+.project-team-info {
+  display: flex;
+  align-items: center;
+  gap: 0.65rem;
+  min-width: 0;
+  flex: 1;
+}
+
+.project-member-name {
+  font-size: 0.88rem;
+  font-weight: 500;
+  color: var(--ink);
+  white-space: nowrap;
+}
+
+.project-member-dept {
+  font-size: 0.8rem;
+  color: var(--muted);
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.project-owner-badge {
+  font-size: 0.72rem;
+  font-weight: 500;
+  padding: 2px 7px;
+  border-radius: 4px;
+  background: var(--blue-tint);
+  color: var(--blue);
+  border: 1px solid rgba(var(--blue-rgb), 0.15);
+  display: inline-flex;
+  align-items: center;
+  margin-left: 0.5rem;
+}
+
+.project-team-footer {
+  border-top: 1px solid var(--line);
+  background: var(--paper);
+  padding: 0.5rem 0.85rem;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.8rem;
+}
+
+.project-member-count-badge {
+  font-weight: 600;
+  color: var(--blue);
+  background: var(--surface);
+  border: 1px solid var(--line);
+  border-radius: 12px;
+  padding: 1px 8px;
+}
+
+
+/* ── หน้าหลัก: กล่องงานของฉัน (components/dashboard/MyWork.js) ── */
+.my-work-grid { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+@media (max-width: 991.98px) { .my-work-grid { grid-template-columns: 1fr; } }
+.my-work-group-title { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
+.my-work-count { margin-left: auto; min-width: 24px; padding: 0 8px; border-radius: 999px; background: var(--blue-tint); color: var(--blue); font-size: 0.8rem; text-align: center; }
+.my-work-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
+.my-work-item { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.my-work-item:hover, .my-work-item:focus-visible { border-color: var(--blue); background: var(--blue-tint); }
+.my-work-item-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
+.my-work-item-meta { font-size: 0.8rem; color: var(--muted, #64748b); }
+.my-work-empty, .my-work-more { font-size: 0.85rem; color: var(--muted, #64748b); margin: 0; }
+
+/* ── หน้ารายงาน: ภาพรวมผู้บริหาร (components/reports/ExecutiveOverview.js) ── */
+.executive-decision-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; }
+.executive-decision-list button { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.executive-decision-list button:hover, .executive-decision-list button:focus-visible { border-color: var(--blue); background: var(--blue-tint); }
+.executive-decision-list small { color: var(--muted, #64748b); overflow-wrap: anywhere; }
+.executive-decision-kind { align-self: flex-start; font-size: 0.72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--amber-tint); color: #92400E; }
+.executive-decision-kind.kind-blocked { background: var(--red-tint); color: var(--red); }
+.executive-decision-kind.kind-closure { background: var(--blue-tint); color: var(--blue); }
+.executive-health-reason { max-width: 220px; white-space: normal; }
+
+/* ฟอร์มโปรเจกต์: การมองเห็น + Section ที่เกี่ยวข้อง (utils/access.js) */
+.project-form-visibility { display: inline-flex; gap: 6px; flex-wrap: wrap; }
+.project-form-visibility button { border: 1.5px solid var(--line, #cbd5e1); background: #fff; border-radius: 10px; padding: 6px 14px; font-size: 13.5px; font-weight: 600; color: var(--ink, #0f172a); }
+.project-form-visibility button.is-selected { border-color: var(--blue, #2f5bd0); background: #e3ecff; color: #1b3a8a; }
+.project-form-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; }
+.project-form-division { display: flex; flex-direction: column; gap: 4px; }
+.project-form-division-name { font-size: 12px; font-weight: 700; color: var(--muted, #64748b); text-transform: uppercase; letter-spacing: .02em; }
+.project-form-section { display: flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }

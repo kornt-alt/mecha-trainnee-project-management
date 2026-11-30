@@ -9,8 +9,13 @@ import ReactDOM from 'react-dom/client';
 import 'bootstrap/dist/css/bootstrap.min.css';
 import './styles/tokens.css';
 import './index.css';
-
+import './styles/project-modal.css';
+import './styles/login.css';
+import './styles/notification-center.css';
 import App from './App';
+import { startScrollbarActivity } from './utils/scrollbarActivity';
+
+startScrollbarActivity();
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(
