@@ -17,7 +17,8 @@ const { notImplemented } = require('./middleware/notImplemented');
 const app = express();
 const API = `${env.APP_BASE}/api`;
 
-app.use(express.json());
+// เก็บ body ดิบไว้ตรวจลายเซ็น webhook (HMAC ต้องคำนวณจาก byte เดิม ไม่ใช่ JSON ที่ parse แล้ว)
+app.use(express.json({ limit: '2mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
 app.use(cors());
 
 // ── routes ────────────────────────────────────────────────────────────────
@@ -26,9 +27,14 @@ app.get(`${API}/health`, health);
 
 app.use(`${API}/auth`, require('./routes/auth'));
 app.use(`${API}/users`, require('./routes/users'));
+app.use(`${API}/org`, require('./routes/org'));
 app.use(`${API}/projects`, require('./routes/projects'));
+app.use(`${API}/tasks`, require('./routes/tasks'));
+app.use(`${API}/labels`, require('./routes/labels'));
 app.use(`${API}/notifications`, require('./routes/notifications'));
-app.use(API, require('./routes/reference')); // /employees, /departments, /teams, /labels
+app.use(`${API}/integrations`, require('./routes/integrations'));
+app.use(API, require('./routes/workspace')); // /deliverables, /activities, /costs (เส้นรวม) + แก้ / ลบสิ่งส่งมอบ
+app.use(API, require('./routes/reference')); // /employees, /departments, /teams
 
 // เส้นเขียนที่ยังไม่ทำตอบ 501 (รอ Phase B) — ต้องอยู่หลัง router จริง
 app.use(API, notImplemented);

@@ -79,11 +79,11 @@ test('ADMIN เปลี่ยนขอบเขต Management จาก Section
   await page.getByRole('link', { name: 'จัดการผู้ใช้' }).click();
   await page.locator('.user-admin-row[data-user-id="emp-007"]').getByRole('button', { name: /^แก้ไข/ }).click();
   const dialog = page.getByRole('dialog');
-  await dialog.getByLabel('ทั้ง Engineering').check();
+  await dialog.getByLabel('ทั้ง MECHA1').check();
   await expect(dialog.locator('#scope-section-dept-3')).toBeDisabled();
   await dialog.getByRole('button', { name: 'บันทึก' }).click();
   await expect(dialog).toBeHidden();
-  await expect(page.locator('.user-admin-row[data-user-id="emp-007"]')).toContainText('ทั้ง Engineering');
+  await expect(page.locator('.user-admin-row[data-user-id="emp-007"]')).toContainText('ทั้ง MECHA1');
 
   await switchUser(page, 'emp-007');
   await page.getByRole('link', { name: 'โปรเจกต์' }).first().click();

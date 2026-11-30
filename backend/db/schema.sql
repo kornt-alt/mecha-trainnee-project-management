@@ -250,3 +250,126 @@ CREATE TABLE IF NOT EXISTS notifications (
   INDEX idx_notifications_user (userid, is_read),
   CONSTRAINT fk_notifications_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ══ Phase B (2026-11-30): โครงองค์กร Division → Section → Team + เส้นเขียน + integration ═══════════════════
+-- ⚠️ ต่อท้ายเท่านั้น และต้องรันซ้ำได้ (IF NOT EXISTS) — DB user ไม่มีสิทธิ์ DROP
+-- กฎการเห็นที่ใช้ตารางเหล่านี้: services/visibility.js (ลอกจาก frontend/src/utils/access.js)
+
+-- Division = ชั้นบนสุด · Section = ตาราง departments เดิม (+ division_id) · Team ผูก Section
+CREATE TABLE IF NOT EXISTS divisions (
+  id    VARCHAR(20)  NOT NULL PRIMARY KEY,
+  name  VARCHAR(100) NOT NULL,
+  code  VARCHAR(20)  NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE departments
+  ADD COLUMN IF NOT EXISTS division_id VARCHAR(20) NULL AFTER code,
+  ADD CONSTRAINT fk_departments_division FOREIGN KEY IF NOT EXISTS (division_id) REFERENCES divisions(id);
+
+ALTER TABLE teams
+  ADD COLUMN IF NOT EXISTS section_id VARCHAR(20) NULL AFTER name,
+  ADD CONSTRAINT fk_teams_section FOREIGN KEY IF NOT EXISTS (section_id) REFERENCES departments(id);
+
+-- เพิ่ม MANAGEMENT ต่อท้าย ENUM (ค่าเดิมไม่ต้องแปลง) — ⚠️ ต้องตรงกับ ROLES ใน services/auth.js
+ALTER TABLE users MODIFY role ENUM('ADMIN','USER','MANAGEMENT') NOT NULL DEFAULT 'USER';
+
+-- สังกัดหลาย Section (users.department_id = Section หลัก และต้องอยู่ในนี้ด้วย)
+CREATE TABLE IF NOT EXISTS user_sections (
+  userid         VARCHAR(20) NOT NULL,
+  department_id  VARCHAR(20) NOT NULL,
+  PRIMARY KEY (userid, department_id),
+  CONSTRAINT fk_user_sections_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_user_sections_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ขอบเขตที่ MANAGEMENT เห็น: แถวละ 1 Division (= ทุก Section ข้างใต้) หรือ 1 Section
+CREATE TABLE IF NOT EXISTS management_scopes (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  userid         VARCHAR(20) NOT NULL,
+  division_id    VARCHAR(20) NULL,
+  department_id  VARCHAR(20) NULL,
+  INDEX idx_management_scopes_user (userid),
+  CONSTRAINT fk_mscope_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_mscope_division FOREIGN KEY (division_id) REFERENCES divisions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mscope_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Section ที่เกี่ยวข้องของโปรเจกต์ (ไม่บังคับ หลายอันได้)
+CREATE TABLE IF NOT EXISTS project_sections (
+  project_id     INT         NOT NULL,
+  department_id  VARCHAR(20) NOT NULL,
+  PRIMARY KEY (project_id, department_id),
+  CONSTRAINT fk_project_sections_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_project_sections_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ยอดใช้จ่ายรายเดือน (เดือนละ 1 แถว — ส่งซ้ำ = แทนค่า)
+CREATE TABLE IF NOT EXISTS project_costs (
+  project_id  INT           NOT NULL,
+  month       CHAR(7)       NOT NULL,
+  amount      DECIMAL(14,2) NOT NULL DEFAULT 0,
+  updated_by  VARCHAR(20)   NULL,
+  updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (project_id, month),
+  CONSTRAINT fk_project_costs_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ความคิดเห็นของงาน (taskWork.comments ฝั่งหน้าเว็บ) · source = user | git (มาจาก webhook — actor_id ว่าง)
+CREATE TABLE IF NOT EXISTS task_comments (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  task_id     INT          NOT NULL,
+  actor_id    VARCHAR(20)  NULL,
+  text        TEXT         NOT NULL,
+  source      VARCHAR(20)  NOT NULL DEFAULT 'user',
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_task_comments_task (task_id, created_at),
+  CONSTRAINT fk_task_comments_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ขนาดงาน (แต้ม Workload) · ประวัติสถานะ (คำนวณเวลาแต่ละสถานะ) · แจ้งติดปัญหา
+ALTER TABLE tasks
+  ADD COLUMN IF NOT EXISTS size            ENUM('small','medium','large') NOT NULL DEFAULT 'medium' AFTER priority,
+  ADD COLUMN IF NOT EXISTS status_history  JSON         NULL AFTER review_history,
+  ADD COLUMN IF NOT EXISTS blocked_reason  VARCHAR(200) NULL AFTER review_last_reason,
+  ADD COLUMN IF NOT EXISTS blocked_by      VARCHAR(20)  NULL AFTER blocked_reason,
+  ADD COLUMN IF NOT EXISTS blocked_at      DATETIME     NULL AFTER blocked_by;
+
+ALTER TABLE task_checklist_items
+  ADD COLUMN IF NOT EXISTS completed_by  VARCHAR(20) NULL AFTER completed,
+  ADD COLUMN IF NOT EXISTS completed_at  DATETIME    NULL AFTER completed_by;
+
+-- ── integration ───────────────────────────────────────────────────────────
+
+-- repo ที่ผูกกับโปรเจกต์ (webhook git) — provider = github | gitlab | gitea | generic
+CREATE TABLE IF NOT EXISTS project_repos (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  project_id      INT          NOT NULL,
+  provider        VARCHAR(20)  NOT NULL,
+  repo_full_name  VARCHAR(200) NOT NULL,
+  created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_project_repos (provider, repo_full_name),
+  CONSTRAINT fk_project_repos_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- กัน commit เดียวกันถูกบันทึกซ้ำ (push ซ้ำหลาย branch)
+CREATE TABLE IF NOT EXISTS git_commit_links (
+  sha         VARCHAR(64) NOT NULL,
+  task_id     INT         NOT NULL,
+  created_at  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (sha, task_id),
+  CONSTRAINT fk_git_commit_links_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- token ส่วนตัว (pmt_…) สำหรับ MCP / สคริปต์ — เก็บแค่ sha256 · scope read = อ่านอย่างเดียว
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  userid        VARCHAR(20)  NOT NULL,
+  name          VARCHAR(100) NOT NULL,
+  token_hash    CHAR(64)     NOT NULL,
+  scope         ENUM('read') NOT NULL DEFAULT 'read',
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_used_at  DATETIME     NULL,
+  revoked_at    DATETIME     NULL,
+  UNIQUE KEY uq_api_tokens_hash (token_hash),
+  CONSTRAINT fk_api_tokens_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

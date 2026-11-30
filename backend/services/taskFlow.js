@@ -1,0 +1,66 @@
+// backend/services/taskFlow.js — ลำดับมาตรฐานของการเขียนงานใน transaction (ใช้ทั้ง routes/tasks.js และ routes/projects.js)
+//
+//   loadContext: ล็อกงาน → เช็กว่าผู้ใช้เห็นโปรเจกต์ (ไม่เห็น = 404) → สร้าง ctx ให้ services/taskRules.js
+//   commit:      เขียนคอลัมน์ → ผู้ร่วมงาน / ป้าย / เช็กลิสต์ → activity → แจ้งเตือน → reset การขอปิดโปรเจกต์
+//   readTask:    อ่านงานตัวเต็ม (shape เดียวกับ GET) ส่งกลับให้หน้าเว็บแทนใน state ได้ทันที
+'use strict';
+
+const tasks = require('../db/tasks');
+const projects = require('../db/projects');
+const activity = require('../db/activity');
+const { AppError } = require('../middleware/errorHandler');
+const { roleIn, memberSet } = require('./permissions');
+const { view, groupChecklist } = require('./tasks');
+
+const NOT_FOUND = 'ไม่พบงาน';
+
+// เรียกหลัง commit แล้ว (อ่านผ่าน pool)
+const readTask = async (id) => {
+  const row = await tasks.findById(id);
+  if (!row) return null;
+  return view(row, groupChecklist(await tasks.listChecklistByTaskIds([row.id])));
+};
+
+// คืน { task (view), project (แถว + can_manage), ctx } — ⚠️ เรียกใน withTx เท่านั้น (ล็อกแถวงาน)
+const loadContext = async (conn, user, taskId) => {
+  const id = Number(taskId);
+  if (!Number.isInteger(id) || id <= 0) throw new AppError(NOT_FOUND, 404);
+  const row = await tasks.findById(id, conn);
+  if (!row) throw new AppError(NOT_FOUND, 404);
+  const project = await projects.findVisibleById(user, row.project_id, conn);
+  if (!project) throw new AppError(NOT_FOUND, 404);
+  const task = view(row, groupChecklist(await tasks.listChecklistByTaskIds([row.id], conn)));
+  return { task, project, ctx: contextFor(user, project, task) };
+};
+
+const contextFor = (user, project, task = null) => ({
+  task, actor: user.userid, role: roleIn(project, user), members: memberSet(project),
+  canManage: !!Number(project.can_manage), projectId: project.id, now: new Date().toISOString(),
+});
+
+// out = ผลจาก taskRules (fields / collaborators / labelIds / checklistOps / events / notifications)
+const commit = async (conn, user, { taskId, projectId, title }, out, { resetClosure = true } = {}) => {
+  if (out.fields && Object.keys(out.fields).length) await tasks.update(conn, taskId, out.fields);
+  if (out.collaborators) await tasks.replaceCollaborators(conn, taskId, out.collaborators);
+  if (out.labelIds) {
+    if (!(await tasks.labelsExist(conn, out.labelIds))) throw new AppError('ไม่พบป้ายที่เลือก', 400);
+    await tasks.replaceLabels(conn, taskId, out.labelIds);
+  }
+  let inserted = [];
+  if (out.checklistOps) inserted = await tasks.applyChecklist(conn, taskId, out.checklistOps, user.userid);
+  for (const event of out.events || []) {
+    await activity.record(conn, { projectId, taskId, actorId: user.userid, ...event });
+  }
+  if ((out.notifications || []).length) {
+    const actorName = await activity.nameOf(conn, user.userid);
+    for (const n of out.notifications) {
+      // ไม่แจ้งตัวผู้กระทำเอง (เหมือน notifyTaskPerson) ยกเว้นแจ้งเปลี่ยนผู้รับผิดชอบที่แจ้งทั้งสองฝั่งเสมอ
+      if (!n.userid || (!n.force && String(n.userid) === String(user.userid))) continue;
+      await activity.notify(conn, { userid: n.userid, title: n.title, message: `“${title}” · โดย ${actorName}`, projectId, taskId });
+    }
+  }
+  if (resetClosure) await activity.resetClosureIfPending(conn, projectId, user.userid);
+  return inserted;
+};
+
+module.exports = { NOT_FOUND, readTask, loadContext, contextFor, commit };

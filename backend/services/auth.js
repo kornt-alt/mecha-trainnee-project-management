@@ -13,7 +13,7 @@ const MIN_PASSWORD = 6;
 
 // ⚠️ ต้องตรงกับ ENUM ของ users.role ใน db/schema.sql
 // guest = ไม่ได้ login (ไม่มี role ใน DB) — ดูได้เฉพาะ project public (services/visibility.js)
-const ROLES = ['ADMIN', 'USER'];
+const ROLES = ['ADMIN', 'MANAGEMENT', 'USER'];
 // สมัครเองได้แค่ USER — ADMIN สร้างด้วย `npm run user:add` / `user:role` หรือให้ ADMIN คนอื่นเลื่อนให้เท่านั้น
 const SELF_REGISTER_ROLES = ['USER'];
 

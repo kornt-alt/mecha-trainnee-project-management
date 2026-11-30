@@ -69,6 +69,7 @@ export default function TaskFormModal({ project: initialProject, task, projects:
   const [checklistTitle, setChecklistTitle] = useState('');
   const [labelName, setLabelName] = useState('');
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const members = useMemo(() => {
     if (!project) return [];
     const ids = memberIdsOf(project);
@@ -232,10 +233,10 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     );
   };
   // สร้างป้ายใหม่บรรทัดเดียว — สีวนตามจานสีอัตโนมัติ ไม่ต้องเลือกเอง แล้วติ๊กให้งานนี้ทันที
-  const addLabel = () => {
+  const addLabel = async () => {
     const name = labelName.trim();
     if (!name) return;
-    const label = createLabel({ name, color: LABEL_PALETTE[labels.length % LABEL_PALETTE.length] });
+    const label = await createLabel({ name, color: LABEL_PALETTE[labels.length % LABEL_PALETTE.length] });
     if (!label) return;
     setForm((previous) => ({ ...previous, labelIds: [...new Set([...previous.labelIds, String(label.id)])] }));
     setLabelName('');
@@ -245,7 +246,8 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     setProjectId(event.target.value);
     setForm((previous) => ({ ...previous, ...defaultPeopleFor(nextProject, actorId), collaborators: [] }));
   };
-  const save = (event) => {
+  // onSave คืน Promise ได้ (โหมด api รอ server สร้างงาน) — await ใช้ได้ทั้งสองโหมด
+  const save = async (event) => {
     event.preventDefault();
     setError('');
     if (!project) return setError('กรุณาเลือกโปรเจกต์');
@@ -265,7 +267,10 @@ export default function TaskFormModal({ project: initialProject, task, projects:
       checklist: checklist.filter((item) => item.title.trim()).map((item) => ({ ...item, title: item.title.trim() })),
       progress: Number(task?.progress) || 0,
     };
-    const result = onSave(values);
+    if (saving) return;
+    setSaving(true);
+    const result = await onSave(values);
+    setSaving(false);
     if (!result) setError('บันทึกงานไม่สำเร็จ กรุณาตรวจสอบข้อมูลและลองอีกครั้ง');
   };
 

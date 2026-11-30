@@ -5,6 +5,7 @@
 
 const express = require('express');
 const users = require('../db/users');
+const org = require('../db/org');
 const {
   MIN_PASSWORD, SELF_REGISTER_ROLES, DUMMY_HASH, hashPassword, verifyPassword, normalizeRfid, publicUser, signToken,
 } = require('../services/auth');
@@ -37,7 +38,9 @@ const registerLimiter = rateLimit({
 // ข้อความเดียวกันทั้ง "ไม่พบผู้ใช้" / "รหัสผิด" / "บัญชีถูกปิด" — แยกเมื่อไหร่คือบอกคนเดาว่ารหัสพนักงานไหนมีจริง
 const BAD_LOGIN = 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง';
 
-const issue = (user) => ({ token: signToken(user), user: publicUser(user) });
+// user ที่ส่งให้หน้าเว็บมีสังกัด / ขอบเขตด้วย (sectionIds / teamIds / scope) — หน้าเว็บใช้คิดสิทธิ์ (utils/access.js)
+const withOrg = async (user) => ({ ...user, ...(await org.orgForUser(user.userid)) });
+const issue = async (user) => ({ token: signToken(user), user: await withOrg(publicUser(user)) });
 
 // body: { userid, password }
 router.post('/login', loginLimiter, wrap(async (req, res) => {
@@ -51,7 +54,7 @@ router.post('/login', loginLimiter, wrap(async (req, res) => {
   if (!user || !ok || !Number(user.is_active)) throw new AppError(BAD_LOGIN, 401);
 
   await users.logAction('LOGIN_SUCCESS', user.userid, 'USER', `User ${user.userid} logged in`);
-  res.json(issue(user));
+  res.json(await issue(user));
 }));
 
 // login ด้วยบัตร: ค้นจาก users.rfid อย่างเดียว ไม่มีรหัสผ่าน
@@ -65,7 +68,7 @@ router.post('/login-card', cardLimiter, wrap(async (req, res) => {
   if (!user || !Number(user.is_active)) throw new AppError('ไม่พบรหัสบัตรนี้ในระบบ', 401);
 
   await users.logAction('LOGIN_CARD_SUCCESS', user.userid, 'USER', 'Logged in via card');
-  res.json(issue(user));
+  res.json(await issue(user));
 }));
 
 // body: { userid, password, name, position?, departmentId?, email?, rfid?, role? } — role ได้แค่ USER (ตรวจที่ server)
@@ -96,7 +99,10 @@ router.post('/register', registerLimiter, wrap(async (req, res) => {
 }));
 
 // หน้าเว็บใช้เช็คว่า token ที่เก็บไว้ยังใช้ได้ และเอาข้อมูล user ล่าสุด (role อาจถูกเปลี่ยนหลัง login)
-router.get('/me', requireLogin, (req, res) => res.json({ user: req.user }));
+router.get('/me', requireLogin, wrap(async (req, res) => {
+  const { scopeSectionIds, ...user } = req.user;
+  res.json({ user: await withOrg(user) });
+}));
 
 router.post('/logout', requireLogin, wrap(async (req, res) => {
   await users.logAction('LOGOUT', req.user.userid, 'USER', `User ${req.user.userid} logged out`);

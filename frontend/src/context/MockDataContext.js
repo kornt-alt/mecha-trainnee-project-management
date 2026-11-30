@@ -1,5 +1,8 @@
 // frontend/src/context/MockDataContext.js — Shared in-memory Project Workspace records.
-import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
+// สองโหมด (utils/dataSource.js): mock = ข้อมูลตัวอย่างใน memory (ค่าเริ่มต้น / Playwright)
+//   api = โหลดจาก backend หลัง login (context/apiSync.js loadSnapshot) · กฎ mock ตัดสินทันทีแล้วส่งคำขอตามไปในคิว
+//         การสร้าง (งาน / สิ่งส่งมอบ / ป้าย / ผู้ใช้) รอ server ตอบ → คืน Promise (ผู้เรียก await ได้ทั้งสองโหมด)
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CURRENT_USER, MOCK_ACTIVITIES, MOCK_DEPARTMENTS, MOCK_DELIVERABLES, MOCK_DIVISIONS, MOCK_EMPLOYEES, MOCK_TASKS, MOCK_PROJECTS_FALLBACK, MOCK_TEAMS, NOTIFICATIONS, applyTaskSync } from '../data/mockData';
 import { checklistProgressPercent } from '../utils/projectTrackingUtils';
 import { taskStatusLabel } from '../utils/labels';
@@ -7,6 +10,9 @@ import { MOCK_PROJECT_COST_ITEMS } from '../data/mockProjectCosts';
 import { USER_ROLES, canManageProject, canSeeProject, peopleInView, projectRoleOf } from '../utils/access';
 import { useLoginSession } from '../utils/session';
 import { findCurrentEmployee, setCurrentEmployees } from '../data/employeeStore';
+import { isApiMode, DATA_SOURCE } from '../utils/dataSource';
+import { api } from '../utils/api';
+import { createSyncQueue, loadSnapshot, projectUpdateRequest, taskUpdateRequest } from './apiSync';
 
 export const MockDataContext = createContext(null);
 
@@ -18,7 +24,9 @@ const employeeName = (id) => findEmployee(id)?.name || id;
 const employeeExists = (id) => Boolean(findEmployee(id));
 const MIN_PASSWORD = 6; // ต้องตรงกับ backend/services/auth.js
 // สิทธิ์ตามโครงองค์กร (utils/access.js) ของผู้ใช้ปัจจุบัน — state = stateRef.current
-const accessContext = (state) => ({ employees: state.employees, org: { divisions: MOCK_DIVISIONS, sections: MOCK_DEPARTMENTS, teams: state.teams } });
+const accessContext = (state) => ({ employees: state.employees, org: { divisions: state.divisions, sections: state.sections, teams: state.teams } });
+// โหมด api เริ่มว่าง (รอโหลดจาก server) — โหมด mock เริ่มจากข้อมูลตัวอย่าง
+const seed = (mockValue) => (isApiMode ? [] : mockValue);
 const viewerOf = (state) => (state.viewerId ? state.employees.find((employee) => String(employee.id) === String(state.viewerId)) || null : null);
 // จัดการโปรเจกต์ได้ (Owner / Lead / ADMIN / MANAGEMENT ในขอบเขต)
 const managesProject = (state, project) => canManageProject(project, viewerOf(state), accessContext(state));
@@ -75,28 +83,33 @@ function taskEvents(previous, next, projectById, actorId, makeId) {
 }
 
 export function MockDataProvider({ children }) {
-  const [projectsState, setProjectsState] = useState(() => [...MOCK_PROJECTS_FALLBACK]);
-  const [teamsState, setTeamsState] = useState(() => MOCK_TEAMS.map((team) => ({ ...team, memberEmployeeIds: [...(team.memberEmployeeIds || [])] })));
+  const [projectsState, setProjectsState] = useState(() => seed([...MOCK_PROJECTS_FALLBACK]));
+  const [teamsState, setTeamsState] = useState(() => seed(MOCK_TEAMS.map((team) => ({ ...team, memberEmployeeIds: [...(team.memberEmployeeIds || [])] }))));
+  // โครงองค์กร (Division / Section) — โหมด api โหลดจาก GET /org
+  const [divisionsState, setDivisionsState] = useState(() => seed(MOCK_DIVISIONS));
+  const [sectionsState, setSectionsState] = useState(() => seed(MOCK_DEPARTMENTS));
   // บัญชีผู้ใช้ (จัดการที่ /admin/users) — shape ตรงกับ GET /users
-  const [employeesState, setEmployeesState] = useState(() => MOCK_EMPLOYEES.map((employee) => ({ ...employee })));
+  const [employeesState, setEmployeesState] = useState(() => seed(MOCK_EMPLOYEES.map((employee) => ({ ...employee }))));
   setCurrentEmployees(employeesState);
   const session = useLoginSession();
-  const [tasksState, setTasksState] = useState(initialTasks);
-  const [deliverablesState, setDeliverablesState] = useState(() => MOCK_DELIVERABLES.map((item) => ({ ...item })));
+  const [tasksState, setTasksState] = useState(() => seed(initialTasks()));
+  const [deliverablesState, setDeliverablesState] = useState(() => seed(MOCK_DELIVERABLES.map((item) => ({ ...item }))));
   const [labelsState, setLabelsState] = useState([]);
-  const [activityState, setActivityState] = useState(() => MOCK_ACTIVITIES.map((event) => ({ ...event })));
-  const [notificationsState, setNotificationsState] = useState(() => [...NOTIFICATIONS]);
+  const [activityState, setActivityState] = useState(() => seed(MOCK_ACTIVITIES.map((event) => ({ ...event }))));
+  const [notificationsState, setNotificationsState] = useState(() => seed([...NOTIFICATIONS]));
   // ความคิดเห็นของงาน — { [taskId]: { comments: [] } } (UX-09: เดิมอยู่ใน state ของหน้า หายเมื่อออกจากหน้า)
   // เลิกเก็บบันทึกเวลา (timeLogs) แล้ว — ระยะเวลาแต่ละสถานะคำนวณจาก task.statusHistory แทน
   const [taskWorkState, setTaskWorkState] = useState({});
   // ยอดใช้จ่ายรายเดือนต่อโปรเจกต์ — [{ projectId, month: 'YYYY-MM', amount }] (กราฟงบหน้าหลัก + กล่องงบในภาพรวมโปรเจกต์ + หน้ารายงาน)
-  const [projectCostsState, setProjectCostsState] = useState(() => MOCK_PROJECT_COST_ITEMS.map((item) => ({ ...item })));
+  const [projectCostsState, setProjectCostsState] = useState(() => seed(MOCK_PROJECT_COST_ITEMS.map((item) => ({ ...item }))));
+  // สถานะการซิงก์กับ server (โหมด api) — DataSyncBanner แสดง
+  const [syncState, setSyncState] = useState({ loading: isApiMode, error: '', notice: '', lastSyncedAt: null });
   const [actorId, setActorState] = useState(() => session?.employeeId || CURRENT_USER.employeeId);
   // ผู้ชมสำหรับกฎการเห็น: ผู้เยี่ยมชม (ปิดหน้าต่าง login) หรือยังไม่ login = null → เห็นเฉพาะ public
   const viewerId = session?.employeeId ? actorId : null;
-  const stateRef = useRef({ projects: projectsState, tasks: tasksState, deliverables: deliverablesState, labels: labelsState, activity: activityState, notifications: notificationsState, actorId, employees: employeesState, teams: teamsState, viewerId });
+  const stateRef = useRef({ projects: projectsState, tasks: tasksState, deliverables: deliverablesState, labels: labelsState, activity: activityState, notifications: notificationsState, actorId, employees: employeesState, teams: teamsState, divisions: divisionsState, sections: sectionsState, viewerId });
   const sequenceRef = useRef(0);
-  stateRef.current = { ...stateRef.current, projects: projectsState, tasks: tasksState, deliverables: deliverablesState, labels: labelsState, activity: activityState, notifications: notificationsState, actorId, employees: employeesState, teams: teamsState, viewerId };
+  stateRef.current = { ...stateRef.current, projects: projectsState, tasks: tasksState, deliverables: deliverablesState, labels: labelsState, activity: activityState, notifications: notificationsState, actorId, employees: employeesState, teams: teamsState, divisions: divisionsState, sections: sectionsState, viewerId };
 
   const makeId = useCallback((prefix = 'evt') => `${prefix}-${++sequenceRef.current}`, []);
   const recordActivity = useCallback((event) => {
@@ -130,7 +143,8 @@ export function MockDataProvider({ children }) {
   }, [recordActivity]);
 
   const setActorId = useCallback((id) => {
-    if (!employeeExists(id)) return false;
+    // โหมด api: รายชื่ออาจยังไม่โหลด — server ตรวจบัญชีจาก token เองทุกคำขอ
+    if (!isApiMode && !employeeExists(id)) return false;
     stateRef.current.actorId = String(id);
     setActorState(String(id));
     return true;
@@ -619,7 +633,7 @@ export function MockDataProvider({ children }) {
     if (!USER_ROLES.includes(values.role)) return 'เลือกสิทธิ์ผู้ใช้';
     const sectionIds = [...new Set((values.sectionIds || []).map(String))];
     if (!sectionIds.length) return 'เลือกสังกัดอย่างน้อย 1 Section';
-    if (sectionIds.some((id) => !MOCK_DEPARTMENTS.some((section) => section.id === id))) return 'ไม่พบ Section ที่เลือก';
+    if (sectionIds.some((id) => !stateRef.current.sections.some((section) => section.id === id))) return 'ไม่พบ Section ที่เลือก';
     if (values.departmentId && !sectionIds.includes(String(values.departmentId))) return 'Section หลักต้องอยู่ในสังกัดที่เลือก';
     if ((values.teamIds || []).some((id) => !stateRef.current.teams.some((team) => String(team.id) === String(id)))) return 'ไม่พบทีมที่เลือก';
     if (values.role === 'MANAGEMENT') {
@@ -643,7 +657,7 @@ export function MockDataProvider({ children }) {
       role: values.role,
       sectionIds,
       departmentId,
-      department: MOCK_DEPARTMENTS.find((section) => section.id === departmentId)?.name || '',
+      department: stateRef.current.sections.find((section) => section.id === departmentId)?.name || '',
       scope: values.role === 'MANAGEMENT'
         ? { divisionIds: [...new Set((values.scope?.divisionIds || []).map(String))], sectionIds: [...new Set((values.scope?.sectionIds || []).map(String))] }
         : { divisionIds: [], sectionIds: [] },
@@ -738,11 +752,14 @@ export function MockDataProvider({ children }) {
 
   // ── กรองการเห็นตามสิทธิ์ (utils/access.js) ก่อนส่งให้ทุกหน้า — หน้าใหม่ไม่ต้องกรองซ้ำ ──
   // state ดิบอยู่ใน stateRef ให้ validation ข้างบนใช้ · setProjects / setTasks รับ updater ที่ทำงานบนข้อมูลดิบ
+  const org = useMemo(() => ({ divisions: divisionsState, sections: sectionsState, teams: teamsState }), [divisionsState, sectionsState, teamsState]);
+  // โหมด api: server กรองตามสิทธิ์มาแล้ว (services/visibility.js) — ไม่กรองซ้ำ กันกฎสองฝั่งเพี้ยนแล้วข้อมูลหาย
   const visibleProjects = useMemo(() => {
+    if (isApiMode) return projectsState;
     const viewer = viewerId ? employeesState.find((employee) => String(employee.id) === String(viewerId)) || null : null;
-    const ctx = { employees: employeesState, org: { divisions: MOCK_DIVISIONS, sections: MOCK_DEPARTMENTS, teams: teamsState } };
+    const ctx = { employees: employeesState, org };
     return projectsState.filter((project) => canSeeProject(project, viewer, ctx));
-  }, [projectsState, employeesState, teamsState, viewerId]);
+  }, [projectsState, employeesState, org, viewerId]);
   const visible = useMemo(() => {
     const ids = new Set(visibleProjects.map((project) => projectKey(project.id)));
     const seen = (item) => ids.has(projectKey(item.projectId));
@@ -758,7 +775,6 @@ export function MockDataProvider({ children }) {
       notifications: notificationsState.filter((item) => item.projectId == null || seen(item)),
     };
   }, [visibleProjects, tasksState, deliverablesState, activityState, projectCostsState, taskWorkState, notificationsState]);
-  const org = useMemo(() => ({ divisions: MOCK_DIVISIONS, sections: MOCK_DEPARTMENTS, teams: teamsState }), [teamsState]);
   const peopleInViewList = useMemo(() => {
     const viewer = viewerId ? employeesState.find((employee) => String(employee.id) === String(viewerId)) || null : null;
     return peopleInView(viewer, { employees: employeesState, org }, visibleProjects);
@@ -775,23 +791,226 @@ export function MockDataProvider({ children }) {
     };
   }, [employeesState, org, viewerId]);
 
+  // ── โหมด api: โหลดจาก server + ส่งการแก้ตามไปในคิว (context/apiSync.js) ── โหมด mock ข้ามทั้งก้อนนี้
+  const mutationRef = useRef(0); // นับการแก้ในหน้าเว็บ — ผลโหลดที่เริ่มก่อนการแก้ล่าสุดจะถูกทิ้ง (กันข้อมูลเด้งกลับ)
+  const refreshTimerRef = useRef(null);
+  const refreshRef = useRef(() => {});
+  const replaceAll = useCallback((snap) => {
+    Object.assign(stateRef.current, {
+      projects: snap.projects, tasks: snap.tasks, deliverables: snap.deliverables, labels: snap.labels, activity: snap.activity,
+      notifications: snap.notifications, employees: snap.employees, teams: snap.teams, divisions: snap.divisions, sections: snap.sections,
+    });
+    setCurrentEmployees(snap.employees);
+    setProjectsState(snap.projects); setTasksState(snap.tasks); setDeliverablesState(snap.deliverables); setLabelsState(snap.labels);
+    setActivityState(snap.activity); setNotificationsState(snap.notifications); setEmployeesState(snap.employees); setTeamsState(snap.teams);
+    setDivisionsState(snap.divisions); setSectionsState(snap.sections); setTaskWorkState(snap.taskWork); setProjectCostsState(snap.projectCosts);
+  }, []);
+  const scheduleRefresh = useCallback((delay = 800) => {
+    clearTimeout(refreshTimerRef.current);
+    refreshTimerRef.current = setTimeout(() => refreshRef.current(), delay);
+  }, []);
+  const queueRef = useRef(null);
+  if (isApiMode && !queueRef.current) {
+    queueRef.current = createSyncQueue({
+      onError: (err) => {
+        setSyncState((s) => ({ ...s, notice: `บันทึกไม่สำเร็จ: ${err.message} — โหลดข้อมูลล่าสุดจาก server แล้ว` }));
+        mutationRef.current += 1;
+        scheduleRefresh(0);
+      },
+      onDrained: () => scheduleRefresh(800),
+    });
+  }
+  const refreshFromServer = useCallback(async () => {
+    if (!isApiMode) return;
+    if (queueRef.current?.isBusy()) return; // คิวว่างเมื่อไหร่ onDrained โหลดให้เอง
+    const startedAt = mutationRef.current;
+    setSyncState((s) => ({ ...s, loading: true }));
+    try {
+      const snap = await loadSnapshot({ loggedIn: Boolean(stateRef.current.token) });
+      if (startedAt !== mutationRef.current || queueRef.current?.isBusy()) { scheduleRefresh(800); return; }
+      replaceAll(snap);
+      setSyncState((s) => ({ ...s, loading: false, error: '', lastSyncedAt: Date.now() }));
+    } catch (err) {
+      setSyncState((s) => ({ ...s, loading: false, error: err.message || 'โหลดข้อมูลจาก server ไม่สำเร็จ' }));
+    }
+  }, [replaceAll, scheduleRefresh]);
+  refreshRef.current = refreshFromServer;
+  stateRef.current.token = session?.token || null;
+  // โหลดใหม่เมื่อ login / ออกจากระบบ / เปลี่ยนผู้ใช้ · กลับมาที่แท็บ · ทุก 60 วินาทีระหว่างเปิดหน้าอยู่
+  useEffect(() => {
+    if (!isApiMode) return undefined;
+    mutationRef.current += 1;
+    refreshRef.current();
+    const onFocus = () => { if (document.visibilityState === 'visible') refreshRef.current(); };
+    const timer = setInterval(onFocus, 60000);
+    window.addEventListener('focus', onFocus);
+    return () => { clearInterval(timer); window.removeEventListener('focus', onFocus); };
+  }, [session?.token, session?.guest]);
+  const dismissSyncNotice = useCallback(() => setSyncState((s) => ({ ...s, notice: '' })), []);
+  const reportApiError = useCallback((err) => {
+    setSyncState((s) => ({ ...s, notice: err?.message || 'บันทึกไม่สำเร็จ' }));
+  }, []);
+
+  // ส่งตามไป server หลังกฎ mock ผ่าน (result ไม่ว่าง / ไม่มี error) — ฟังก์ชันภายในเรียกตัวดิบ จึงไม่ส่งซ้ำ
+  const mirrored = useMemo(() => {
+    if (!isApiMode) {
+      return { updateTask, deleteTask, updateProject, addProjectMember, assignTeamLeader, removeProjectMember, setProjectMonthlyCost,
+        updateDeliverable, deleteDeliverable, updateLabel, deleteLabel, markNotificationsRead, addTaskWorkEntry };
+    }
+    const send = (label, build) => { if (build) { mutationRef.current += 1; queueRef.current.enqueue(label, build); } };
+    const ok = (result) => Boolean(result) && !result.error;
+    const getTask = (id) => stateRef.current.tasks.find((task) => String(task.id) === String(id));
+    return {
+      updateTask: (taskId, updater, event) => {
+        const current = getTask(taskId);
+        const patch = typeof updater === 'function' ? (current ? updater(current) : null) : updater;
+        const result = updateTask(taskId, patch, event);
+        if (ok(result)) send('updateTask', taskUpdateRequest(taskId, patch || {}, event, getTask));
+        return result;
+      },
+      deleteTask: (taskId, event) => {
+        const result = deleteTask(taskId, event);
+        if (result) send('deleteTask', () => ({ method: 'del', url: `/tasks/${taskId}` }));
+        return result;
+      },
+      updateProject: (projectId, patch, event) => {
+        const result = updateProject(projectId, patch, event);
+        if (ok(result)) send('updateProject', projectUpdateRequest(projectId, patch, event));
+        return result;
+      },
+      addProjectMember: (projectId, employeeId, reason = '') => {
+        const result = addProjectMember(projectId, employeeId, reason);
+        if (ok(result)) send('addProjectMember', () => ({ method: 'post', url: `/projects/${projectId}/members`, body: { employeeId, reason } }));
+        return result;
+      },
+      assignTeamLeader: (projectId, employeeId, reason) => {
+        const result = assignTeamLeader(projectId, employeeId, reason);
+        if (ok(result)) send('assignTeamLeader', () => ({ method: 'put', url: `/projects/${projectId}/team-lead`, body: { employeeId: employeeId || null, reason } }));
+        return result;
+      },
+      removeProjectMember: (projectId, employeeId, replacementId, reason) => {
+        const result = removeProjectMember(projectId, employeeId, replacementId, reason);
+        if (ok(result)) send('removeProjectMember', () => ({ method: 'del', url: `/projects/${projectId}/members/${employeeId}`, body: { replacementId, reason } }));
+        return result;
+      },
+      setProjectMonthlyCost: (projectId, month, amount) => {
+        const result = setProjectMonthlyCost(projectId, month, amount);
+        if (ok(result)) send('setProjectMonthlyCost', () => ({ method: 'put', url: `/projects/${projectId}/costs/${month}`, body: { amount: Number(amount) } }));
+        return result;
+      },
+      updateDeliverable: (deliverableId, patch, event) => {
+        const result = updateDeliverable(deliverableId, patch, event);
+        const { source, ...body } = patch || {};
+        if (ok(result)) send('updateDeliverable', () => ({ method: 'patch', url: `/deliverables/${deliverableId}`, body }));
+        return result;
+      },
+      deleteDeliverable: (deliverableId) => {
+        const result = deleteDeliverable(deliverableId);
+        if (result) send('deleteDeliverable', () => ({ method: 'del', url: `/deliverables/${deliverableId}` }));
+        return result;
+      },
+      updateLabel: (labelId, patch) => {
+        const result = updateLabel(labelId, patch);
+        if (ok(result)) send('updateLabel', () => ({ method: 'patch', url: `/labels/${labelId}`, body: { name: result.name, color: result.color } }));
+        return result;
+      },
+      deleteLabel: (labelId) => {
+        const result = deleteLabel(labelId);
+        if (result) send('deleteLabel', () => ({ method: 'del', url: `/labels/${labelId}` }));
+        return result;
+      },
+      markNotificationsRead: (employeeId) => {
+        markNotificationsRead(employeeId);
+        if (String(employeeId) === String(stateRef.current.actorId)) send('markNotificationsRead', () => ({ method: 'post', url: '/notifications/read-all' }));
+      },
+      addTaskWorkEntry: (taskId, kind, entry) => {
+        const result = addTaskWorkEntry(taskId, kind, entry);
+        if (result) send('addTaskWorkEntry', () => ({ method: 'post', url: `/tasks/${taskId}/comments`, body: { text: entry.text } }));
+        return result;
+      },
+    };
+  }, [updateTask, deleteTask, updateProject, addProjectMember, assignTeamLeader, removeProjectMember, setProjectMonthlyCost,
+    updateDeliverable, deleteDeliverable, updateLabel, deleteLabel, markNotificationsRead, addTaskWorkEntry]);
+
+  // การสร้าง — โหมด api รอ server (ได้ id จริง) แล้วใส่ state · ผิดกฎ = null / { error } + ข้อความจาก server
+  const creators = useMemo(() => {
+    if (!isApiMode) return { createTask, createDeliverable, createLabel, createUser: stableCreateUser, updateUser: stableUpdateUser };
+    const after = () => { mutationRef.current += 1; scheduleRefresh(800); };
+    return {
+      createTask: async (values) => {
+        try {
+          const task = await api.post(`/projects/${values.projectId}/tasks`, {
+            title: values.title, description: values.description, category: values.category, priority: values.priority, size: values.size,
+            assigneeId: values.assigneeId, reviewerId: values.reviewerId, collaborators: values.collaborators || [],
+            startDate: values.startDate || null, dueDate: values.dueDate, labelIds: values.labelIds || [], attachments: values.attachments || [],
+            checklist: (values.checklist || []).map((item) => ({ title: item.title, ownerId: item.ownerId || item.createdBy })),
+          });
+          stateRef.current.tasks = [task, ...stateRef.current.tasks];
+          setTasksState(stateRef.current.tasks);
+          after();
+          return task;
+        } catch (err) { reportApiError(err); return null; }
+      },
+      createDeliverable: async (values) => {
+        try {
+          const deliverable = await api.post(`/projects/${values.projectId}/deliverables`, values);
+          stateRef.current.deliverables = [deliverable, ...stateRef.current.deliverables];
+          setDeliverablesState(stateRef.current.deliverables);
+          after();
+          return deliverable;
+        } catch (err) { reportApiError(err); return null; }
+      },
+      createLabel: async (values) => {
+        try {
+          const label = await api.post('/labels', { name: values.name, color: values.color });
+          stateRef.current.labels = [...stateRef.current.labels, label];
+          setLabelsState(stateRef.current.labels);
+          return label;
+        } catch (err) { reportApiError(err); return null; }
+      },
+      createUser: async (values) => {
+        try {
+          const user = await api.post('/users', { ...values, userid: values.id || '' });
+          stateRef.current.employees = [...stateRef.current.employees, user];
+          setCurrentEmployees(stateRef.current.employees);
+          setEmployeesState(stateRef.current.employees);
+          after();
+          return { ok: true, user };
+        } catch (err) { return { error: err.message }; }
+      },
+      updateUser: async (userId, values) => {
+        try {
+          const user = await api.patch(`/users/${userId}`, values);
+          stateRef.current.employees = stateRef.current.employees.map((employee) => (String(employee.id) === String(userId) ? { ...employee, ...user } : employee));
+          setCurrentEmployees(stateRef.current.employees);
+          setEmployeesState(stateRef.current.employees);
+          after();
+          return { ok: true, user };
+        } catch (err) { return { error: err.message }; }
+      },
+    };
+  }, [createTask, createDeliverable, createLabel, stableCreateUser, stableUpdateUser, reportApiError, scheduleRefresh]);
+
   const value = useMemo(() => ({
-    employees: employeesState, departments: MOCK_DEPARTMENTS, divisions: MOCK_DIVISIONS, org,
+    employees: employeesState, departments: sectionsState, divisions: divisionsState, org,
     viewer: viewerId ? employeesState.find((employee) => String(employee.id) === String(viewerId)) || null : null,
-    createUser: stableCreateUser, updateUser: stableUpdateUser, access,
+    createUser: creators.createUser, updateUser: creators.updateUser, access,
+    // โหมดข้อมูล + สถานะซิงก์ (โหมด api) — components/common/DataSyncBanner.js
+    dataSource: DATA_SOURCE, sync: syncState, refreshFromServer, dismissSyncNotice,
     // คนที่ผู้ใช้ปัจจุบันเห็นภาระงาน (Workload / หน้าหลัก / รายงาน) — employees ยังเป็นรายชื่อเต็มไว้ให้เลือกคนเข้าโปรเจกต์
     peopleInView: peopleInViewList,
-    projects: visibleProjects, teams: teamsState, setProjects, updateProject, addProjectMember, assignTeamLeader, removeProjectMember,
-    tasks: visible.tasks, setTasks: setTasksState, updateTasksAndSyncProjects, createTask, updateTask, deleteTask,
-    deliverables: visible.deliverables, createDeliverable, updateDeliverable, deleteDeliverable,
-    labels: labelsState, createLabel, updateLabel, deleteLabel,
+    projects: visibleProjects, teams: teamsState, setProjects, updateProject: mirrored.updateProject, addProjectMember: mirrored.addProjectMember,
+    assignTeamLeader: mirrored.assignTeamLeader, removeProjectMember: mirrored.removeProjectMember,
+    tasks: visible.tasks, setTasks: setTasksState, updateTasksAndSyncProjects, createTask: creators.createTask, updateTask: mirrored.updateTask, deleteTask: mirrored.deleteTask,
+    deliverables: visible.deliverables, createDeliverable: creators.createDeliverable, updateDeliverable: mirrored.updateDeliverable, deleteDeliverable: mirrored.deleteDeliverable,
+    labels: labelsState, createLabel: creators.createLabel, updateLabel: mirrored.updateLabel, deleteLabel: mirrored.deleteLabel,
     activity: visible.activity, recordActivity,
-    notifications: visible.notifications, addNotification, markNotificationsRead,
-    taskWork: visible.taskWork, addTaskWorkEntry,
-    projectCosts: visible.projectCosts, setProjectMonthlyCost,
+    notifications: visible.notifications, addNotification, markNotificationsRead: mirrored.markNotificationsRead,
+    taskWork: visible.taskWork, addTaskWorkEntry: mirrored.addTaskWorkEntry,
+    projectCosts: visible.projectCosts, setProjectMonthlyCost: mirrored.setProjectMonthlyCost,
     actorId, setActorId,
-  }), [access, peopleInViewList, employeesState, org, viewerId, stableCreateUser, stableUpdateUser, visibleProjects, visible, setProjectMonthlyCost, teamsState, setProjects, updateProject, addProjectMember, assignTeamLeader, removeProjectMember, updateTasksAndSyncProjects, createTask, updateTask, deleteTask,
-    createDeliverable, updateDeliverable, deleteDeliverable, labelsState, createLabel, updateLabel, deleteLabel, recordActivity, addNotification, markNotificationsRead, addTaskWorkEntry, actorId, setActorId]);
+  }), [access, peopleInViewList, employeesState, sectionsState, divisionsState, org, viewerId, creators, mirrored, syncState, refreshFromServer, dismissSyncNotice,
+    visibleProjects, visible, teamsState, setProjects, updateTasksAndSyncProjects, labelsState, recordActivity, addNotification, actorId, setActorId]);
 
   return <MockDataContext.Provider value={value}>{children}</MockDataContext.Provider>;
 }

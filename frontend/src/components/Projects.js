@@ -14,7 +14,7 @@ import {
   InputGroup,
   Form,
 } from 'react-bootstrap';
-import { api, useLoad } from '../utils/api';
+import { api } from '../utils/api';
 import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/config';
 import { PRIORITY_LABELS } from '../utils/labels';
 import { useMockData } from '../context/MockDataContext';
@@ -86,7 +86,6 @@ export default function Projects() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
   const [viewMode, setViewMode] = useState('card'); // 'table' | 'card'
-  const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`);
   const [editing, setEditing] = useState(null); // null = ปิด Modal · {} ไม่มี id = เพิ่มใหม่
   const [deleting, setDeleting] = useState(null); // โปรเจกต์ที่รอยืนยันการลบ
   const [deleteError, setDeleteError] = useState(''); // Policy B / ลบไม่สำเร็จ — แสดงใน modal เอง (คง popup เปิดไว้ให้ผู้ใช้เห็นบริบท)
@@ -95,7 +94,11 @@ export default function Projects() {
   const [returnTo, setReturnTo] = useState(null);
 
   // Mock Mode ใช้ชุดข้อมูลกลางจาก MockDataContext (แชร์ข้ามหน้า กับ Tasks) — ไม่มี local copy อีกต่อไป
-  const { projects, setProjects, tasks, deliverables, actorId } = useMockData();
+  // โหมด api (utils/dataSource.js): context โหลดจาก server แล้ว — บันทึก / ลบผ่าน API ตรง แล้วสั่งโหลดใหม่ (refreshFromServer)
+  const { projects, setProjects, tasks, deliverables, actorId, dataSource, refreshFromServer, sync } = useMockData();
+  const reload = refreshFromServer;
+  // โหลดครั้งแรกในโหมด api (ยังไม่มีข้อมูล) — โหมด mock ไม่มีสถานะโหลด
+  const loading = dataSource === 'api' && sync.loading && projects.length === 0;
 
   useEffect(() => {
     const requestedId = location.state?.editProjectId;
@@ -106,17 +109,9 @@ export default function Projects() {
     navigate(location.pathname, { replace: true, state: null });
   }, [location.pathname, location.state, navigate, projects]);
 
-  // Empty API responses do not replace the existing mock records in frontend-only mode.
-  // A non-empty array is the only API result that can become the current project source.
-  // The workspace renders from the shared mock workspace records (visibleProjects), so the
-  // list must not link to projects the workspace cannot open — otherwise a click lands on
-  // "ไม่พบโปรเจกต์". When the backend is connected, surface only API projects that also
-  // exist in the shared mock workspace, using the mock records as the single source of truth.
-  const isApiConnected = Array.isArray(data) && data.length > 0;
-  const apiProjectIds = new Set(Array.isArray(data) ? data.map((d) => String(d.id)) : []);
-  const baseProjects = isApiConnected
-    ? projects.filter((p) => apiProjectIds.has(String(p.id)))
-    : projects.filter((p) => !filter || p.status === filter);
+  // รายการมาจาก context ทั้งสองโหมด (หน้า workspace เปิดได้ทุกอันที่เห็น) — เลิกผสมผล /projects กับ mock แบบเดิม
+  const isApiConnected = dataSource === 'api';
+  const baseProjects = projects.filter((p) => !filter || p.status === filter);
 
   // ค้นหา (ชื่อและผู้รับผิดชอบ) — ค้นหาแบบ client-side ทับทั้งแถวที่มาจาก API และ mock
   const q = search.trim().toLowerCase();
@@ -185,12 +180,6 @@ export default function Projects() {
           <span>เพิ่มโปรเจกต์</span>
         </Button>
       </div>
-
-      {!isApiConnected && error && (
-        <Alert variant="info" dismissible className="py-2 small">
-          โหมดข้อมูลจำลอง: กำลังแสดงชุดข้อมูลตัวอย่าง — จะซิงก์กับฐานข้อมูลจริงเมื่อเปิด Backend
-        </Alert>
-      )}
 
       {noProjectsAtAll ? (
         // ── Empty state: ยังไม่มีโปรเจกต์เลย ─────────────────────────
@@ -274,7 +263,7 @@ export default function Projects() {
           </Card>
 
           {/* ── บรรทัดสรุปจำนวนที่แสดง ─────────────────────────────── */}
-          {loading && !data ? (
+          {loading ? (
             <Spinner animation="border" size="sm" className="mb-3" />
           ) : (
             <div className="d-flex align-items-center gap-2 mb-2 small">

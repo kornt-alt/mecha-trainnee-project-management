@@ -412,7 +412,7 @@ export default function TaskDetailModal({
 
       <section className="workspace-task-work-panel workspace-task-compact-checklist" aria-labelledby="workspace-task-comments-heading">
         <div className="workspace-task-work-panel-heading"><h2 id="workspace-task-comments-heading">ความคิดเห็น · {workComments.length}</h2></div>
-        {workComments.length > 0 && <div className="workspace-task-comments">{workComments.map((comment) => <article key={comment.id}><span className="project-detail-avatar" data-person-id={comment.actorId} aria-hidden="true">{initialsOf(comment.actorId)}</span><div><strong>{employee(comment.actorId)?.name || 'ผู้ใช้งาน'} <small>· {checklistDate(comment.timestamp)}</small></strong><p>{comment.text}</p></div></article>)}</div>}
+        {workComments.length > 0 && <div className="workspace-task-comments">{workComments.map((comment) => <article key={comment.id}><span className="project-detail-avatar" data-person-id={comment.actorId} aria-hidden="true">{initialsOf(comment.actorId)}</span><div><strong>{comment.source === 'git' ? 'Git' : (employee(comment.actorId)?.name || 'ผู้ใช้งาน')} <small>· {checklistDate(comment.timestamp)}</small></strong><p>{comment.text}</p></div></article>)}</div>}
         <Form onSubmit={addWorkspaceComment} className="workspace-task-comment-form"><Form.Control id="workspace-task-comment" as="textarea" rows={2} aria-label="เขียนความคิดเห็น" value={commentText} onChange={(event) => setCommentText(event.target.value)} placeholder="อัปเดตความคืบหน้า ถามคำถาม หรือแจ้งปัญหา..." /><Button type="submit" disabled={!commentText.trim()}>ส่งความคิดเห็น</Button></Form>
       </section>
 

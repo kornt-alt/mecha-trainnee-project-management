@@ -24,6 +24,9 @@ import {
 } from './common/Icons';
 import { useMockData } from '../context/MockDataContext';
 import { clearLoginSession, clearRememberedSession, hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
+import { api } from '../utils/api';
+import { isApiMode } from '../utils/dataSource';
+import DataSyncBanner from './common/DataSyncBanner';
 
 const ICONS = {
   House,
@@ -70,6 +73,8 @@ export default function Layout() {
   // ใช้เปลี่ยนผู้ใช้ด้วย — ข้อมูล mock ไม่หายเพราะไม่ได้รีโหลดหน้า
   const logout = () => {
     setMenuOpen(false);
+    // โหมด api: บันทึก log ออกจากระบบที่ server (ไม่รอ / พังก็ออกได้) — token อยู่ใน session จึงต้องยิงก่อนล้าง
+    if (isApiMode) api.post('/auth/logout').catch(() => {});
     clearLoginSession();
     clearRememberedSession();
   };
@@ -171,6 +176,7 @@ export default function Layout() {
       <div className="app-main-wrapper flex-grow-1 d-flex flex-column">
         <Header />
         <main className="app-main flex-grow-1">
+          <DataSyncBanner />
           <Outlet />
         </main>
       </div>

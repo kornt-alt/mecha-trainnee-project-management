@@ -14,9 +14,9 @@ export default function ProjectDeliverables({ projectId }) {
   const completedCount = projectItems.filter((item) => item.status === 'completed').length;
   if (!project) return <div className="project-detail-empty">ไม่พบโปรเจกต์</div>;
 
-  const addItem = () => {
+  const addItem = async () => {
     if (!title.trim()) return;
-    const result = createDeliverable({ projectId: project.id, title: title.trim(), status: 'pending' });
+    const result = await createDeliverable({ projectId: project.id, title: title.trim(), status: 'pending' });
     if (!result) return setError('เพิ่มสิ่งที่ส่งมอบไม่สำเร็จ');
     setTitle('');
     setError('');

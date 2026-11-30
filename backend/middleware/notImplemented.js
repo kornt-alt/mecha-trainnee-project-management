@@ -5,7 +5,8 @@
 // ⚠️ ทำเส้นเขียนของหมวดไหนครบแล้ว ให้ลบ prefix นั้นออกจาก PENDING_PREFIXES
 'use strict';
 
-const PENDING_PREFIXES = ['/projects', '/tasks', '/deliverables', '/labels', '/notifications'];
+// Phase B ทำครบทุกหมวดแล้ว (2026-11-30) — เก็บ middleware ไว้ใช้กับหมวดใหม่ที่ยังทำไม่เสร็จ
+const PENDING_PREFIXES = [];
 
 const notImplemented = (req, res, next) => {
   const isWrite = !['GET', 'HEAD', 'OPTIONS'].includes(req.method);

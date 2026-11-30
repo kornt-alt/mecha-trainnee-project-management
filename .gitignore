@@ -12,3 +12,5 @@ frontend/div,${JSON.stringify(title)})`)),"APP",JSON.stringify(await a.evaluate(
 
 CHANGELOG.md
 CLAUDE.md
+
+.env*.local

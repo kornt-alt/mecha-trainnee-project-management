@@ -1,11 +1,13 @@
 // frontend/src/components/auth/LoginModal.js — หน้าต่างเข้าสู่ระบบด้วยรหัสพนักงาน + animation บัตรพนักงาน
 //
 // ช่วงยังไม่ต่อ backend: ค้นรหัสจาก currentEmployees() (emp-001 …) รหัสผ่านอะไรก็ได้ → App.js ตั้งผู้ใช้ปัจจุบัน + เก็บ session
-// ⚠️ ต่อ backend แล้วให้เรียก POST /auth/login ใน submitForm แทนการค้น mock (docs/api-contract.md)
+// โหมด api (utils/dataSource.js): submitForm เรียก POST /auth/login จริง · โหมด mock: ค้นรายชื่อพนักงาน รหัสผ่านอะไรก็ได้
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import EmployeeIdCard from './EmployeeIdCard';
 import { currentEmployees } from '../../data/employeeStore';
-import { setRememberedSession, clearRememberedSession } from '../../utils/session';
+import { setRememberedSession, clearRememberedSession, stageAuthToken } from '../../utils/session';
+import { api } from '../../utils/api';
+import { isApiMode } from '../../utils/dataSource';
 
 // สีพื้นรูปบนบัตร — วนตามลำดับพนักงาน (mock ไม่มีรูปจริง)
 const CARD_TONES = ['#60a5fa', '#7dd3fc', '#93c5fd', '#a5b4fc', '#67e8f9', '#818cf8', '#38bdf8', '#c4b5fd'];
@@ -226,9 +228,36 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     if (onLoggedIn) onLoggedIn(matchedEmployee);
   };
 
+  // โหมด api — server ตัดสิน (ข้อความเดียวทุกกรณีที่ผิด กันเดารหัสพนักงาน) · ผ่านแล้วเก็บ token รอ setLoginSession หลัง animation
+  const submitToServer = async (normalizedId) => {
+    runningRef.current = true;
+    setStatus('กำลังตรวจสอบ…');
+    try {
+      const { token, user } = await api.post('/auth/login', { userid: normalizedId, password });
+      stageAuthToken(token);
+      if (remember) setRememberedSession(user.employeeId);
+      runningRef.current = false;
+      setStatus('');
+      runSignature({ ...(employee || {}), id: user.employeeId, name: user.name });
+    } catch (err) {
+      runningRef.current = false;
+      setStatus('');
+      setErrors({ employeeId: '', password: err.message || 'เข้าสู่ระบบไม่สำเร็จ' });
+      modalRef.current?.querySelector('#login-password')?.focus();
+    }
+  };
+
   const submitForm = (event) => {
     event.preventDefault();
     if (runningRef.current) return;
+    if (isApiMode) {
+      const normalizedId = employeeId.trim().toLowerCase();
+      const missing = { employeeId: normalizedId ? '' : 'กรอกรหัสพนักงาน', password: password ? '' : 'กรอกรหัสผ่าน' };
+      setErrors(missing);
+      if (missing.employeeId || missing.password) return;
+      submitToServer(normalizedId);
+      return;
+    }
 
     const nextErrors = { employeeId: '', password: '' };
     const normalizedId = employeeId.trim().toLowerCase();

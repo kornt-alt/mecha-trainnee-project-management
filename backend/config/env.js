@@ -36,6 +36,9 @@ const env = {
   JWT_SECRET: process.env.JWT_SECRET,
   // อายุ token (ชั่วโมง) — 12 = หนึ่งกะ
   JWT_HOURS: Number(process.env.JWT_HOURS) > 0 ? Number(process.env.JWT_HOURS) : 12,
+
+  // ความลับที่ตั้งไว้ฝั่ง GitHub / GitLab / Gitea ตอนสร้าง webhook (routes/integrations.js) — ว่าง = ปิด webhook (ตอบ 503)
+  GIT_WEBHOOK_SECRET: process.env.GIT_WEBHOOK_SECRET || '',
 };
 
 module.exports = env;

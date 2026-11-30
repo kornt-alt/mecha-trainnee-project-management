@@ -4,9 +4,9 @@ import { test, expect } from '@playwright/test';
 const LOGIN_URL = '/PROJECT-MANAGEMENT/';
 // ⚠️ ตรงกับ MOCK_EMPLOYEES ใน frontend/src/data/mockData.js
 const EMPLOYEES = [
-  ['emp-001', 'Kittipat Samran', 'Trainee', 'Mechanical Automation & Software'],
-  ['emp-002', 'Napat Chaiyaphon', 'Software Developer', 'Mechanical Automation & Software'],
-  ['emp-008', 'Supachai Meesuk', 'Supervisor', 'Mechanical Automation & Software'],
+  ['emp-001', 'Kittipat Samran', 'Trainee', 'PRODUCTION ENGINEER'],
+  ['emp-002', 'Napat Chaiyaphon', 'Software Developer', 'PRODUCTION ENGINEER'],
+  ['emp-008', 'Supachai Meesuk', 'Supervisor', 'PRODUCTION ENGINEER'],
 ];
 const loginDialog = (page) => page.getByRole('dialog', { name: 'เข้าสู่ระบบ' });
 

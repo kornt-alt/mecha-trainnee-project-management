@@ -460,8 +460,8 @@ export default function Tasks() {
 
       {/* ── Modal เพิ่มงานใหม่ (New Task Modal) ─────────────────── */}
       {isAdding && (
-        <TaskFormModal projects={projects} onClose={() => setIsAdding(false)} onSave={(values) => {
-          const result = createTask({ ...values, status: 'not_started' });
+        <TaskFormModal projects={projects} onClose={() => setIsAdding(false)} onSave={async (values) => {
+          const result = await createTask({ ...values, status: 'not_started' });
           if (result) setIsAdding(false);
           return result;
         }} />

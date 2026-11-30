@@ -170,10 +170,10 @@ export default function ProjectTasks({
           actorId={actorId}
         />}
       </div>
-      {showTaskForm && <TaskFormModal project={project} task={editingTask} workspaceMode onClose={() => setShowTaskForm(false)} onSave={(values) => {
+      {showTaskForm && <TaskFormModal project={project} task={editingTask} workspaceMode onClose={() => setShowTaskForm(false)} onSave={async (values) => {
         const result = editingTask
           ? updateTask(editingTask.id, values, { type: 'task_updated', description: `แก้ไขรายละเอียดงาน “${values.title}”` })
-          : createTask({ ...values, status: 'not_started' });
+          : await createTask({ ...values, status: 'not_started' });
         if (result) {
           setShowTaskForm(false);
           setEditingTask(null);

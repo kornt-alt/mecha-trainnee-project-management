@@ -121,13 +121,16 @@ function UserFormModal({ user, onClose }) {
   }));
   const [showPassword, setShowPassword] = useState(isCreate);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const set = (key) => (event) => setForm((previous) => ({ ...previous, [key]: event.target.value }));
   const deactivating = Boolean(user) && user.isActive !== false && !form.isActive;
   const openTasks = useMemo(() => (user ? tasks.filter((task) => task.status !== 'completed' && String(task.assigneeId) === String(user.id)).length : 0), [tasks, user]);
   const primaryOptions = org.sections.filter((section) => form.sectionIds.includes(section.id));
 
-  const submit = (event) => {
+  // โหมด api: createUser / updateUser คืน Promise (รอ server) — await ใช้ได้ทั้งสองโหมด
+  const submit = async (event) => {
     event.preventDefault();
+    if (saving) return;
     const departmentId = form.sectionIds.includes(form.departmentId) ? form.departmentId : form.sectionIds[0];
     const values = {
       name: form.name, position: form.position, email: form.email, role: form.role,
@@ -135,7 +138,9 @@ function UserFormModal({ user, onClose }) {
       rfid: form.rfid, isActive: form.isActive,
       ...(showPassword ? { password: form.password } : {}),
     };
-    const result = isCreate ? createUser({ ...values, id: form.id }) : updateUser(user.id, values);
+    setSaving(true);
+    const result = await (isCreate ? createUser({ ...values, id: form.id }) : updateUser(user.id, values));
+    setSaving(false);
     if (result.error) { setError(result.error); return; }
     onClose(result.user);
   };

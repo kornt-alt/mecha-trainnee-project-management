@@ -28,7 +28,9 @@ import { APP_BASE } from './utils/config';
 import { MockDataProvider, useMockData } from './context/MockDataContext';
 import { NotificationCenterProvider } from './context/NotificationCenterContext';
 import LoginModal from './components/auth/LoginModal';
-import { continueAsGuest, setLoginSession, useLoginSession, getRememberedSession, clearRememberedSession } from './utils/session';
+import { continueAsGuest, setLoginSession, clearLoginSession, useLoginSession, getRememberedSession, clearRememberedSession } from './utils/session';
+import { AUTH_EXPIRED_EVENT } from './utils/api';
+import { isApiMode } from './utils/dataSource';
 
 // ⚠️ ไม่ import CSS ที่นี่ — ทั้งแอป import ที่ src/index.js ที่เดียวเพื่อคุมลำดับ
 
@@ -45,9 +47,10 @@ function RoutedApplication() {
     ? employees.find((employee) => String(employee.id) === String(remembered.employeeId))
     : null;
   // รับเฉพาะพนักงานที่มีอยู่จริงและยังไม่ปิดบัญชี (isActive ไม่ระบุ = ถือว่ายังใช้งานได้ ตามกฎเดิม)
-  const rememberedValid = Boolean(remembered)
-    && Boolean(rememberedEmployee)
-    && rememberedEmployee.isActive !== false;
+  // โหมด api: รายชื่อยังไม่โหลดตอนเปิดแอป — เชื่อ token ที่ยังไม่หมดอายุ (server ตรวจบัญชีปิดเองทุกคำขอ)
+  const rememberedValid = isApiMode
+    ? Boolean(remembered?.token)
+    : Boolean(remembered) && Boolean(rememberedEmployee) && rememberedEmployee.isActive !== false;
   const showLogin = !session && !rememberedValid;
 
   const [backgroundState, setBackgroundState] = useState('obscured');
@@ -72,15 +75,22 @@ function RoutedApplication() {
       return;
     }
     setActorId(remembered.employeeId);
-  }, [session, rememberedValid, remembered?.employeeId, employees, setActorId, clearRememberedSession]);
+  }, [session, rememberedValid, remembered?.employeeId, employees, setActorId]);
 
   // Effect รันหลังวาดหน้า — ซิงก์ sessionStorage ให้ useLoginSession (รวมถึงใน MockDataContext)
   // เพื่อให้ viewerId / สิทธิ์การเห็นข้อมูลคำนวณได้ถูกต้องหลัง listeners ของ session ผูกแล้ว
   useEffect(() => {
     if (session?.employeeId) return; // sessionStorage ล็อกอินอยู่แล้ว
     if (!rememberedValid) return;
-    setLoginSession(remembered.employeeId);
-  }, [session, rememberedValid, remembered?.employeeId, setLoginSession]);
+    setLoginSession(remembered.employeeId, remembered.token);
+  }, [session, rememberedValid, remembered?.employeeId, remembered?.token]);
+
+  // token หมดอายุ / บัญชีถูกปิดระหว่างใช้งาน (utils/api.js) → ล้าง session แล้วหน้าต่าง login เด้งทับหน้าเดิม
+  useEffect(() => {
+    const expire = () => { clearRememberedSession(); clearLoginSession(); };
+    window.addEventListener(AUTH_EXPIRED_EVENT, expire);
+    return () => window.removeEventListener(AUTH_EXPIRED_EVENT, expire);
+  }, []);
 
   const handleLoggedIn = (employee) => {
     setActorId(employee.id);

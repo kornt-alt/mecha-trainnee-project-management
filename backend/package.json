@@ -14,7 +14,15 @@
     "user:disable": "node scripts/user.js disable",
     "user:card": "node scripts/user.js card",
     "user:role": "node scripts/user.js role",
-    "user:list": "node scripts/user.js list"
+    "user:list": "node scripts/user.js list",
+    "test": "node --test \"test/*.test.js\"",
+    "smoke": "node scripts/smoke.js",
+    "token:create": "node scripts/token.js create",
+    "token:revoke": "node scripts/token.js revoke",
+    "token:list": "node scripts/token.js list",
+    "repo:link": "node scripts/repo.js link",
+    "repo:unlink": "node scripts/repo.js unlink",
+    "repo:list": "node scripts/repo.js list"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",
