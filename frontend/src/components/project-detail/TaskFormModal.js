@@ -352,6 +352,7 @@ export default function TaskFormModal({ project: initialProject, task, projects:
         </Modal.Header>
         <Modal.Body className="workspace-task-modal-body">
           {error && <Alert variant="danger" role="alert">{error}</Alert>}
+          {!task && project?.status === 'done' && <Alert variant="warning" className="workspace-form-wide" data-testid="task-form-reopen-notice">โปรเจกต์นี้ปิดแล้ว — เพิ่มงานจะเปิดโปรเจกต์ใหม่เป็น “กำลังดำเนินการ” แล้วค่อยขอปิดใหม่เมื่องานครบ</Alert>}
           {!initialProject && !task && <Form.Group className="workspace-form-wide"><Form.Label htmlFor="workspace-task-project">โปรเจกต์ <span aria-hidden="true">*</span></Form.Label><Form.Select id="workspace-task-project" value={projectId} onChange={changeProject} required><option value="">เลือกโปรเจกต์</option>{availableProjects.map((item) => <option key={item.id} value={item.id}>{item.name}</option>)}</Form.Select></Form.Group>}
           {task && <div className="workspace-form-wide"><span className="workspace-field-label">โปรเจกต์</span><strong>{project?.name || task.projectName}</strong></div>}
           <div className="workspace-task-modal-columns">

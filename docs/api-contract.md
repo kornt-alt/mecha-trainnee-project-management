@@ -197,7 +197,7 @@ field เสริมของแต่ละ type (เช่น `reason`) อ�
 ### Tasks
 | MockDataContext | เส้นที่แนะนำ | สิทธิ์ / กฎหลัก |
 |---|---|---|
-| `createTask` | `POST /projects/:id/tasks` | actor เป็น M · assignee / reviewer / collaborators ต้องเป็น M · **assignee = reviewer ได้ (ตรวจเอง)** · สร้างได้แค่ `not_started` · `size` = `small | medium | large` (ไม่ส่ง = medium) · **หน้าเว็บเลิกส่งชั่วโมง** (`estimatedHours` / `plannedAllocations` เก่าคงไว้อ่านอย่างเดียว) |
+| `createTask` | `POST /projects/:id/tasks` | actor เป็น M · assignee / reviewer / collaborators ต้องเป็น M · **assignee = reviewer ได้ (ตรวจเอง)** · สร้างได้แค่ `not_started` · `size` = `small | medium | large` (ไม่ส่ง = medium) · **หน้าเว็บเลิกส่งชั่วโมง** (`estimatedHours` / `plannedAllocations` เก่าคงไว้อ่านอย่างเดียว) · **โปรเจกต์ `done` = เปิดใหม่อัตโนมัติ** → `status = in_progress`, `closure = { status: 'draft', reopenedAt, reopenedBy, lastClosedAt, lastClosedBy }` + activity `project_reopened` + แจ้งเตือน Owner / Lead (ขอปิดใหม่ตามขั้นตอนเดิม) |
 | `updateTask` (`task_updated`) | `PATCH /tasks/:id` | O / L / A / C · แก้ไม่ได้ระหว่าง `pending_review` และหลัง `completed` (ต้อง `reopen-completed` ก่อน) · แก้ได้ที่ฟอร์ม "แก้ไขงาน" ที่เดียว (UX-09 ตัด panel แก้ซ้ำในหน้าทำงาน) |
 | checklist (`checklist_*`) | `POST /tasks/:id/checklist` · `PATCH/DELETE /tasks/:id/checklist/:itemId` | M หรือผู้เกี่ยวข้องกับงาน · แก้/ลบได้เฉพาะเจ้าของรายการหรือ O · **ติ๊กข้อแรก → `not_started` เป็น `in_progress` อัตโนมัติ · เอาติ๊กออกหมด → กลับ `not_started`** |
 | `task_started` / `_by_project_lead` | `POST /tasks/:id/start` | A / C หรือ O / L |

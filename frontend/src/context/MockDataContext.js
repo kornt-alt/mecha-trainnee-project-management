@@ -14,6 +14,7 @@ import { isApiMode, DATA_SOURCE } from '../utils/dataSource';
 import { api } from '../utils/api';
 import { createSyncQueue, loadSnapshot, projectUpdateRequest, taskUpdateRequest } from './apiSync';
 import { applyOrgSave, orgDeleteBlocker, validateOrgItem } from '../utils/orgRules';
+import { reopenClosure } from '../utils/projectClosure';
 
 export const MockDataContext = createContext(null);
 
@@ -321,6 +322,19 @@ export function MockDataProvider({ children }) {
     updateTasksAndSyncProjects((tasks) => [task, ...tasks], [task.projectId], { recordEvents: false });
     recordActivity({ projectId: task.projectId, taskId: task.id, type: 'task_created', description: `สร้างงาน “${task.title}”` });
     notifyTaskPerson(task.assigneeId, 'คุณได้รับมอบหมายงานใหม่', task);
+    // โปรเจกต์ปิดแล้วแต่มีงานใหม่ (อัปเดต / แก้ไขหลังส่งมอบ) → เปิดใหม่เป็นกำลังดำเนินการ — กฎเดียวกับ POST /projects/:id/tasks
+    // แก้ stateRef ตรง ๆ เพราะ setProjects บังคับโปรเจกต์ที่ปิดแล้วให้เป็น done เสมอ
+    if (project.status === 'done') {
+      const closure = reopenClosure(project.closure, { actorId: String(stateRef.current.actorId), now: now() });
+      const nextProjects = stateRef.current.projects.map((item) => (
+        projectKey(item.id) === projectKey(project.id) ? { ...item, status: 'in_progress', closure } : item
+      ));
+      stateRef.current.projects = nextProjects;
+      setProjectsState(nextProjects);
+      recordActivity({ projectId: project.id, taskId: task.id, type: 'project_reopened', description: `เปิดโปรเจกต์ “${project.name}” ใหม่ (กลับเป็นกำลังดำเนินการ) เพราะเพิ่มงาน “${task.title}”` });
+      [...new Set([project.managerId, project.teamLeadId].filter(Boolean).map(String))]
+        .forEach((id) => notifyTaskPerson(id, 'โปรเจกต์ถูกเปิดใหม่', task));
+    }
     return task;
   }, [notifyTaskPerson, recordActivity, updateTasksAndSyncProjects]);
 

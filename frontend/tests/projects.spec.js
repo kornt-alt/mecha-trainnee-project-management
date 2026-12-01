@@ -1560,6 +1560,22 @@ test('Project Workspace: Project Closure requires Owner review, Team Leader appr
   await expect(closure.locator('.workspace-closure-complete')).toBeVisible();
   await page.getByRole('tab', { name: /^ประวัติ/ }).click();
   await expect(page.locator('.workspace-reference-activity-list')).toContainText('ปิดโปรเจกต์');
+
+  // งานอัปเดตหลังปิด: สมาชิกเพิ่มงานใหม่ → โปรเจกต์เปิดใหม่เป็นกำลังดำเนินการ และต้องขอปิดใหม่
+  await page.getByRole('tab', { name: /^งาน/ }).click();
+  await page.getByRole('button', { name: 'เพิ่มงาน', exact: true }).click();
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog.getByTestId('task-form-reopen-notice')).toBeVisible();
+  await dialog.locator('#workspace-task-title').fill(`Update after close ${Date.now()}`);
+  await dialog.locator('#workspace-task-assignee').selectOption(ownerId);
+  await dialog.locator('#workspace-task-reviewer').selectOption(leaderId);
+  await dialog.locator('#workspace-task-due').fill('2026-12-20');
+  await dialog.getByRole('button', { name: 'สร้างงาน' }).click();
+  await expect(page.locator('.project-detail-status')).toHaveClass(/status-in_progress/);
+  await page.getByRole('tab', { name: /^ภาพรวม/ }).click();
+  await expect(closure.locator('.workspace-closure-complete')).toHaveCount(0);
+  await page.getByRole('tab', { name: /^ประวัติ/ }).click();
+  await expect(page.locator('.workspace-reference-activity-list')).toContainText('เปิดโปรเจกต์');
 });
 
 test('Project Workspace: task metadata edits appear in all views and support filters', async ({ page }) => {

@@ -124,4 +124,14 @@ const closureTransition = (action, { row, closure, facts, actorId, reason, now, 
   throw new AppError('ไม่รู้จักขั้นตอนปิดโปรเจกต์นี้', 400);
 };
 
-module.exports = { isValidDate, uniq, parseProjectBody, closureReady, closureTransition };
+// เพิ่มงานในโปรเจกต์ที่ปิดแล้ว → เปิดใหม่ (closure กลับเป็น draft ต้องขอปิดใหม่ตามขั้นตอนเดิม)
+// เก็บแค่ว่าเคยปิดเมื่อไหร่ / ใคร ไว้ดูย้อนหลัง · ⚠️ กฎเดียวกับ frontend/src/utils/projectClosure.js reopenClosure
+const reopenClosure = (closure, { actorId, now }) => ({
+  status: 'draft',
+  reopenedAt: now,
+  reopenedBy: actorId,
+  lastClosedAt: closure?.closedAt ?? null,
+  lastClosedBy: closure?.closedBy ?? null,
+});
+
+module.exports = { isValidDate, uniq, parseProjectBody, closureReady, closureTransition, reopenClosure };

@@ -16,7 +16,7 @@ const { STATUSES, view } = require('../services/projects');
 const taskService = require('../services/tasks');
 const taskRules = require('../services/taskRules');
 const { readTask, contextFor, commit } = require('../services/taskFlow');
-const { parseProjectBody, closureTransition, isValidDate, uniq } = require('../services/projectRules');
+const { parseProjectBody, closureTransition, reopenClosure, isValidDate, uniq } = require('../services/projectRules');
 const { assertManage, assertRealOwner, assertRealLead, memberSet, same } = require('../services/permissions');
 const { deliverableView, activityView } = require('../services/views');
 const { parseJson, splitList, toJson } = require('../utils/json');
@@ -294,7 +294,7 @@ router.put('/:id/costs/:month', requireLogin, wrap(async (req, res) => {
 
 // ── สร้างงาน / สิ่งส่งมอบในโปรเจกต์ ──────────────────────────────────────
 
-// POST /projects/:id/tasks — กฎใน services/taskRules.create
+// POST /projects/:id/tasks — กฎใน services/taskRules.create · โปรเจกต์ done = เปิดใหม่อัตโนมัติ (in_progress + closure draft)
 router.post('/:id/tasks', requireLogin, wrap(async (req, res) => {
   const taskId = await withTx(async (conn) => {
     const row = await mustSee(req, conn);
@@ -307,6 +307,20 @@ router.post('/:id/tasks', requireLogin, wrap(async (req, res) => {
       collaborators: out.collaborators, labelIds: out.labelIds,
       checklistOps: { inserts: out.checklist, updates: [], deletes: [] }, events: out.events, notifications: out.notifications,
     });
+    // โปรเจกต์ปิดแล้วแต่มีงานใหม่ (อัปเดต / แก้ไขหลังส่งมอบ) → เปิดใหม่เป็นกำลังดำเนินการ แล้วขอปิดใหม่ตามขั้นตอนเดิม
+    if (row.status === 'done') {
+      const actor = req.user.userid;
+      const closure = reopenClosure(parseJson(row.closure, null), { actorId: actor, now: new Date().toISOString() });
+      await projects.update(conn, row.id, { status: 'in_progress', closure: toJson(closure) });
+      await activity.record(conn, {
+        projectId: row.id, taskId: newId, actorId: actor, type: 'project_reopened',
+        description: `เปิดโปรเจกต์ “${row.name}” ใหม่ (กลับเป็นกำลังดำเนินการ) เพราะเพิ่มงาน “${out.fields.title}”`,
+      });
+      const actorName = await activity.nameOf(conn, actor);
+      for (const userid of uniq([row.manager_id, row.team_lead_id].filter(Boolean)).filter((id) => !same(id, actor))) {
+        await activity.notify(conn, { userid, title: 'โปรเจกต์ถูกเปิดใหม่', message: `“${row.name}” มีงานใหม่ “${out.fields.title}” · โดย ${actorName}`, projectId: row.id, taskId: newId });
+      }
+    }
     return newId;
   });
   res.status(201).json(await readTask(taskId));

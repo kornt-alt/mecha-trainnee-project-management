@@ -12,7 +12,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const rules = require('../services/taskRules');
 const { diffChecklist, applyOps } = require('../services/checklistDiff');
-const { parseProjectBody, closureTransition } = require('../services/projectRules');
+const { parseProjectBody, closureTransition, reopenClosure } = require('../services/projectRules');
 const { visibleWhere, manageWhere } = require('../services/visibility');
 const git = require('../services/gitWebhook');
 
@@ -117,6 +117,11 @@ test('projectRules: done ตรง ๆ ไม่ได้ · ช่วงวั�
   assert.equal(sub.closure.status, 'pending_approval');
   const ok = closureTransition('approve', { row, closure: sub.closure, facts: { taskStatuses: ['completed'], deliverableStatuses: [] }, actorId: 'l', now: 'n', projectName: 'P' });
   assert.equal(ok.status, 'done');
+  // เพิ่มงานหลังปิด → closure กลับเป็น draft แล้วขอปิดใหม่ได้
+  const reopened = reopenClosure(ok.closure, { actorId: 'a', now: 'n2' });
+  assert.deepEqual(reopened, { status: 'draft', reopenedAt: 'n2', reopenedBy: 'a', lastClosedAt: 'n', lastClosedBy: 'l' });
+  const again = closureTransition('submit', { row, closure: reopened, facts: { taskStatuses: ['completed', 'completed'], deliverableStatuses: [] }, actorId: 'o', now: 'n3', projectName: 'P' });
+  assert.equal(again.closure.status, 'pending_approval');
 });
 
 test('visibility: placeholder เท่ากับจำนวน params · Management ไม่มีขอบเขต = กฎ USER', () => {
