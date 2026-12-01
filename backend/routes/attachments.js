@@ -45,13 +45,13 @@ router.post('/', requireLogin, rawBody, wrap(async (req, res) => {
   if (!ALLOWED_TYPES.has(mime)) throw new AppError(`ชนิดไฟล์ "${mime || '-'}" ไม่รองรับ`, 400);
 
   const id = crypto.randomBytes(16).toString('hex');
-  fs.mkdirSync(env.UPLOAD_DIR, { recursive: true });
+  fs.mkdirSync(env.UPLOAD_PATH, { recursive: true });
   // ชื่อบนดิสก์ = id สุ่ม (ไม่ใช้ชื่อที่ผู้ใช้ตั้ง — กัน path traversal / ชื่อซ้ำ)
-  await fs.promises.writeFile(path.join(env.UPLOAD_DIR, id), body, { flag: 'wx' });
+  await fs.promises.writeFile(path.join(env.UPLOAD_PATH, id), body, { flag: 'wx' });
   try {
     await attachments.insert({ id, name, mime, size: body.length, storedName: id, uploadedBy: req.user.userid });
   } catch (err) {
-    await fs.promises.unlink(path.join(env.UPLOAD_DIR, id)).catch(() => {});
+    await fs.promises.unlink(path.join(env.UPLOAD_PATH, id)).catch(() => {});
     throw err;
   }
   res.status(201).json({ id, name, type: mime, size: body.length });
@@ -66,7 +66,7 @@ router.get('/:id', requireLogin, wrap(async (req, res) => {
   } else if (file.uploaded_by !== req.user.userid) {
     throw new AppError(NOT_FOUND, 404);
   }
-  const fullPath = path.join(env.UPLOAD_DIR, file.stored_name);
+  const fullPath = path.join(env.UPLOAD_PATH, file.stored_name);
   if (!fs.existsSync(fullPath)) throw new AppError('ไฟล์หายจากที่เก็บบน server — แจ้งผู้ดูแลระบบ', 410);
 
   const disposition = req.query.inline === '1' ? 'inline' : 'attachment';

@@ -1,4 +1,4 @@
-// backend/db/attachments.js — SQL ของตาราง attachments (ไฟล์แนบของงาน) · ตัวไฟล์อยู่ที่ env.UPLOAD_DIR
+// backend/db/attachments.js — SQL ของตาราง attachments (ไฟล์แนบของงาน) · ตัวไฟล์อยู่ที่ env.UPLOAD_PATH
 'use strict';
 
 const { query } = require('./pool');

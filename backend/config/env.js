@@ -42,10 +42,9 @@ const env = {
   // ความลับที่ตั้งไว้ฝั่ง GitHub / GitLab / Gitea ตอนสร้าง webhook (routes/integrations.js) — ว่าง = ปิด webhook (ตอบ 503)
   GIT_WEBHOOK_SECRET: process.env.GIT_WEBHOOK_SECRET || '',
 
-  // ที่เก็บไฟล์แนบของงาน (routes/attachments.js) — ว่าง = backend/uploads · production ควรชี้ไปดิสก์ที่สำรองข้อมูล
-  UPLOAD_DIR: process.env.UPLOAD_DIR
-    ? path.resolve(process.env.UPLOAD_DIR)
-    : path.join(__dirname, '..', 'uploads'),
+  // โฟลเดอร์เก็บไฟล์แนบของงาน (routes/attachments.js) — แบบเดียวกับโปรเจกต์อื่นบนเครื่อง Linux (DIGITAL_DRAWING_MECHA1)
+  // path สัมพัทธ์คิดจากโฟลเดอร์ backend/ ไม่ใช่โฟลเดอร์ที่สั่งรัน · ไม่ใส่ = ../uploads (นอก backend, git-ignored)
+  UPLOAD_PATH: path.resolve(__dirname, '..', process.env.UPLOAD_PATH || '../uploads'),
 };
 
 module.exports = env;

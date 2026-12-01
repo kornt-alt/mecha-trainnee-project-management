@@ -50,7 +50,7 @@ rate limit: login 10 ครั้ง / 15 นาที ต่อ IP+รหัส
 | ✅ | POST | `/boards` | `{ id (board-…), title, visibility, projectId?, collaborators?, items… }` → 201 · ผู้สร้าง = เจ้าของ · คนที่เชิญต้องมีบัญชีที่เปิดอยู่ · body ≤ 15MB (รูปเป็น data URL) |
 | ✅ | PUT | `/boards/:id` | `{ ...บอร์ด, version }` · แก้ได้: เจ้าของ / collaborator `edit` (อื่น ๆ 403) · ไม่ใช่เจ้าของเปลี่ยน visibility / collaborators / projectId ไม่ได้ (server คงค่าเดิม) · version ไม่ตรง = **409** · คืนบอร์ดพร้อม version ใหม่ |
 | ✅ | DELETE | `/boards/:id` | เจ้าของเท่านั้น |
-| ✅ | POST | `/attachments?name=<ชื่อไฟล์>` | login · body = ไฟล์ดิบ, `Content-Type` = ชนิดไฟล์ (ชุดเดียวกับ `attachmentService.ALLOWED_TYPES`) · ≤ 10MB → `201 { id, name, type, size }` · เก็บที่ `UPLOAD_DIR` ชื่อสุ่ม |
+| ✅ | POST | `/attachments?name=<ชื่อไฟล์>` | login · body = ไฟล์ดิบ, `Content-Type` = ชนิดไฟล์ (ชุดเดียวกับ `attachmentService.ALLOWED_TYPES`) · ≤ 10MB → `201 { id, name, type, size }` · เก็บที่ `UPLOAD_PATH` ชื่อสุ่ม |
 | ✅ | GET | `/attachments/:id[?inline=1]` | ดาวน์โหลด (ชื่อไฟล์เดิม RFC 5987) · ผูกงานแล้ว = เห็นโปรเจกต์ของงาน · ยังไม่ผูก = คนอัปโหลดเท่านั้น · อื่น ๆ 404 · ผูกอัตโนมัติตอนบันทึกงานที่มี `attachments[].fileId` (ไฟล์ของคนบันทึกเองที่ยังไม่ผูก) |
 | ✅ | GET | `/logs?q=&action=&before=&limit=` | ADMIN · บันทึกการตรวจสอบ (ตาราง `logs`) ใหม่ → เก่า → `{ items: [{ id, action, targetId, targetType, comment, createdAt }], hasMore }` · `action` = ขึ้นต้นด้วย (`LOGIN_FAILED`, `USER_`, `ORG_` …) · `before` = id สุดท้ายของหน้าก่อน · limit ≤ 200 |
 

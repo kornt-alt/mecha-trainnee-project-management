@@ -15,5 +15,5 @@ CLAUDE.md
 
 .env*.local
 
-# ไฟล์แนบที่ผู้ใช้อัปโหลด (UPLOAD_DIR ค่าเริ่ม)
-backend/uploads/
+# ไฟล์แนบที่ผู้ใช้อัปโหลด (UPLOAD_PATH ค่าเริ่ม = ../uploads จาก backend/)
+uploads/
