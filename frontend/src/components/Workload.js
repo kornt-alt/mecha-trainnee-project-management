@@ -28,13 +28,14 @@ function MemberTasks({ row, today, onOpen }) {
     <ul className="workload-member-tasks" aria-label={`งานค้างของ ${row.employee.name}`}>
       {row.tasks.map((task) => {
         const overdue = task.dueDate && task.dueDate < today;
-        const role = { owner: 'รับผิดชอบ', helper: 'ร่วมงาน', review: 'รอเขาตรวจ' }[task.role];
+        const role = { owner: 'รับผิดชอบ', helper: 'ร่วมงาน', checklist: 'ถือรายการเช็กลิสต์', review: 'รอเขาตรวจ' }[task.role];
+        const itemsText = task.checklistItems ? ` · เช็กลิสต์ค้าง ${task.checklistItems} ข้อ` : '';
         return (
           <li key={task.id}>
             <button type="button" onClick={() => onOpen(task)}>
               <span className="workload-task-title">{task.title} <TaskBlockedBadge task={task} /><span className="workload-task-points">{taskSizeLabel(task.size)} · {task.points} แต้ม</span></span>
               <span className="workload-task-meta">
-                {task.projectName} · {taskStatusLabel(task.status)} · {role}
+                {task.projectName} · {taskStatusLabel(task.status)} · {role}{itemsText}
                 {task.dueDate && <> · <span className={overdue ? 'text-danger fw-semibold' : ''}>{overdue ? 'เลยกำหนด ' : 'ส่ง '}{thaiDate(task.dueDate)}</span></>}
               </span>
             </button>

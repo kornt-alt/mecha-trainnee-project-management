@@ -2,6 +2,7 @@
 //
 // ⚠️ สูตรย่อจาก frontend/src/utils/workload.js memberWorkloadSummary — แก้เกณฑ์ที่นั่นต้องแก้ที่นี่ด้วย (สองไฟล์ห่างกันได้)
 //   แต้มขนาด small 1 / medium 3 / large 8 × ส่วนเช็กลิสต์ที่ยังไม่ติ๊ก · ร่วมทำ ½ · รอเขาตรวจ ¼ · เลยกำหนด / ภายใน 7 วัน
+//   งานมีเช็กลิสต์: แต้ม ÷ จำนวนข้อ นับให้เจ้าของรายการ (ownerId → createdBy → ผู้รับผิดชอบ) ของข้อที่ยังไม่ติ๊ก แทนกฎร่วมทำ ½
 //   ระดับ: over (≥ 2 เท่าค่ากลาง และ ≥ 8 แต้ม หรือเลยกำหนดรวม ≥ 8) · heavy (≥ 1.5 เท่า และ ≥ 5 หรือมีงานเลยกำหนด) · free (0 แต้ม)
 'use strict';
 
@@ -15,6 +16,13 @@ const checklistDone = (task) => {
 };
 const sizePoints = (task) => SIZE_POINTS[task.size] ?? SIZE_POINTS.medium;
 const remaining = (task) => round1(sizePoints(task) * (1 - checklistDone(task)));
+// งานมีเช็กลิสต์ → แต้มของคนนี้จากรายการที่ยังไม่ติ๊กที่เขาถือ · ไม่มีเช็กลิสต์ = null
+const checklistShare = (task, id) => {
+  const list = task.checklist || [];
+  if (!list.length) return null;
+  const mine = list.filter((c) => !c.completed && String(c.ownerId || c.createdBy || task.assigneeId || '') === id).length;
+  return round1((sizePoints(task) / list.length) * mine);
+};
 
 const median = (values) => {
   const sorted = values.filter((v) => v > 0).sort((a, b) => a - b);
@@ -44,7 +52,11 @@ const workloadSummary = (tasks, employees, now = new Date()) => {
       let p = 0;
       if (isReviewer) p = round1(sizePoints(t) * 0.25);
       else if (t.status === 'pending_review') continue;
-      else if (isAssignee) { p = remaining(t); assigned += 1; } else if (isHelper) p = round1(remaining(t) * 0.5);
+      else if (checklistShare(t, id) !== null) {
+        p = checklistShare(t, id);
+        if (isAssignee) assigned += 1;
+        else if (p === 0) continue;
+      } else if (isAssignee) { p = remaining(t); assigned += 1; } else if (isHelper) p = round1(remaining(t) * 0.5);
       else continue;
       points += p;
       if (!isReviewer && t.dueDate && t.dueDate < today) { overduePoints += p; overdue += 1; }

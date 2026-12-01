@@ -336,7 +336,8 @@ ALTER TABLE tasks
 
 ALTER TABLE task_checklist_items
   ADD COLUMN IF NOT EXISTS completed_by  VARCHAR(20) NULL AFTER completed,
-  ADD COLUMN IF NOT EXISTS completed_at  DATETIME    NULL AFTER completed_by;
+  ADD COLUMN IF NOT EXISTS completed_at  DATETIME    NULL AFTER completed_by,
+  ADD COLUMN IF NOT EXISTS due_date      DATE        NULL AFTER owner_id;   -- กำหนดเสร็จของรายการ (ไม่บังคับ) → ไทม์ไลน์
 
 -- ── integration ───────────────────────────────────────────────────────────
 

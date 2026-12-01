@@ -17,6 +17,9 @@ const checklistDate = (value) => {
   const date = new Date(value);
   return value && !Number.isNaN(date.getTime()) ? date.toLocaleString('th-TH') : '';
 };
+// กำหนดเสร็จของรายการ (YYYY-MM-DD) → dd/mm/yyyy · เลยกำหนดเทียบวันนี้ตามเวลาเครื่อง
+const checklistDueText = (value) => (value ? value.split('-').reverse().join('/') : '');
+const todayIso = () => { const d = new Date(); return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`; };
 
 export default function TaskDetailModal({
   task: selectedTask,
@@ -38,6 +41,8 @@ export default function TaskDetailModal({
   const [notice, setNotice] = useState(''); // แจ้งผลหลังกดเริ่มงาน / ส่งตรวจ (ไม่มีแผงยืนยันแล้ว)
   const [editingChecklistId, setEditingChecklistId] = useState(null);
   const [editingChecklistTitle, setEditingChecklistTitle] = useState('');
+  const [editingChecklistOwner, setEditingChecklistOwner] = useState('');
+  const [editingChecklistDue, setEditingChecklistDue] = useState('');
   const [pendingChecklistDelete, setPendingChecklistDelete] = useState(null);
   const [reason, setReason] = useState('');
   const [nextAssigneeId, setNextAssigneeId] = useState('');
@@ -92,6 +97,8 @@ export default function TaskDetailModal({
     setChecklistTitle('');
     setEditingChecklistId(null);
     setEditingChecklistTitle('');
+    setEditingChecklistOwner('');
+    setEditingChecklistDue('');
     setPendingChecklistDelete(null);
     setReason('');
     setNextAssigneeId('');
@@ -187,18 +194,29 @@ export default function TaskDetailModal({
     });
   };
 
-  const saveChecklistTitle = (item) => {
+  const startEditChecklist = (item) => {
+    setEditingChecklistId(item.id);
+    setEditingChecklistTitle(item.title);
+    setEditingChecklistOwner(String(item.ownerId || item.createdBy || ''));
+    setEditingChecklistDue(item.dueDate || '');
+  };
+
+  // แก้ชื่อ / เจ้าของ / กำหนดเสร็จของรายการ — เจ้าของใหม่ต้องเป็นสมาชิกโปรเจกต์ (context ตรวจซ้ำ)
+  const saveChecklistItem = (item) => {
     const title = editingChecklistTitle.trim();
     if (!title || isReviewLocked) return;
     const canEdit = isOwner || String(item.ownerId || item.createdBy) === String(actorId);
-    if (!canEdit || title === item.title) {
+    const ownerIdNext = editingChecklistOwner || String(item.ownerId || item.createdBy || '');
+    const dueDate = editingChecklistDue || null;
+    const changed = title !== item.title || ownerIdNext !== String(item.ownerId || item.createdBy || '') || dueDate !== (item.dueDate || null);
+    if (!canEdit || !changed) {
       setEditingChecklistId(null);
       return;
     }
-    update({ checklist: task.checklist.map((entry) => entry.id === item.id ? { ...entry, title, updatedAt: new Date().toISOString() } : entry) }, {
+    const result = update({ checklist: task.checklist.map((entry) => entry.id === item.id ? { ...entry, title, ownerId: ownerIdNext, dueDate, updatedAt: new Date().toISOString() } : entry) }, {
       type: 'checklist_updated', description: `แก้ไขรายการตรวจสอบ “${item.title}” ในงาน “${task.title}”`,
     });
-    setEditingChecklistId(null);
+    if (result) setEditingChecklistId(null);
   };
 
   // UX-06: เริ่มงาน / ส่งตรวจ ย้อนได้ (เปิดกลับ / ถอนจากการตรวจ) จึงกดแล้วทำทันที ไม่ถามยืนยัน
@@ -402,10 +420,11 @@ export default function TaskDetailModal({
             const canEditItem = !isTaskLocked && (isOwner || String(item.ownerId || item.createdBy) === String(actorId));
             return <li key={item.id}>
               {editingChecklistId === item.id
-                ? <Form onSubmit={(event) => { event.preventDefault(); saveChecklistTitle(item); }} className="workspace-checklist-edit"><Form.Control autoFocus aria-label={`แก้ไขรายการ ${item.title}`} value={editingChecklistTitle} onChange={(event) => setEditingChecklistTitle(event.target.value)} /><Button size="sm" type="submit" disabled={!editingChecklistTitle.trim()}>บันทึก</Button><Button size="sm" type="button" variant="outline-secondary" onClick={() => setEditingChecklistId(null)}>ยกเลิก</Button></Form>
+                ? <Form onSubmit={(event) => { event.preventDefault(); saveChecklistItem(item); }} className="workspace-checklist-edit"><Form.Control autoFocus aria-label={`แก้ไขรายการ ${item.title}`} value={editingChecklistTitle} onChange={(event) => setEditingChecklistTitle(event.target.value)} /><Form.Select size="sm" aria-label={`เจ้าของรายการ ${item.title}`} value={editingChecklistOwner} onChange={(event) => setEditingChecklistOwner(event.target.value)}>{!projectMembers.some((person) => String(person.id) === editingChecklistOwner) && <option value={editingChecklistOwner}>{employee(editingChecklistOwner)?.name || editingChecklistOwner}</option>}{projectMembers.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</Form.Select><Form.Control size="sm" type="date" aria-label={`กำหนดเสร็จ ${item.title}`} value={editingChecklistDue} onChange={(event) => setEditingChecklistDue(event.target.value)} /><Button size="sm" type="submit" disabled={!editingChecklistTitle.trim()}>บันทึก</Button><Button size="sm" type="button" variant="outline-secondary" onClick={() => setEditingChecklistId(null)}>ยกเลิก</Button></Form>
                 : <Form.Check type="checkbox" label={item.title} checked={Boolean(item.completed)} disabled={!canEditItem} onChange={() => toggleChecklistItem(item)} />}
+              {editingChecklistId !== item.id && (String(item.ownerId || item.createdBy) !== String(actorId) || item.dueDate) && <span className={`workspace-checklist-tag${!item.completed && item.dueDate && item.dueDate < todayIso() ? ' is-overdue' : ''}`} data-testid="checklist-tag">{[String(item.ownerId || item.createdBy) !== String(actorId) && (employee(item.ownerId || item.createdBy)?.name || 'สมาชิกอื่น'), item.dueDate && `กำหนด ${checklistDueText(item.dueDate)}`].filter(Boolean).join(' · ')}</span>}
               <small>{canEditItem ? (isOwner ? 'Project Owner' : 'รายการของคุณ') : `เป็นของ ${employee(item.ownerId || item.createdBy)?.name || 'สมาชิกอื่น'}`}{item.completedAt && ` · เสร็จ ${checklistDate(item.completedAt)}`}</small>
-              {canEditItem && editingChecklistId !== item.id && <span className="workspace-checklist-actions"><Button size="sm" variant="link" onClick={() => { setEditingChecklistId(item.id); setEditingChecklistTitle(item.title); }}>แก้ไข</Button><Button size="sm" variant="link" className="text-danger" onClick={() => { setPendingChecklistDelete(item.id); setConfirmAction('delete_checklist'); }}>ลบ</Button></span>}
+              {canEditItem && editingChecklistId !== item.id && <span className="workspace-checklist-actions"><Button size="sm" variant="link" onClick={() => startEditChecklist(item)}>แก้ไข</Button><Button size="sm" variant="link" className="text-danger" onClick={() => { setPendingChecklistDelete(item.id); setConfirmAction('delete_checklist'); }}>ลบ</Button></span>}
             </li>;
           })}
         </ul>

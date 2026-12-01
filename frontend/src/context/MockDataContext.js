@@ -37,6 +37,8 @@ const ownsByScope = (state, project) => ['ADMIN', 'MANAGEMENT'].includes(viewerO
 const taskStatuses = new Set(['not_started', 'in_progress', 'pending_review', 'completed']);
 const taskSizes = new Set(['small', 'medium', 'large']); // ขนาดงาน (ไม่มีค่า = medium) → แต้มภาระงาน
 const deliverableStatuses = new Set(['pending', 'in_progress', 'completed']);
+// เจ้าของรายการเช็กลิสต์ = สมาชิกโปรเจกต์ หรือผู้กระทำเอง (ADMIN / Management ที่ไม่ได้เป็นสมาชิก)
+const checklistOwnerAllowed = (ownerId, projectMembers, actorId) => Boolean(ownerId) && (projectMembers.has(String(ownerId)) || String(ownerId) === String(actorId));
 const isValidDate = (value) => {
   if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false;
   const date = new Date(`${value}T00:00:00Z`);
@@ -306,6 +308,8 @@ export function MockDataProvider({ children }) {
     if ((values.startDate && !isValidDate(values.startDate)) || (values.startDate && values.dueDate < values.startDate)) return null;
     const checklist = Array.isArray(values.checklist) ? values.checklist : [];
     if (checklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
+    // เจ้าของรายการต้องเป็นสมาชิก (หรือผู้กระทำเอง) · กำหนดเสร็จว่างหรือเป็นวันที่ — กฎเดียวกับ backend checklistDiff / taskRules.create
+    if (checklist.some((item) => !checklistOwnerAllowed(item.ownerId || item.createdBy, projectMembers, stateRef.current.actorId) || (item.dueDate && !isValidDate(item.dueDate)))) return null;
     if ((values.labelIds || []).some((id) => !stateRef.current.labels.some((label) => String(label.id) === String(id)))) return null;
     const task = {
       ...values,
@@ -395,6 +399,9 @@ export function MockDataProvider({ children }) {
     }
     for (const item of nextChecklist) {
       if (!previousChecklist.has(String(item.id)) && String(item.createdBy) !== String(stateRef.current.actorId)) return null;
+      if (item.dueDate && !isValidDate(item.dueDate)) return null;
+      const previousOwner = previousChecklist.get(String(item.id))?.ownerId;
+      if (String(item.ownerId || '') !== String(previousOwner || '') && !checklistOwnerAllowed(item.ownerId || item.createdBy, projectMembers, stateRef.current.actorId)) return null;
     }
     if ((nextTask.labelIds || []).some((id) => !stateRef.current.labels.some((label) => String(label.id) === String(id)))) return null;
     if ((nextTask.attachments || []).some((item) => !validAttachment(item))) return null;
@@ -1008,7 +1015,7 @@ export function MockDataProvider({ children }) {
             title: values.title, description: values.description, category: values.category, priority: values.priority, size: values.size,
             assigneeId: values.assigneeId, reviewerId: values.reviewerId, collaborators: values.collaborators || [],
             startDate: values.startDate || null, dueDate: values.dueDate, labelIds: values.labelIds || [], attachments: values.attachments || [],
-            checklist: (values.checklist || []).map((item) => ({ title: item.title, ownerId: item.ownerId || item.createdBy })),
+            checklist: (values.checklist || []).map((item) => ({ title: item.title, ownerId: item.ownerId || item.createdBy, dueDate: item.dueDate || null })),
           });
           stateRef.current.tasks = [task, ...stateRef.current.tasks];
           setTasksState(stateRef.current.tasks);

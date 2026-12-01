@@ -60,7 +60,7 @@ const writeTask = (fn, { resetClosure = true } = {}) => wrap(async (req, res) =>
 router.patch('/:id', writeTask((ctx, task, project, body) => {
   const out = rules.patchDetails(ctx, body);
   if (Array.isArray(body.checklist)) {
-    out.checklistOps = diffChecklist(task.checklist, body.checklist, { actor: ctx.actor, isOwner: rules.isOwner(ctx) });
+    out.checklistOps = diffChecklist(task.checklist, body.checklist, { actor: ctx.actor, isOwner: rules.isOwner(ctx), allowedOwners: ctx.members });
   }
   return out;
 }));
@@ -84,7 +84,7 @@ const checklistWrite = (buildItems) => writeTask((ctx, task, project, body) => {
   if (task.status === 'completed') throw new AppError('งานที่เสร็จแล้วแก้เช็กลิสต์ไม่ได้', 409);
   if (task.status === 'pending_review') throw new AppError('งานที่รอตรวจแก้เช็กลิสต์ไม่ได้', 409);
   const items = buildItems(task.checklist, body);
-  const ops = diffChecklist(task.checklist, items, { actor: ctx.actor, isOwner: rules.isOwner(ctx) });
+  const ops = diffChecklist(task.checklist, items, { actor: ctx.actor, isOwner: rules.isOwner(ctx), allowedOwners: ctx.members });
   const effect = rules.checklistStatusEffect(ctx, task.checklist, applyOps(task.checklist, ops));
   for (const op of ops.inserts) effect.events.push({ type: 'checklist_created', description: `เพิ่มรายการตรวจสอบ “${op.title}” ใน “${task.title}”` });
   for (const op of ops.updates) {
@@ -97,12 +97,12 @@ const checklistWrite = (buildItems) => writeTask((ctx, task, project, body) => {
 });
 
 router.put('/:id/checklist', checklistWrite((before, body) => body.items));
-router.post('/:id/checklist', checklistWrite((before, body) => [...before, { title: body.title, ownerId: body.ownerId, completed: false }]));
+router.post('/:id/checklist', checklistWrite((before, body) => [...before, { title: body.title, ownerId: body.ownerId, dueDate: body.dueDate, completed: false }]));
 router.patch('/:id/checklist/:itemId', wrap(async (req, res, next) => {
   const handler = checklistWrite((before, body) => {
     if (!before.some((item) => String(item.id) === String(req.params.itemId))) throw new AppError('ไม่พบรายการตรวจสอบ', 404);
     return before.map((item) => (String(item.id) === String(req.params.itemId)
-      ? { ...item, ...(body.title !== undefined ? { title: body.title } : {}), ...(body.completed !== undefined ? { completed: !!body.completed } : {}), ...(body.ownerId !== undefined ? { ownerId: body.ownerId } : {}) }
+      ? { ...item, ...(body.title !== undefined ? { title: body.title } : {}), ...(body.completed !== undefined ? { completed: !!body.completed } : {}), ...(body.ownerId !== undefined ? { ownerId: body.ownerId } : {}), ...(body.dueDate !== undefined ? { dueDate: body.dueDate } : {}) }
       : item));
   });
   return handler(req, res, next);

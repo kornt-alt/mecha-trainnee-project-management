@@ -52,7 +52,7 @@ const checkDates = (startDate, dueDate) => {
   if (startDate && dueDate < startDate) fail('วันเริ่มต้องไม่เกินกำหนดส่ง');
 };
 
-// ── สร้างงาน ── body → { fields, collaborators, labelIds, checklist: [{ title, ownerId }] }
+// ── สร้างงาน ── body → { fields, collaborators, labelIds, checklist: [{ title, ownerId, dueDate }] }
 // ctx.task ไม่มี (ใช้ ctx.canManage แทน) — คนสร้างต้องเป็นสมาชิกหรือจัดการโปรเจกต์ได้
 const create = (ctx, body) => {
   const b = body || {};
@@ -69,7 +69,10 @@ const create = (ctx, body) => {
   const checklist = (Array.isArray(b.checklist) ? b.checklist : []).map((item) => {
     const itemTitle = String(item?.title ?? '').trim();
     if (!itemTitle) fail('รายการเช็กลิสต์ต้องมีชื่อ');
-    return { title: itemTitle, ownerId: item.ownerId ? String(item.ownerId) : ctx.actor, createdBy: ctx.actor, completed: false };
+    const ownerId = item.ownerId ? String(item.ownerId) : String(b.assigneeId); // ไม่ระบุ = ผู้รับผิดชอบหลัก
+    if (!ctx.members.has(ownerId) && !same(ownerId, ctx.actor)) fail('เจ้าของรายการต้องเป็นสมาชิกโปรเจกต์');
+    if (item.dueDate && !isValidDate(item.dueDate)) fail('กำหนดเสร็จของรายการเช็กลิสต์ไม่ถูกต้อง');
+    return { title: itemTitle, ownerId, createdBy: ctx.actor, completed: false, dueDate: item.dueDate || null };
   });
   return {
     fields: {

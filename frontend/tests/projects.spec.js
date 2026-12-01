@@ -1245,7 +1245,8 @@ test('Project Workspace: checklist ownership and Task Review use the required wo
   const ownerDialog = getWorkspaceTaskDetail(page);
   const editableChecklistItem = ownerDialog.locator('.workspace-checklist li').first();
   await editableChecklistItem.getByRole('button', { name: 'แก้ไข' }).click();
-  await editableChecklistItem.getByRole('textbox').fill(`${checklistTitle} · Owner edit`);
+  // ฟอร์มแก้รายการมีช่องกำหนดเสร็จ (date) ด้วย — เลือกช่องชื่อด้วย label
+  await editableChecklistItem.getByLabel(/^แก้ไขรายการ/).fill(`${checklistTitle} · Owner edit`);
   await editableChecklistItem.getByRole('button', { name: 'บันทึก' }).click();
   await expect(ownerDialog.locator('.workspace-checklist')).toContainText('Owner edit');
   await ownerDialog.getByRole('button', { name: 'ปิดรายละเอียดงาน' }).click();

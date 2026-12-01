@@ -107,6 +107,34 @@ test('checklistDiff: แก้รายการคนอื่นไม่ไ�
   assert.equal(diffChecklist(before, [], { actor: 'o', isOwner: true }).deletes[0], 1);
 });
 
+test('checklistDiff: เจ้าของรายการ + กำหนดเสร็จ', () => {
+  const allowedOwners = new Set(['o', 'a', 'c']);
+  const before = [{ id: 1, title: 'A', completed: false, ownerId: 'a', createdBy: 'a', dueDate: null }];
+  // เจ้าของเปลี่ยนเจ้าของ + ตั้งวันได้
+  const ops = diffChecklist(before, [{ id: 1, title: 'A', ownerId: 'c', dueDate: '2027-01-15' }], { actor: 'a', isOwner: false, allowedOwners });
+  assert.deepEqual(ops.updates[0], { id: 1, ownerId: 'c', dueDate: '2027-01-15' });
+  // วันว่าง = null ไม่ถือว่าเปลี่ยน · วันผิดรูป = 400
+  assert.equal(diffChecklist(before, [{ id: 1, title: 'A', dueDate: '' }], { actor: 'a', isOwner: false, allowedOwners }).updates.length, 0);
+  assert.equal(status(() => diffChecklist(before, [{ id: 1, title: 'A', dueDate: '2027-13-40' }], { actor: 'a', isOwner: false, allowedOwners })), 400);
+  // เจ้าของนอกโปรเจกต์ = 400 (ทั้งรายการเดิมและใหม่) · คนอื่นเปลี่ยนเจ้าของไม่ได้ = 403
+  assert.equal(status(() => diffChecklist(before, [{ id: 1, title: 'A', ownerId: 'x' }], { actor: 'a', isOwner: false, allowedOwners })), 400);
+  assert.equal(status(() => diffChecklist(before, [...before, { id: 't', title: 'B', ownerId: 'x' }], { actor: 'a', isOwner: false, allowedOwners })), 400);
+  assert.equal(status(() => diffChecklist(before, [{ id: 1, title: 'A', ownerId: 'c' }], { actor: 'c', isOwner: false, allowedOwners })), 403);
+  const ins = diffChecklist(before, [...before, { id: 't', title: 'B', ownerId: 'c', dueDate: '2027-02-01' }], { actor: 'a', isOwner: false, allowedOwners });
+  assert.equal(ins.inserts[0].ownerId, 'c');
+  assert.equal(ins.inserts[0].dueDate, '2027-02-01');
+});
+
+test('create: เช็กลิสต์ไม่ระบุเจ้าของ = ผู้รับผิดชอบ · เจ้าของนอกโปรเจกต์ / วันผิด = 400', () => {
+  const body = { title: 'T', assigneeId: 'a', reviewerId: 'r', dueDate: '2027-01-31' };
+  const ctx = ctxOf('o', null, { isOwner: true });
+  const out = rules.create(ctx, { ...body, checklist: [{ title: 'x' }, { title: 'y', ownerId: 'c', dueDate: '2027-01-10' }] });
+  assert.equal(out.checklist[0].ownerId, 'a');
+  assert.deepEqual([out.checklist[1].ownerId, out.checklist[1].dueDate], ['c', '2027-01-10']);
+  assert.equal(status(() => rules.create(ctx, { ...body, checklist: [{ title: 'x', ownerId: 'zz' }] })), 400);
+  assert.equal(status(() => rules.create(ctx, { ...body, checklist: [{ title: 'x', dueDate: 'bad' }] })), 400);
+});
+
 test('projectRules: done ตรง ๆ ไม่ได้ · ช่วงวันที่ · ปิดโปรเจกต์ต้องงานครบ', () => {
   assert.equal(status(() => parseProjectBody({ status: 'done' }, { current: { status: 'in_progress' } })), 409);
   assert.equal(status(() => parseProjectBody({ name: 'x', startDate: '2027-02-01', dueDate: '2027-01-01' }, { isCreate: true })), 400);

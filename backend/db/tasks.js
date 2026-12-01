@@ -49,7 +49,7 @@ const listChecklistByTaskIds = async (taskIds, conn = null) => {
   if (!taskIds.length) return [];
   const run = conn ? conn.query.bind(conn) : query;
   const [rows] = await run(
-    `SELECT id, task_id, title, completed, completed_by, completed_at, created_by, owner_id FROM task_checklist_items
+    `SELECT id, task_id, title, completed, completed_by, completed_at, created_by, owner_id, DATE_FORMAT(due_date, '%Y-%m-%d') AS due_date FROM task_checklist_items
      WHERE task_id IN (?) ORDER BY task_id, sort, id`,
     [taskIds.map(Number)]
   );
@@ -98,7 +98,7 @@ const labelsExist = async (conn, labelIds) => {
   return Number(row.n) === new Set(labelIds.map(Number)).size;
 };
 
-// ops จาก services/checklistDiff.js: { inserts:[{title, ownerId, createdBy, completed}], updates:[{id, title?, completed?, ownerId?}], deletes:[id] }
+// ops จาก services/checklistDiff.js: { inserts:[{title, ownerId, createdBy, completed, dueDate}], updates:[{id, title?, completed?, ownerId?, dueDate?}], deletes:[id] }
 const applyChecklist = async (conn, taskId, ops, actorId) => {
   for (const id of ops.deletes) await conn.query('DELETE FROM task_checklist_items WHERE id = ? AND task_id = ?', [Number(id), Number(taskId)]);
   for (const u of ops.updates) {
@@ -106,6 +106,7 @@ const applyChecklist = async (conn, taskId, ops, actorId) => {
     const params = [];
     if (u.title !== undefined) { sets.push('title = ?'); params.push(u.title); }
     if (u.ownerId !== undefined) { sets.push('owner_id = ?'); params.push(u.ownerId); }
+    if (u.dueDate !== undefined) { sets.push('due_date = ?'); params.push(u.dueDate); }
     if (u.completed !== undefined) {
       sets.push('completed = ?', 'completed_by = ?', 'completed_at = ?');
       params.push(u.completed ? 1 : 0, u.completed ? actorId : null, u.completed ? new Date() : null);
@@ -115,10 +116,10 @@ const applyChecklist = async (conn, taskId, ops, actorId) => {
   const inserted = [];
   for (const item of ops.inserts) {
     const [res] = await conn.query(
-      `INSERT INTO task_checklist_items (task_id, title, completed, completed_by, completed_at, created_by, owner_id, sort)
-       SELECT ?, ?, ?, ?, ?, ?, ?, COALESCE(MAX(sort), -1) + 1 FROM task_checklist_items WHERE task_id = ?`,
+      `INSERT INTO task_checklist_items (task_id, title, completed, completed_by, completed_at, created_by, owner_id, due_date, sort)
+       SELECT ?, ?, ?, ?, ?, ?, ?, ?, COALESCE(MAX(sort), -1) + 1 FROM task_checklist_items WHERE task_id = ?`,
       [Number(taskId), item.title, item.completed ? 1 : 0, item.completed ? actorId : null, item.completed ? new Date() : null,
-        item.createdBy, item.ownerId || item.createdBy, Number(taskId)]
+        item.createdBy, item.ownerId || item.createdBy, item.dueDate || null, Number(taskId)]
     );
     inserted.push({ tempId: item.tempId ?? null, id: res.insertId });
   }

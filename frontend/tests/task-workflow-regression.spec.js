@@ -238,6 +238,48 @@ test('Reopen Completed: only owner / lead can reopen a completed task, editing c
   await expect(getWorkspaceTaskDetail(page).getByRole('button', { name: 'เปิดงานใหม่' })).toHaveCount(0);
 });
 
+// 6b. CHECKLIST OWNER / DUE DATE — item owner + due date show on the timeline and split workload points.
+test('Checklist items: owner and due date appear on the timeline and split workload points', async ({ page }) => {
+  const title = `Checklist split ${Date.now()}`;
+  const HELPER = 'emp-001';
+  await openProject(page, 1);
+  await addMember(page, HELPER);
+  await openTab(page, 'งาน');
+  await page.getByRole('button', { name: 'เพิ่มงาน', exact: true }).click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.locator('#workspace-task-title').fill(title);
+  await dialog.locator('#workspace-task-assignee').selectOption(ACTOR);
+  await dialog.locator('#workspace-task-reviewer').selectOption(REVIEWER);
+  await dialog.locator('#workspace-task-due').fill('2026-12-12'); // ต้องอยู่ในช่วงโปรเจกต์ 1 (ถึง 15 ธ.ค.) ไม่งั้นไทม์ไลน์ซ่อนงาน
+  for (const item of ['ข้อของผู้รับผิดชอบ', 'ข้อของผู้ช่วย']) {
+    await dialog.getByLabel('รายการ Checklist ใหม่').fill(item);
+    await dialog.getByRole('button', { name: '+ เพิ่ม' }).click();
+  }
+  await dialog.getByLabel('เจ้าของรายการ ข้อของผู้ช่วย').selectOption(HELPER);
+  await dialog.getByLabel('กำหนดเสร็จ ข้อของผู้ช่วย').fill('2026-12-10');
+  await dialog.getByRole('button', { name: 'สร้างงาน' }).click();
+  await expect(taskRow(page, title)).toBeVisible();
+
+  // รายละเอียดงาน: ข้อของคนอื่นขึ้นชื่อเจ้าของ + กำหนดเสร็จ
+  const detail = await openTaskDetail(page, title);
+  await expect(detail.locator('.workspace-checklist li').filter({ hasText: 'ข้อของผู้ช่วย' }).getByTestId('checklist-tag')).toContainText('กำหนด 10/12/2026');
+
+  // ไทม์ไลน์: แถวย่อยของทั้งสองข้อ — ข้อที่มีวัน = จุด · ไม่มีวัน = แถบช่วงงาน
+  await openTab(page, 'ไทม์ไลน์');
+  const helperRow = page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้ช่วย' });
+  await expect(helperRow.locator('.timeline-checklist-dot')).toHaveCount(1);
+  await expect(page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้รับผิดชอบ' }).locator('.timeline-checklist-span')).toHaveCount(1);
+
+  // Workload: งานกลาง 3 แต้ม 2 ข้อ → ผู้ช่วยถือ 1 ข้อ = 1.5 แต้ม (เดิมไม่ได้อะไรเลย)
+  await page.getByRole('link', { name: 'Workload' }).click();
+  const helperName = (await page.locator('.workload-member-name').filter({ hasText: 'Kittipat' }).first().textContent()).trim();
+  await page.locator('.workload-member-row').filter({ hasText: 'Kittipat' }).first().click();
+  const item = page.locator('.workload-member-tasks li').filter({ hasText: title });
+  await expect(item).toContainText('ถือรายการเช็กลิสต์');
+  await expect(item).toContainText('1.5 แต้ม');
+  expect(helperName).toContain('Kittipat');
+});
+
 // 7. TASK POINTS / WORKLOAD — size drives points; workload renders with no hour concepts.
 test('Task Points and Workload: size drives points and workload has no hour concepts', async ({ page }) => {
   const stamp = Date.now();

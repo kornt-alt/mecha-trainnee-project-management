@@ -4,6 +4,9 @@
 // ทำไมไม่นับจำนวนงาน: งานไม่ได้หนักเท่ากัน — งานใหญ่ 1 งานหนักกว่างานเล็ก 5 งาน จึงคิดแต้มตาม task.size
 // ทำไมเทียบค่ากลางทีม: ไม่มีชั่วโมงจึงไม่รู้ว่าแต่ละคน "เต็ม" ที่เท่าไร — เทียบกันเองในชุดที่ดูอยู่แฟร์กว่าเลขตายตัว
 // เกณฑ์ทั้งหมดอยู่ใน WORKLOAD_RULES ที่เดียว — อยากปรับความเข้มให้แก้ตรงนี้
+// งานที่มีเช็กลิสต์: แต้มของงานแบ่งเท่า ๆ กันต่อข้อ แล้วนับให้ "เจ้าของรายการ" ของข้อที่ยังไม่ติ๊ก (checklistShare)
+//   — คนที่ไม่ได้รับผิดชอบงานแต่ถือรายการก็มีภาระ · ผลรวมทุกคน = remainingPoints ของงาน (ไม่นับซ้ำ ไม่คิดร่วมทำ ½ อีก)
+// ⚠️ สูตรย่อซ้ำอยู่ที่ mcp/lib/workload.js — แก้ที่นี่ต้องแก้ที่นั่นด้วย
 import { checklistProgressPercent } from './projectTrackingUtils';
 
 export const TASK_SIZE_POINTS = { small: 1, medium: 3, large: 8 };
@@ -26,6 +29,16 @@ export const sizePoints = (task) => TASK_SIZE_POINTS[task?.size] ?? TASK_SIZE_PO
 // แต้มที่ยังเหลือของงาน = แต้มขนาด × ส่วนของเช็กลิสต์ที่ยังไม่ติ๊ก (ไม่มีเช็กลิสต์ = เต็มแต้ม)
 export const remainingPoints = (task) => round1(sizePoints(task) * (1 - checklistProgressPercent(task?.checklist) / 100));
 
+// เจ้าของรายการ: ownerId → createdBy → ผู้รับผิดชอบงาน (รายการเก่าที่ไม่มีเจ้าของ)
+const itemOwner = (task, item) => String(item.ownerId || item.createdBy || task.assigneeId || '');
+// ส่วนของคนหนึ่งในงานที่มีเช็กลิสต์ → { points, items } · ไม่มีเช็กลิสต์ = null (ใช้กฎเดิม)
+export function checklistShare(task, personId) {
+  const items = Array.isArray(task?.checklist) ? task.checklist : [];
+  if (!items.length) return null;
+  const mine = items.filter((item) => !item.completed && itemOwner(task, item) === String(personId)).length;
+  return { points: round1((sizePoints(task) / items.length) * mine), items: mine };
+}
+
 const median = (values) => {
   const sorted = values.filter((value) => value > 0).sort((a, b) => a - b);
   if (!sorted.length) return 0;
@@ -45,7 +58,8 @@ export function sortByUrgency(tasks, now = new Date()) {
     || String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999')));
 }
 
-// คืน { rows, median } — rows = [{ employee, level, reasons, points, ratio, open, helping, toReview, overdue, dueThisWeek, blocked, tasks: [{ ...task, role, points }] }]
+// คืน { rows, median } — rows = [{ employee, level, reasons, points, ratio, open, helping, toReview, overdue, dueThisWeek, blocked, tasks: [{ ...task, role, points, checklistItems? }] }]
+// role = owner (รับผิดชอบ) | helper (ร่วมงาน ½ — เฉพาะงานไม่มีเช็กลิสต์) | checklist (ถือรายการเช็กลิสต์) | review (รอเขาตรวจ ¼)
 // เรียงหนักสุดก่อน · projectId (ไม่บังคับ) = นับเฉพาะงานของโปรเจกต์นั้น · ค่ากลางคิดจากคนที่ส่งเข้ามา (กรองทีมก่อนส่ง = เทียบในทีม)
 export function memberWorkloadSummary(employees = [], tasks = [], { now = new Date(), projectId = null } = {}) {
   const today = localISO(now);
@@ -62,9 +76,16 @@ export function memberWorkloadSummary(employees = [], tasks = [], { now = new Da
       const isAssignee = String(task.assigneeId) === id;
       const isHelper = !isAssignee && (task.collaborators || []).some((c) => String(c) === id);
       const isReviewer = task.status === 'pending_review' && String(task.reviewerId) === id && !isAssignee;
-      if (isReviewer) items.push({ ...task, role: 'review', points: round1(sizePoints(task) * WORKLOAD_RULES.reviewWeight) });
-      else if (task.status === 'pending_review') return; // ส่งตรวจแล้ว — ผู้ทำไม่ต้องทำอะไรต่อจนกว่าจะถูกส่งกลับ
-      else if (isAssignee) items.push({ ...task, role: 'owner', points: remainingPoints(task) });
+      if (isReviewer) { items.push({ ...task, role: 'review', points: round1(sizePoints(task) * WORKLOAD_RULES.reviewWeight) }); return; }
+      if (task.status === 'pending_review') return; // ส่งตรวจแล้ว — ผู้ทำไม่ต้องทำอะไรต่อจนกว่าจะถูกส่งกลับ
+      const share = checklistShare(task, id);
+      if (share) {
+        // ผู้รับผิดชอบขึ้นเสมอ (แม้ทุกข้อเป็นของคนอื่น) · คนอื่นขึ้นเมื่อถือรายการที่ยังไม่ติ๊ก
+        if (isAssignee) items.push({ ...task, role: 'owner', points: share.points, checklistItems: share.items });
+        else if (share.items > 0) items.push({ ...task, role: 'checklist', points: share.points, checklistItems: share.items });
+        return;
+      }
+      if (isAssignee) items.push({ ...task, role: 'owner', points: remainingPoints(task) });
       else if (isHelper) items.push({ ...task, role: 'helper', points: round1(remainingPoints(task) * WORKLOAD_RULES.helpingWeight) });
     });
     const working = items.filter((item) => item.role !== 'review');
@@ -77,7 +98,7 @@ export function memberWorkloadSummary(employees = [], tasks = [], { now = new Da
       overduePoints: sum(overdueItems),
       dueSoonPoints: sum(dueSoonItems),
       open: working.filter((item) => item.role === 'owner').length,
-      helping: working.filter((item) => item.role === 'helper').length,
+      helping: working.filter((item) => item.role === 'helper' || item.role === 'checklist').length,
       toReview: items.filter((item) => item.role === 'review').length,
       overdue: overdueItems.length,
       overdueLarge: overdueItems.filter((item) => item.size === 'large').length,

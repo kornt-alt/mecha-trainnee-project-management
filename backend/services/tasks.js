@@ -18,6 +18,7 @@ const checklistView = (c) => ({
   completedAt: c.completed_at ?? null,
   createdBy: c.created_by ?? null,
   ownerId: c.owner_id ?? c.created_by ?? null,
+  dueDate: c.due_date ?? null,
 });
 
 // checklistByTask = Map<task_id, rows[]> จาก groupChecklist()

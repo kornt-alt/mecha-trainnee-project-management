@@ -1,5 +1,6 @@
 // Task timeline rendered from project dates and shared task records.
-import { useMemo } from 'react';
+// ใต้แถวงานมีแถวย่อยของรายการเช็กลิสต์: มีกำหนดเสร็จ = จุดที่วันนั้น (เขียว เสร็จ / แดง เลยกำหนด / น้ำเงิน ยังไม่ถึง) · ไม่มี = แถบจางเท่าช่วงงาน
+import { Fragment, useMemo } from 'react';
 import { Card } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
 import { today, ymd } from '../../utils/projectTrackingUtils';
@@ -19,7 +20,8 @@ const statusColor = {
 };
 
 export default function ProjectTimeline({ projectId, onOpenTask }) {
-  const { projects, tasks } = useMockData();
+  const { projects, tasks, employees } = useMockData();
+  const personName = (id) => employees.find((person) => String(person.id) === String(id))?.name || id || '-';
   const project = projects.find((item) => String(item.id) === String(projectId));
   const rangeStart = project ? project.startDate || today() : today();
   const rangeEnd = project ? project.dueDate || rangeStart : rangeStart;
@@ -55,6 +57,7 @@ export default function ProjectTimeline({ projectId, onOpenTask }) {
             <span><i className="timeline-status-in_progress" />กำลังทำ</span>
             <span><i className="timeline-status-pending_review" />รอตรวจ</span>
             <span><i className="timeline-status-completed" />เสร็จแล้ว</span>
+            <span><i className="timeline-checklist-key" />รายการเช็กลิสต์</span>
             <span><i className="timeline-today-key" />วันนี้</span>
           </div>
         </div>
@@ -73,18 +76,37 @@ export default function ProjectTimeline({ projectId, onOpenTask }) {
               const left = Math.max(0, Math.min(100, ((barStart - rangeStartDay) / 86400000 / spanDays) * 100));
               const width = Math.max(0, Math.min(100 - left, ((Math.max(0, Math.round((barEnd - barStart) / 86400000)) + 1) / spanDays) * 100));
               const overdue = end < currentDay && task.status !== 'completed';
-              return <div className="workspace-reference-timeline-row" key={task.id}>
+              const items = Array.isArray(task.checklist) ? task.checklist : [];
+              return <Fragment key={task.id}><div className="workspace-reference-timeline-row">
                 <button type="button" onClick={() => onOpenTask?.(task)} title={task.title}>{task.title}</button>
                 <div className="workspace-reference-timeline-track">
                   {ticks.slice(1).map((tick) => <i key={tick.timestamp} style={{ left: `${tick.left}%` }} aria-hidden="true" />)}
                   {currentPosition !== null && <i className="workspace-reference-today" style={{ left: `${currentPosition}%` }} aria-label="วันนี้" />}
                   <span className={overdue ? 'is-overdue' : ''} style={{ left: `${left}%`, width: `${width}%`, backgroundColor: statusColor[task.status] || statusColor.not_started }} title={`${task.title}: ${start ? ymd(start) : 'ไม่ระบุ'} – ${end ? ymd(end) : 'ไม่ระบุ'}`} />
                 </div>
-              </div>;
+              </div>
+              {items.map((item) => {
+                const owner = personName(item.ownerId || item.createdBy || task.assigneeId);
+                const due = parseDay(item.dueDate) !== null ? item.dueDate : null;
+                const itemOverdue = Boolean(due && !item.completed && due < currentDay);
+                const dotLeft = due ? Math.max(0, Math.min(100, position(due))) : 0;
+                const state = item.completed ? 'เสร็จแล้ว' : itemOverdue ? 'เลยกำหนด' : 'ยังไม่เสร็จ';
+                const tip = `${item.title} · ${owner} · ${due ? `กำหนด ${ymd(due)}` : 'ไม่มีกำหนดเสร็จ'} · ${state}`;
+                return <div className="workspace-reference-timeline-row is-checklist" key={`${task.id}-${item.id}`} data-testid="timeline-checklist-row">
+                  <button type="button" className={item.completed ? 'is-done' : ''} onClick={() => onOpenTask?.(task)} title={tip}>└ {item.title}</button>
+                  <div className="workspace-reference-timeline-track">
+                    {currentPosition !== null && <i className="workspace-reference-today" style={{ left: `${currentPosition}%` }} aria-hidden="true" />}
+                    {due
+                      ? <span className={`timeline-checklist-dot${item.completed ? ' is-done' : ''}${itemOverdue ? ' is-overdue' : ''}`} style={{ left: `${dotLeft}%` }} title={tip} aria-label={tip} role="img" />
+                      : <span className="timeline-checklist-span" style={{ left: `${left}%`, width: `${width}%` }} title={tip} />}
+                  </div>
+                </div>;
+              })}
+              </Fragment>;
             })}
           </div>
         </div>
-        <span className="workspace-timeline-caption">แถบสีแดงเข้มที่ขอบหมายถึงเลยกำหนด กดชื่องานเพื่อเปิดรายละเอียด</span>
+        <span className="workspace-timeline-caption">แถบสีแดงเข้มที่ขอบหมายถึงเลยกำหนด · จุดใต้งาน = กำหนดเสร็จของรายการเช็กลิสต์ (เขียว เสร็จ / แดง เลยกำหนด) · กดชื่อเพื่อเปิดรายละเอียด</span>
       </Card.Body></Card>
     </section>
   </>;
