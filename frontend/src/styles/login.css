@@ -426,11 +426,11 @@ body.login-overlay-open {
 .login-idc-photo svg { display: block; width: 100%; height: 100%; }
 .login-idc-photo-empty { display: grid; place-items: center; color: var(--login-photo-placeholder); background: var(--login-skeleton); font-size: 30px; }
 .login-idc-info { position: absolute; top: 56px; right: 16px; left: 114px; }
-.login-idc-name { margin: 0; color: var(--login-navy); font-size: 17px; font-weight: 600; line-height: 1.2; }
-.login-idc-position { margin: 2px 0 10px; color: var(--login-ink-muted); font-size: 12.5px; }
-.login-idc-field { margin-bottom: 8px; }
+.login-idc-name { margin: 0; color: var(--login-navy); font-size: 17px; font-weight: 600; line-height: 1.2; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-idc-position { margin: 2px 0 10px; color: var(--login-ink-muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.login-idc-field { margin-bottom: 8px; padding-right: 62px; } /* 16 (QR inset) + 54 (QR width) − 8 gutter — keeps text clear of the QR code */
 .login-idc-field small { display: block; color: var(--login-card-muted); font-size: 10.5px; }
-.login-idc-field b { font-size: 14px; font-weight: 600; }
+.login-idc-field b { display: block; font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .login-idc-qr { position: absolute; right: 16px; bottom: 26px; width: 54px; height: 54px; fill: var(--login-navy); }
 .login-idc-stripe { position: absolute; right: 0; bottom: 0; left: 0; height: 8px; background: linear-gradient(90deg, var(--login-blue-600), var(--login-card-accent)); }
 .login-id-card.is-empty .login-idc-head { background: var(--login-photo-placeholder); }
@@ -441,7 +441,7 @@ body.login-overlay-open {
 .login-skeleton-65 { width: 65%; }
 .login-idc-partial-row { margin-top: 2px; }
 .login-idc-partial-row small { display: block; color: var(--login-card-muted); font-size: 10.5px; }
-.login-idc-partial-value { display: block; color: var(--login-navy); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.login-idc-partial-value { display: block; color: var(--login-navy); font-size: 14px; font-weight: 600; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .login-idc-hint { position: absolute; right: 16px; bottom: 22px; left: 114px; margin: 0; color: var(--login-card-muted); font-size: 12.5px; }
 .login-id-card.is-not-found { border-style: dashed; }
 .login-idc-message { position: absolute; top: 46px; right: 0; bottom: 8px; left: 0; display: grid; place-content: center; gap: 4px; text-align: center; }
