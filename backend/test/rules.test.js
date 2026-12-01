@@ -59,6 +59,23 @@ test('งานตรวจเองจบด้วย complete · งานป�
   assert.equal(status(() => rules.applyAction('complete', ctxOf('a', baseTask({ status: 'in_progress' })))), 409);
 });
 
+test('reopen-completed: O / L + เหตุผล → กำลังทำ · คนอื่น 403 · ไม่ใช่งานเสร็จ 409', () => {
+  const done = baseTask({ status: 'completed', progress: 100, statusHistory: [{ status: 'completed' }],
+    checklist: [{ id: 1, completed: true }, { id: 2, completed: false }] });
+  const out = rules.applyAction('reopen-completed', ctxOf('o', done, { isOwner: true }), { reason: 'กดเสร็จผิด' });
+  assert.equal(out.fields.status, 'in_progress');
+  assert.equal(out.fields.status_history.at(-1).status, 'in_progress');
+  assert.equal(out.fields.progress, 50);
+  assert.equal(out.events[0].type, 'task_reopened_after_completion');
+  assert.deepEqual(out.notifications.map((n) => n.userid), ['a']);
+  assert.equal(rules.applyAction('reopen-completed', ctxOf('l', done, { isLead: true }), { reason: 'x' }).fields.status, 'in_progress');
+  assert.equal(rules.applyAction('reopen-completed', ctxOf('x', done, { ownsByScope: true }), { reason: 'x' }).fields.status, 'in_progress');
+  assert.equal(status(() => rules.applyAction('reopen-completed', ctxOf('a', done), { reason: 'x' })), 403);
+  assert.equal(status(() => rules.applyAction('reopen-completed', ctxOf('r', done), { reason: 'x' })), 403);
+  assert.equal(status(() => rules.applyAction('reopen-completed', ctxOf('o', done, { isOwner: true }), {})), 400);
+  assert.equal(status(() => rules.applyAction('reopen-completed', ctxOf('o', baseTask({ status: 'in_progress' }), { isOwner: true }), { reason: 'x' })), 409);
+});
+
 test('reassign: O/L + เหตุผล · งานตรวจเองผู้ตรวจย้ายตาม · แจ้งทั้งสองฝั่ง', () => {
   const t = baseTask({ status: 'in_progress', reviewerId: 'a' });
   assert.equal(status(() => rules.applyAction('reassign', ctxOf('a', t), { assigneeId: 'm', reason: 'x' })), 403);

@@ -76,6 +76,9 @@ export default function TaskDetailModal({
     isOwner || isTeamLead || String(actorId) === String(task?.assigneeId)
     || (task?.collaborators || []).some((id) => String(id) === String(actorId))
   ));
+  // เปิดงานที่เสร็จแล้วใหม่: Owner / Team Lead เท่านั้น · โปรเจกต์ปิด / ยกเลิกแล้วห้าม (กฎเดียวกับ backend 'reopen-completed')
+  const canReopenCompleted = Boolean(resolvedProjectId && task?.status === 'completed' && (isOwner || isTeamLead)
+    && !['done', 'cancelled'].includes(project?.status));
   const canWithdraw = Boolean(resolvedProjectId && isReviewLocked && (
     String(actorId) === String(task?.reviewSubmittedBy) || isOwner || isTeamLead
   ));
@@ -249,6 +252,13 @@ export default function TaskDetailModal({
         type: requested ? 'task_changes_requested' : 'task_review_withdrawn',
         description: requested ? `ขอแก้ไขงาน “${task.title}”` : `ถอนงาน “${task.title}” ออกจากการตรวจ`, reason: cleanReason,
       });
+    } else if (action === 'reopen_completed') {
+      const cleanReason = reason.trim();
+      if (!cleanReason) return setError('กรุณาระบุเหตุผล');
+      if (!canReopenCompleted) return setError('เฉพาะ Project Owner หรือ Team Lead ที่เปิดงานที่เสร็จแล้วใหม่ได้');
+      if (!update({ status: 'in_progress', progress: Math.max(1, checklistProgressPercent(task.checklist || [])), completedAt: null, reviewLastReason: cleanReason, blocked: null }, {
+        type: 'task_reopened_after_completion', description: `เปิดงาน “${task.title}” ใหม่ (กลับเป็นกำลังทำ)`, reason: cleanReason,
+      })) return;
     } else if (action === 'reassign') {
       const cleanReason = reason.trim();
       if (!nextAssigneeId || !cleanReason) return setError('เลือกผู้รับผิดชอบใหม่และระบุเหตุผล');
@@ -305,6 +315,7 @@ export default function TaskDetailModal({
     complete: 'ทำงานนี้เสร็จ (ตรวจเอง) — เปลี่ยนเป็นเสร็จแล้วทันที แก้ไขต่อไม่ได้',
     request_changes: 'ส่งงานกลับไปกำลังทำพร้อมเหตุผลที่ระบุ',
     withdraw: 'ถอนงานออกจากการตรวจและเปลี่ยนกลับเป็นกำลังทำ',
+    reopen_completed: 'เปิดงานนี้ใหม่ — สถานะกลับเป็นกำลังทำ แก้ไขงาน / เช็กลิสต์ได้ แล้วส่งตรวจหรือทำเสร็จอีกครั้ง',
     reassign: 'บันทึกการเปลี่ยนผู้รับผิดชอบพร้อมเหตุผล',
     delete: `ลบ “${task.title}” ออกจากโปรเจกต์`,
     delete_checklist: 'ลบรายการตรวจสอบนี้ออกจากงาน',
@@ -319,7 +330,7 @@ export default function TaskDetailModal({
   const taskEvents = activity.filter((item) => String(item.taskId) === String(task.id)
     && String(item.projectId) === String(resolvedProjectId));
   const taskLockMessage = task.status === 'completed'
-    ? 'งานเสร็จแล้ว แก้ไขเช็กลิสต์ไม่ได้'
+    ? 'งานเสร็จแล้ว แก้ไขเช็กลิสต์ไม่ได้ — ถ้างานยังไม่ครบ Owner / Team Lead กด “เปิดงานใหม่” ได้'
     : 'งานถูกล็อกระหว่างรอตรวจ แก้ไขเช็กลิสต์ไม่ได้ จนกว่าจะอนุมัติหรือส่งกลับ';
   const taskHistoryBase = taskEvents.length ? taskEvents : [
     ...(task.reviewHistory || []).map((item) => ({
@@ -350,6 +361,7 @@ export default function TaskDetailModal({
       {canSelfComplete && <Button variant="success" onClick={() => setConfirmAction('complete')}>ทำเสร็จ</Button>}
       {canReview && <><Button variant="success" onClick={() => setConfirmAction('approve')}>อนุมัติ</Button><Button variant="outline-warning" onClick={() => setConfirmAction('request_changes')}>ขอแก้ไข</Button></>}
       {canWithdraw && <Button variant="outline-secondary" onClick={() => setConfirmAction('withdraw')}>ถอนจากการตรวจ</Button>}
+      {canReopenCompleted && <Button variant="outline-warning" onClick={() => setConfirmAction('reopen_completed')}>เปิดงานใหม่</Button>}
       {canManageAssignment && <Button variant="outline-secondary" onClick={() => setConfirmAction('reassign')}>เปลี่ยนผู้รับผิดชอบ</Button>}
       {canFlagBlocked && (task.blocked
         ? <Button variant="outline-success" onClick={() => runAction('unblock')}>แก้ปัญหาแล้ว</Button>
@@ -369,14 +381,14 @@ export default function TaskDetailModal({
         <Form.Label htmlFor="workspace-task-block-reason">ติดอะไร (ไม่บังคับ)</Form.Label>
         <Form.Control id="workspace-task-block-reason" value={reason} onChange={(event) => setReason(event.target.value)} maxLength={200} placeholder="เช่น รออะไหล่จากผู้ขาย" />
       </Form.Group>}
-      {['request_changes', 'withdraw', 'reassign'].includes(confirmAction) && <Form.Group>
+      {['request_changes', 'withdraw', 'reassign', 'reopen_completed'].includes(confirmAction) && <Form.Group>
         <Form.Label htmlFor="workspace-task-action-reason">เหตุผล <span aria-hidden="true">*</span></Form.Label>
         <Form.Control id="workspace-task-action-reason" as="textarea" rows={3} value={reason} onChange={(event) => setReason(event.target.value)} placeholder="ระบุเหตุผล (จำเป็น)..." />
       </Form.Group>}
       {error && <Alert variant="danger" role="alert">{error}</Alert>}
       <div>
         <Button variant="outline-secondary" onClick={() => { setConfirmAction(''); setReason(''); setNextAssigneeId(''); setError(''); onClearInitialAction?.(); }}>ยกเลิก</Button>
-        <Button variant={['delete', 'delete_checklist', 'block'].includes(confirmAction) ? 'danger' : 'primary'} disabled={((confirmAction === 'request_changes' || confirmAction === 'withdraw') && !reason.trim()) || (confirmAction === 'reassign' && (!nextAssigneeId || !reason.trim()))} onClick={() => runAction()}>ยืนยัน</Button>
+        <Button variant={['delete', 'delete_checklist', 'block'].includes(confirmAction) ? 'danger' : 'primary'} disabled={(['request_changes', 'withdraw', 'reopen_completed'].includes(confirmAction) && !reason.trim()) || (confirmAction === 'reassign' && (!nextAssigneeId || !reason.trim()))} onClick={() => runAction()}>ยืนยัน</Button>
       </div>
     </section>
   );

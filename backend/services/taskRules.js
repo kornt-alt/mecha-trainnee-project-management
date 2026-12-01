@@ -207,6 +207,21 @@ const ACTIONS = {
     out.events.push({ type: 'task_review_withdrawn', description: `ถอนงาน “${task.title}” ออกจากการตรวจ`, reason: text });
     return out;
   },
+  // เปิดงานที่เสร็จแล้วใหม่ (กดเสร็จผิด / งานยังไม่ครบ) — O / L เท่านั้น · ต้องมีเหตุผล · โปรเจกต์ปิดแล้วห้าม (เช็คใน routes/tasks.js)
+  'reopen-completed'(ctx, { reason }) {
+    const { task } = ctx;
+    if (task.status !== 'completed') fail('เปิดใหม่ได้เฉพาะงานที่เสร็จแล้ว', 409);
+    if (!ownerOrLead(ctx)) fail('เฉพาะ Project Owner หรือ Team Lead ที่เปิดงานที่เสร็จแล้วใหม่ได้', 403);
+    const text = String(reason || '').trim().slice(0, 200);
+    if (!text) fail('กรุณาระบุเหตุผล');
+    const out = result();
+    moveStatus(out, ctx, 'in_progress');
+    out.fields.progress = Math.max(1, checklistProgress(task.checklist));
+    out.fields.review_last_reason = text;
+    out.events.push({ type: 'task_reopened_after_completion', description: `เปิดงาน “${task.title}” ใหม่ (กลับเป็นกำลังทำ)`, reason: text });
+    if (!isAssignee(ctx)) out.notifications.push({ userid: task.assigneeId, title: 'งานของคุณถูกเปิดใหม่' });
+    return out;
+  },
   // งานตรวจเอง (reviewer = assignee) จบได้เลยไม่ผ่านรอตรวจ
   complete(ctx) {
     const { task } = ctx;

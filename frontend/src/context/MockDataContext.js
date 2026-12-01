@@ -367,7 +367,9 @@ export function MockDataProvider({ children }) {
       && !projectMembers.has(String(nextTask.reviewerId))) return null;
     if ((nextTask.collaborators || []).some((id) => !employeeExists(id) || !projectMembers.has(String(id)) || String(id) === String(nextTask.assigneeId))) return null;
     if (new Set((nextTask.collaborators || []).map(String)).size !== (nextTask.collaborators || []).length) return null;
-    if (current.status === 'completed' && nextTask.status !== 'completed') return null;
+    // งานเสร็จแล้วย้อนไม่ได้ — ยกเว้น "เปิดงานใหม่" (เช็คสิทธิ์ O / L + เหตุผลในบล็อกเปลี่ยนสถานะข้างล่าง)
+    if (current.status === 'completed' && nextTask.status !== 'completed'
+      && !(eventType === 'task_reopened_after_completion' && nextTask.status === 'in_progress')) return null;
     const previousChecklist = new Map((current.checklist || []).map((item) => [String(item.id), item]));
     const nextChecklist = Array.isArray(nextTask.checklist) ? nextTask.checklist : [];
     const isOwner = String(stateRef.current.actorId) === String(project.managerId) || ownsByScope(stateRef.current, project);
@@ -436,6 +438,10 @@ export function MockDataProvider({ children }) {
         && String(historyEntry.actorId) === actor && String(historyEntry.reviewerId) === String(current.reviewerId)
         && String(historyEntry.reason || '').trim() && Boolean(historyEntry.timestamp)) {
         // Return or withdrawal requires an authorized actor and a reason.
+      } else if (current.status === 'completed' && nextTask.status === 'in_progress'
+        && eventType === 'task_reopened_after_completion' && (isProjectOwner || isTeamLeader)
+        && String(event?.reason || '').trim() && !['done', 'cancelled'].includes(project.status)) {
+        // เปิดงานที่เสร็จแล้วใหม่ (กดเสร็จผิด / งานยังไม่ครบ) — กฎเดียวกับ backend taskRules 'reopen-completed'
       } else if (checklistStatusEvent) {
         // An authorized checklist change may move only between the two work states.
       } else return null;
@@ -470,6 +476,7 @@ export function MockDataProvider({ children }) {
     if (current.status === 'in_progress' && nextTask.status === 'pending_review') notifyTaskPerson(nextTask.reviewerId, 'มีงานรอคุณตรวจ', nextTask);
     if (current.status === 'pending_review' && nextTask.status === 'completed') notifyTaskPerson(nextTask.assigneeId, 'งานของคุณผ่านการตรวจแล้ว', nextTask);
     if (current.status === 'pending_review' && nextTask.status === 'in_progress' && eventType === 'task_changes_requested') notifyTaskPerson(nextTask.assigneeId, 'งานของคุณถูกส่งกลับให้แก้ไข', nextTask);
+    if (eventType === 'task_reopened_after_completion' && String(nextTask.assigneeId) !== actor) notifyTaskPerson(nextTask.assigneeId, 'งานของคุณถูกเปิดใหม่', nextTask);
     const oldCollaborators = new Set((current.collaborators || []).map(String));
     const nextCollaborators = new Set((nextTask.collaborators || []).map(String));
     nextCollaborators.forEach((id) => {

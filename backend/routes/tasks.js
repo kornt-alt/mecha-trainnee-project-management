@@ -69,6 +69,11 @@ router.patch('/:id', writeTask((ctx, task, project, body) => {
 for (const action of ['start', 'reopen', 'submit', 'approve', 'request-changes', 'withdraw', 'reassign', 'complete']) {
   router.post(`/:id/${action}`, writeTask((ctx, task, project, body) => rules.applyAction(action, ctx, body)));
 }
+// เปิดงานที่เสร็จแล้วใหม่ (O / L + เหตุผล) — โปรเจกต์ที่ปิด / ยกเลิกแล้วห้าม
+router.post('/:id/reopen-completed', writeTask((ctx, task, project, body) => {
+  if (['done', 'cancelled'].includes(project.status)) throw new AppError('โปรเจกต์ปิดแล้ว เปิดงานใหม่ไม่ได้', 409);
+  return rules.applyAction('reopen-completed', ctx, body);
+}));
 // แจ้งติดปัญหา — ไม่ reset การขอปิดโปรเจกต์ (ไม่ได้เปลี่ยนงาน / สิ่งส่งมอบ)
 router.post('/:id/block', writeTask((ctx, task, project, body) => rules.applyAction('block', ctx, body), { resetClosure: false }));
 router.delete('/:id/block', writeTask((ctx) => rules.applyAction('unblock', ctx), { resetClosure: false }));

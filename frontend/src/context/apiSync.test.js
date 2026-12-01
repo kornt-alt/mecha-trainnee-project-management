@@ -15,6 +15,7 @@ test('event type ของปุ่มสถานะ → POST /tasks/:id/<actio
     task_review_submitted: 'submit', task_review_submitted_by_project_lead: 'submit',
     task_review_approved: 'approve', task_review_approved_by_project_lead: 'approve',
     task_changes_requested: 'request-changes', task_review_withdrawn: 'withdraw', task_completed_self_review: 'complete',
+    task_reopened_after_completion: 'reopen-completed',
   };
   Object.entries(cases).forEach(([type, action]) => {
     const request = taskUpdateRequest(7, { status: 'x' }, { type, reason: 'เหตุผล' }, getTask)(identity);

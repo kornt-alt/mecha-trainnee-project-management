@@ -59,6 +59,7 @@ const ACTION_BY_EVENT = {
   task_changes_requested: 'request-changes',
   task_review_withdrawn: 'withdraw',
   task_completed_self_review: 'complete',
+  task_reopened_after_completion: 'reopen-completed',
 };
 const DETAIL_FIELDS = ['title', 'description', 'category', 'priority', 'size', 'startDate', 'dueDate', 'reviewerId', 'collaborators', 'labelIds', 'attachments'];
 

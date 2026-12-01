@@ -207,6 +207,37 @@ test('Task Data Integrity: reviewer, checklist and status survive the review wor
   await expect(detail.locator('.workspace-task-detail-meta')).toContainText('Korn Tawonphon');
 });
 
+// 6b. REOPEN COMPLETED — งานที่เสร็จแล้ว (กดเสร็จผิด) เปิดใหม่ได้เฉพาะ Owner / Team Lead + ต้องมีเหตุผล
+test('Reopen Completed: only owner / lead can reopen a completed task, editing comes back', async ({ page }) => {
+  const title = `Regression reopen ${Date.now()}`;
+  const WORKER = 'emp-001';
+  await openProject(page, 1);
+  await addMember(page, WORKER);
+  await createTask(page, { title, assigneeId: WORKER, reviewerId: WORKER }); // งานตรวจเอง
+
+  // ผู้รับผิดชอบ (USER) ทำเสร็จเอง → ไม่เห็นปุ่มเปิดงานใหม่
+  await switchUser(page, WORKER);
+  let detail = await openTaskDetail(page, title);
+  await detail.getByRole('button', { name: 'เริ่มงาน' }).click();
+  await detail.getByRole('button', { name: 'ทำเสร็จ' }).click();
+  await getWorkspaceTaskAction(page).getByRole('button', { name: 'ยืนยัน' }).click();
+  await expect(taskRow(page, title)).toHaveClass(/status-completed/);
+  await expect(detail.getByRole('button', { name: 'เปิดงานใหม่' })).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: 'แก้ไขงาน' })).toHaveCount(0);
+
+  // Owner (ADMIN) เปิดใหม่ — ต้องใส่เหตุผลก่อนยืนยัน
+  await switchUser(page, ACTOR);
+  detail = await openTaskDetail(page, title);
+  await detail.getByRole('button', { name: 'เปิดงานใหม่' }).click();
+  const panel = getWorkspaceTaskAction(page);
+  await expect(panel.getByRole('button', { name: 'ยืนยัน' })).toBeDisabled();
+  await panel.getByLabel(/เหตุผล/).fill('กดเสร็จผิด งานยังไม่ครบ');
+  await panel.getByRole('button', { name: 'ยืนยัน' }).click();
+  await expect(taskRow(page, title)).toHaveClass(/status-in_progress/);
+  await expect(getWorkspaceTaskDetail(page).getByRole('button', { name: 'แก้ไขงาน' })).toBeVisible();
+  await expect(getWorkspaceTaskDetail(page).getByRole('button', { name: 'เปิดงานใหม่' })).toHaveCount(0);
+});
+
 // 7. TASK POINTS / WORKLOAD — size drives points; workload renders with no hour concepts.
 test('Task Points and Workload: size drives points and workload has no hour concepts', async ({ page }) => {
   const stamp = Date.now();
