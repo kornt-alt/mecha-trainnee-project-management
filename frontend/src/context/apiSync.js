@@ -124,12 +124,14 @@ export async function loadSnapshot({ loggedIn }) {
     if (!taskWork[key]) taskWork[key] = { comments: [] };
     taskWork[key].comments.push(comment);
   });
+  // คำขอสมัครที่รออนุมัติ (มีแค่ใน GET /users ของ ADMIN) แยกออก — ไม่ให้ไปโผล่ในรายชื่อเลือกคน / ภาระงาน
+  const pendingUsers = employees.filter((person) => person.pendingApproval);
   // บัญชีของผู้ใช้เองจาก /auth/me (มี scope ล่าสุดเสมอ) ทับรายการพนักงาน
-  const people = employees.map((person) => (me && String(person.id) === String(me.employeeId)
+  const people = employees.filter((person) => !person.pendingApproval).map((person) => (me && String(person.id) === String(me.employeeId)
     ? { ...person, role: me.role, sectionIds: me.sectionIds, scope: me.scope }
     : person));
   return {
-    me, divisions: org.divisions, sections: org.sections, teams: org.teams, employees: people,
+    me, divisions: org.divisions, sections: org.sections, teams: org.teams, employees: people, pendingUsers,
     labels, projects, tasks, deliverables, activity, projectCosts, taskWork, notifications,
   };
 }

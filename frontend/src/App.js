@@ -23,6 +23,7 @@ import AuditLog from './components/notifications/AuditLog';
 import ExportHistory from './components/notifications/ExportHistory';
 import ExportDetail from './components/notifications/ExportDetail';
 import UserManagement from './components/admin/UserManagement';
+import OrgManagement from './components/admin/OrgManagement';
 import RequireAdmin from './components/admin/RequireAdmin';
 import { APP_BASE } from './utils/config';
 import { MockDataProvider, useMockData } from './context/MockDataContext';
@@ -117,11 +118,17 @@ function RoutedApplication() {
             <Route path="notifications/:notificationId" element={<NotificationDetail />} />
             {/* หน้าผู้ดูแลระบบ — ไม่ใช่ ADMIN เห็นข้อความแทน (เมนูก็ซ่อนใน Layout) */}
             <Route path="admin/users" element={<RequireAdmin><UserManagement /></RequireAdmin>} />
-            <Route path="security/incidents" element={<RequireAdmin><SecurityIncidents /></RequireAdmin>} />
-            <Route path="security/incidents/:incidentId" element={<RequireAdmin><SecurityIncidentDetail /></RequireAdmin>} />
+            <Route path="admin/org" element={<RequireAdmin><OrgManagement /></RequireAdmin>} />
             <Route path="audit-log" element={<RequireAdmin><AuditLog /></RequireAdmin>} />
-            <Route path="exports" element={<RequireAdmin><ExportHistory /></RequireAdmin>} />
-            <Route path="exports/:exportId" element={<RequireAdmin><ExportDetail /></RequireAdmin>} />
+            {/* ข้อมูลตัวอย่างล้วน (ยังไม่มีระบบจริง) — โหมด api ไม่มี route (ตกไปหน้า 404) · เมนูซ่อนด้วย mockOnly ใน nav.js */}
+            {!isApiMode && (
+              <>
+                <Route path="security/incidents" element={<RequireAdmin><SecurityIncidents /></RequireAdmin>} />
+                <Route path="security/incidents/:incidentId" element={<RequireAdmin><SecurityIncidentDetail /></RequireAdmin>} />
+                <Route path="exports" element={<RequireAdmin><ExportHistory /></RequireAdmin>} />
+                <Route path="exports/:exportId" element={<RequireAdmin><ExportDetail /></RequireAdmin>} />
+              </>
+            )}
             <Route
               path="settings"
               element={

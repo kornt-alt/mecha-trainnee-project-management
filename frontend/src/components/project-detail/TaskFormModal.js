@@ -10,6 +10,7 @@ import { useMockData } from '../../context/MockDataContext';
 import { WORKSPACE_LABEL_PALETTE } from '../TaskBadges';
 import { PRIORITY_OPTIONS, TASK_SIZE_HINTS, TASK_SIZE_LABELS } from '../../utils/labels';
 import { attachmentService } from '../../utils/attachmentService';
+import { isApiMode } from '../../utils/dataSource';
 
 const CHECKLIST_TEMPLATES = {
   development: ['วิเคราะห์ความต้องการ', 'พัฒนาตามแบบ', 'ทดสอบด้วยตนเอง', 'ตรวจสอบก่อนส่งตรวจ'],
@@ -119,7 +120,34 @@ export default function TaskFormModal({ project: initialProject, task, projects:
       : [...form.collaborators, String(employeeId)];
     setForm((previous) => ({ ...previous, collaborators: nextCollaborators }));
   };
+  // โหมด api: อัปโหลดขึ้น server ทันทีที่เลือก → แถวขึ้น "กำลังอัปโหลด…" แล้วได้ fileId (ดาวน์โหลดได้ทุกเครื่อง ไม่หายตอนรีเฟรช)
+  // ปุ่มบันทึกรอจนอัปโหลดครบ · ไฟล์ที่อัปไม่ผ่านเอาแถวออก + บอกเหตุผล
+  const uploadFiles = (files) => {
+    const errors = [];
+    for (const file of files) {
+      const validation = attachmentService.validateFile(file);
+      if (!validation.valid) { errors.push(`“${file.name}”: ${validation.error}`); continue; }
+      const id = `attachment-${Date.now()}-${file.lastModified}-${file.name}`;
+      const row = { id, name: file.name, type: file.type || 'application/octet-stream', size: file.size, category: 'ไฟล์', addedAt: new Date().toISOString(), uploading: true };
+      setForm((previous) => ({ ...previous, attachments: [...previous.attachments, row] }));
+      attachmentService.uploadAttachment(file)
+        .then((uploaded) => setForm((previous) => ({
+          ...previous,
+          attachments: previous.attachments.map((item) => (item.id === id ? { ...row, fileId: uploaded.id, size: uploaded.size, type: uploaded.type, uploading: undefined } : item)),
+        })))
+        .catch((err) => {
+          setForm((previous) => ({ ...previous, attachments: previous.attachments.filter((item) => item.id !== id) }));
+          setError(`อัปโหลด “${file.name}” ไม่สำเร็จ: ${err.message}`);
+        });
+    }
+    if (errors.length) setError(errors.join(' · '));
+  };
   const addFiles = (event) => {
+    if (isApiMode) {
+      uploadFiles(Array.from(event.target.files || []));
+      event.target.value = '';
+      return;
+    }
     const files = Array.from(event.target.files || []);
     const errors = [];
     const accepted = [];
@@ -191,10 +219,22 @@ export default function TaskFormModal({ project: initialProject, task, projects:
   };
 
   const handleDownloadAttachment = (attachmentId) => {
+    const attachment = form.attachments.find((item) => item.id === attachmentId);
+    if (attachmentService.isServerAttachment(attachment)) {
+      attachmentService.downloadServerAttachment(attachment).catch((err) => setError(err.message));
+      return;
+    }
     attachmentService.downloadAttachment(attachmentId);
   };
 
   const handlePreviewAttachment = (attachmentId) => {
+    const attachment = form.attachments.find((item) => item.id === attachmentId);
+    if (attachmentService.isServerAttachment(attachment)) {
+      const previewable = String(attachment.type).startsWith('image/') || attachment.type === 'application/pdf';
+      (previewable ? attachmentService.previewServerAttachment(attachment) : attachmentService.downloadServerAttachment(attachment))
+        .catch((err) => setError(err.message));
+      return;
+    }
     const content = attachmentService.getAttachmentContent(attachmentId);
     const file = content?.file;
     if (!file) return;
@@ -210,15 +250,20 @@ export default function TaskFormModal({ project: initialProject, task, projects:
   // Render one attachment row: name, category, size, preview/download (only when content exists),
   // unavailable badge for legacy metadata-only records, and a remove button.
   const renderAttachmentRow = (attachment) => {
+    const onServer = attachmentService.isServerAttachment(attachment);
     const content = attachmentService.getAttachmentContent(attachment.id);
-    const available = Boolean(content && content.status === 'available' && content.file);
-    const sizeLabel = content ? attachmentService.formatFileSize(content.file ? content.file.size : attachment.size || 0) : '—';
+    const available = onServer || Boolean(content && content.status === 'available' && content.file);
+    const sizeLabel = onServer || attachment.uploading
+      ? attachmentService.formatFileSize(attachment.size || 0)
+      : content ? attachmentService.formatFileSize(content.file ? content.file.size : attachment.size || 0) : '—';
     return (
       <div key={attachment.id}>
         <span style={{ minWidth: 0, flex: 1, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{attachment.name}</span>
         <span>{attachment.category || 'ไฟล์'}</span>
         {sizeLabel !== '—' && <span className="workspace-attachment-size">{sizeLabel}</span>}
-        {available ? (
+        {attachment.uploading ? (
+          <span className="workspace-attachment-uploading" role="status">กำลังอัปโหลด…</span>
+        ) : available ? (
           <div className="workspace-attachment-row-controls">
             <button type="button" aria-label={`ตัวอย่าง ${attachment.name}`} title="ตัวอย่างไฟล์" onClick={() => handlePreviewAttachment(attachment.id)}>ตัวอย่าง</button>
             <button type="button" aria-label={`ดาวน์โหลด ${attachment.name}`} title="ดาวน์โหลดไฟล์" onClick={() => handleDownloadAttachment(attachment.id)}>ดาวน์โหลด</button>
@@ -257,8 +302,10 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     if (!form.dueDate) return setError('กรุณากำหนดวันส่ง');
     if (form.startDate && form.dueDate < form.startDate) return setError('วันเริ่มต้องไม่อยู่หลังวันกำหนดส่ง');
     const collaboratorIds = [...new Set(form.collaborators.map(String).filter((id) => id !== String(form.assigneeId)))];
+    if (form.attachments.some((item) => item.uploading)) return setError('รอให้อัปโหลดไฟล์เสร็จก่อนบันทึก');
     const values = {
       ...form,
+      attachments: form.attachments.map(({ uploading, ...item }) => item),
       title: form.title.trim(),
       description: form.description.trim(),
       projectId: project.id,
@@ -276,8 +323,11 @@ export default function TaskFormModal({ project: initialProject, task, projects:
 
   const missingFields = [!form.title.trim() ? 'ชื่องาน' : null, !form.assigneeId ? 'ผู้รับผิดชอบหลัก' : null, !form.reviewerId ? 'ผู้ตรวจ' : null, !form.dueDate ? 'กำหนดส่ง' : null].filter(Boolean);
   const dateInvalid = Boolean(form.startDate && form.dueDate && form.dueDate < form.startDate);
-  const cannotSave = missingFields.length > 0 || dateInvalid;
-  const footerHint = dateInvalid
+  const uploadingFiles = form.attachments.some((item) => item.uploading);
+  const cannotSave = missingFields.length > 0 || dateInvalid || uploadingFiles;
+  const footerHint = uploadingFiles
+    ? 'กำลังอัปโหลดไฟล์แนบ…'
+    : dateInvalid
     ? 'แก้วันที่ให้ถูกต้องก่อนสร้างงาน'
     : missingFields.length
       ? `ยังต้องกรอก: ${missingFields.join(' · ')}`
@@ -328,7 +378,7 @@ export default function TaskFormModal({ project: initialProject, task, projects:
             <div className="workspace-task-label-picks">{labels.map((label) => { const selected = form.labelIds.includes(String(label.id)); return <span className="workspace-task-label-pick" key={label.id} style={{ borderColor: selected ? label.color : '#CBD5E1', background: selected ? `${label.color}26` : '#fff' }}><button type="button" aria-pressed={selected} onClick={() => setForm((previous) => ({ ...previous, labelIds: selected ? previous.labelIds.filter((id) => String(id) !== String(label.id)) : [...new Set([...previous.labelIds, String(label.id)])] }))}><span style={{ background: label.color }} />{label.name}</button></span>; })}{labels.length === 0 && <span className="text-muted small">ยังไม่มีป้าย</span>}</div>
             <div className="workspace-task-label-editor-row"><label className="workspace-visually-hidden" htmlFor="workspace-task-label-name">ชื่อป้ายใหม่</label><Form.Control id="workspace-task-label-name" aria-label="ชื่อป้าย" value={labelName} onChange={(event) => setLabelName(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addLabel(); } }} placeholder="สร้างป้ายใหม่..." /><Button type="button" disabled={!labelName.trim()} onClick={addLabel}>สร้างป้าย</Button></div>
           </section>
-          <section className="workspace-form-wide workspace-task-attachments"><h3>ไฟล์แนบ</h3><div className="workspace-task-attachment-quick"><button type="button" onClick={() => addQuickAttachment('Production Plan')}>+ Production Plan</button><button type="button" onClick={() => addQuickAttachment('E-SOP')}>+ E-SOP</button></div><label className="workspace-visually-hidden" htmlFor="workspace-task-attachments">เลือกไฟล์แนบ</label><Form.Control id="workspace-task-attachments" type="file" multiple onChange={addFiles} /><div className="workspace-task-attachment-items">{form.attachments.map(renderAttachmentRow)}</div>{form.attachments.length > 0 && <div className="workspace-attachment-note"><strong>หมายเหตุ</strong> ไฟล์ที่เลือกใหม่จะคงอยู่เฉพาะในเซสชันนี้เท่านั้น (ไม่บันทึกลงเซิร์ฟเวอร์) เมื่อรีเฟรชหน้าหรือปิดแท็บ ไฟล์จะไม่สามารถเปิดหรือดาวน์โหลดได้อีก ส่วนไฟล์แนบเก่าที่เป็นเฉพาะข้อมูลชื่อไฟล์จะไม่มีเนื้อหาให้เปิดหรือดาวน์โหลด</div>}</section>
+          <section className="workspace-form-wide workspace-task-attachments"><h3>ไฟล์แนบ</h3><div className="workspace-task-attachment-quick"><button type="button" onClick={() => addQuickAttachment('Production Plan')}>+ Production Plan</button><button type="button" onClick={() => addQuickAttachment('E-SOP')}>+ E-SOP</button></div><label className="workspace-visually-hidden" htmlFor="workspace-task-attachments">เลือกไฟล์แนบ</label><Form.Control id="workspace-task-attachments" type="file" multiple onChange={addFiles} /><div className="workspace-task-attachment-items">{form.attachments.map(renderAttachmentRow)}</div>{form.attachments.length > 0 && isApiMode && <div className="workspace-attachment-note">ไฟล์ที่แนบเก็บบน server — สมาชิกที่เห็นโปรเจกต์นี้ดาวน์โหลดได้ · ไม่เกิน 10 MB ต่อไฟล์</div>}{form.attachments.length > 0 && !isApiMode && <div className="workspace-attachment-note"><strong>หมายเหตุ</strong> ไฟล์ที่เลือกใหม่จะคงอยู่เฉพาะในเซสชันนี้เท่านั้น (ไม่บันทึกลงเซิร์ฟเวอร์) เมื่อรีเฟรชหน้าหรือปิดแท็บ ไฟล์จะไม่สามารถเปิดหรือดาวน์โหลดได้อีก ส่วนไฟล์แนบเก่าที่เป็นเฉพาะข้อมูลชื่อไฟล์จะไม่มีเนื้อหาให้เปิดหรือดาวน์โหลด</div>}</section>
             </div>
           </details>
             </div>

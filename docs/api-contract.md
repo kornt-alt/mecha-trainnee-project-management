@@ -19,9 +19,9 @@
 
 | สถานะ | Method | Path | Body | Response |
 |---|---|---|---|---|
-| ✅ | POST | `/auth/login` | `{ userid, password }` | `{ token, user }` · ผิด = 401 ข้อความเดียวทุกกรณี |
-| ✅ | POST | `/auth/login-card` | `{ rfid }` | `{ token, user }` · ค้นจากรหัสบัตรอย่างเดียว ไม่ใช้รหัสพนักงานแทน |
-| ✅ | POST | `/auth/register` | `{ userid, password, name, position?, departmentId?, email?, rfid? }` | `201 { ok: true }` · role เป็น `USER` เสมอ · ซ้ำ = 409 |
+| ✅ | POST | `/auth/login` | `{ userid, password }` | `{ token, user }` · ผิด = 401 ข้อความเดียวทุกกรณี · รหัสผ่านถูกแต่บัญชีรออนุมัติ = **403** "รอผู้ดูแลระบบอนุมัติ" |
+| ✅ | POST | `/auth/login-card` | `{ rfid }` | `{ token, user }` · ค้นจากรหัสบัตรอย่างเดียว ไม่ใช้รหัสพนักงานแทน · บัตรของบัญชีรออนุมัติ = 403 |
+| ✅ | POST | `/auth/register` | `{ userid, password, name, departmentId, position?, email?, rfid? }` | `201 { ok: true, pending: true }` · **บัญชีรอ ADMIN อนุมัติ** (`isActive: false`, `pendingApproval: true`) · แจ้งเตือน ADMIN ทุกคน · role `USER` เสมอ · userid เป็นตัวเล็ก ≤ 20 · `departmentId` (Section) บังคับ · rfid ≤ 50 · รหัส / บัตรซ้ำ = 409 |
 | ✅ | GET | `/auth/me` | — | `{ user }` · ใช้ตอนเปิดแอปเช็คว่า token ยังใช้ได้ + role ล่าสุด |
 | ✅ | POST | `/auth/logout` | — | `{ ok: true }` (บันทึก log — ฝั่งหน้าเว็บลบ token เอง) |
 
@@ -31,16 +31,30 @@ token ส่วนตัวสำหรับสคริปต์ / MCP: `pmt_�
 
 rate limit: login 10 ครั้ง / 15 นาที ต่อ IP+รหัสพนักงาน · บัตร 30 ครั้ง / 15 นาที ต่อ IP · สมัคร 10 ครั้ง / ชม. → `429` + header `Retry-After`
 
+**สมัคร → อนุมัติ:** หน้าต่าง login (โหมด api) มี "สมัครใช้งาน" (`components/auth/RegisterForm.js` — มีช่องแตะบัตรเก็บรหัส ไม่บังคับ) และปุ่มสลับ "รหัสพนักงาน | แตะบัตร" (`LoginModal.js` → `/auth/login-card`) · ADMIN อนุมัติที่ `/admin/users` การ์ด "คำขอสมัครใช้งาน" = `PATCH /users/:userid` พร้อมสังกัด + `isActive: true` (ล้าง pending ให้เอง) · ปฏิเสธ = `DELETE /users/:userid` · CLI: `npm run user:passwd` เปิดบัญชี + ล้าง pending ได้ด้วย
+
 ### ผู้ใช้ (ADMIN เท่านั้น)
 
 | สถานะ | Method | Path | หมายเหตุ |
 |---|---|---|---|
-| ✅ | GET | `/users` | รวม `rfid`, `email`, `isActive`, `sectionIds`, `teamIds`, `scope` |
+| ✅ | GET | `/users` | รวม `rfid`, `email`, `isActive`, `pendingApproval`, `sectionIds`, `teamIds`, `scope` · คำขอสมัครที่รออนุมัติอยู่ในรายการนี้ด้วย (`pendingApproval: true`) — หน้าเว็บแยกเป็น `MockDataContext.pendingUsers` |
 | ✅ | PATCH | `/users/:userid` | `{ name?, role?, position?, departmentId?, email?, isActive?, rfid?, password? }` · `rfid: ""` = ถอดบัตร · ลดสิทธิ์ / ปิดบัญชีตัวเองไม่ได้ (409) · รับ `sectionIds` / `teamIds` / `scope` (ตรวจใหม่ทั้งชุด — Management ต้องมีขอบเขต) |
+| ✅ | DELETE | `/users/:userid` | ปฏิเสธคำขอสมัคร — ลบได้เฉพาะบัญชี `pendingApproval` (อื่น ๆ = 409 ให้ปิดบัญชีแทน) · `{ ok: true }` |
 | ✅ | POST | `/users` | ADMIN สร้างบัญชี `{ userid, password (≥ 6), name, role?, position?, departmentId?, sectionIds?, teamIds?, scope?, email?, rfid? }` · รหัสซ้ำ / บัตรซ้ำ = 409 |
-| ✅ | GET | `/org` | `{ divisions, sections, teams }` สำหรับฟอร์มผู้ใช้ / โปรเจกต์ (guest อ่านได้) |
+| ✅ | GET | `/org` | `{ divisions, sections, teams }` สำหรับฟอร์มผู้ใช้ / โปรเจกต์ / หน้าสมัคร (guest อ่านได้) |
+| ✅ | POST | `/org/:kind` | ADMIN · kind = `divisions` `{ name, code? }` · `sections` `{ name, divisionId, code? }` · `teams` `{ name, sectionId }` → `201 { id, divisions, sections, teams }` · id ออกให้ `div-N` / `dept-N` / `team-NNN` |
+| ✅ | PATCH | `/org/:kind/:id` | ADMIN · ส่งเฉพาะที่จะแก้ (Section ย้าย Division ได้ / ทีมย้าย Section ได้) → `{ id, …org }` |
+| ✅ | DELETE | `/org/:kind/:id` | ADMIN · ยังมีของอ้างถึง = **409** บอกจำนวน (Division: Section ข้างใต้ · Section: ทีม / ผู้ใช้ที่สังกัด / โปรเจกต์) · ลบทีม = สมาชิกภาพหายไปด้วย → `{ id, …org }` |
+| ✅ | GET | `/boards` | login · หัวบอร์ดที่เห็น (เจ้าของ / อยู่ใน collaborators / public) **ไม่มีเนื้อหา** · มี `canEdit`, `isOwner`, `version` |
+| ✅ | GET | `/boards/:id` | บอร์ดเต็ม `{ id, title, visibility, projectId, ownerId, collaborators: [{ userId, role: edit\|view }], items, groups, connectors, comments, viewport, version, canEdit, isOwner }` · มองไม่เห็น = 404 |
+| ✅ | POST | `/boards` | `{ id (board-…), title, visibility, projectId?, collaborators?, items… }` → 201 · ผู้สร้าง = เจ้าของ · คนที่เชิญต้องมีบัญชีที่เปิดอยู่ · body ≤ 15MB (รูปเป็น data URL) |
+| ✅ | PUT | `/boards/:id` | `{ ...บอร์ด, version }` · แก้ได้: เจ้าของ / collaborator `edit` (อื่น ๆ 403) · ไม่ใช่เจ้าของเปลี่ยน visibility / collaborators / projectId ไม่ได้ (server คงค่าเดิม) · version ไม่ตรง = **409** · คืนบอร์ดพร้อม version ใหม่ |
+| ✅ | DELETE | `/boards/:id` | เจ้าของเท่านั้น |
+| ✅ | POST | `/attachments?name=<ชื่อไฟล์>` | login · body = ไฟล์ดิบ, `Content-Type` = ชนิดไฟล์ (ชุดเดียวกับ `attachmentService.ALLOWED_TYPES`) · ≤ 10MB → `201 { id, name, type, size }` · เก็บที่ `UPLOAD_DIR` ชื่อสุ่ม |
+| ✅ | GET | `/attachments/:id[?inline=1]` | ดาวน์โหลด (ชื่อไฟล์เดิม RFC 5987) · ผูกงานแล้ว = เห็นโปรเจกต์ของงาน · ยังไม่ผูก = คนอัปโหลดเท่านั้น · อื่น ๆ 404 · ผูกอัตโนมัติตอนบันทึกงานที่มี `attachments[].fileId` (ไฟล์ของคนบันทึกเองที่ยังไม่ผูก) |
+| ✅ | GET | `/logs?q=&action=&before=&limit=` | ADMIN · บันทึกการตรวจสอบ (ตาราง `logs`) ใหม่ → เก่า → `{ items: [{ id, action, targetId, targetType, comment, createdAt }], hasMore }` · `action` = ขึ้นต้นด้วย (`LOGIN_FAILED`, `USER_`, `ORG_` …) · `before` = id สุดท้ายของหน้าก่อน · limit ≤ 200 |
 
-**หน้าเว็บ:** `/admin/users` (`components/admin/UserManagement.js`) เรียก `MockDataContext.createUser` / `updateUser` — โหมด api ยิงเส้นข้างบนตรง (รอผล server) · โหมด mock ใช้กฎเดียวกันใน memory
+**หน้าเว็บ:** `/admin/org` (`components/admin/OrgManagement.js` → `MockDataContext.saveOrgItem` / `deleteOrgItem`, กฎ mock `utils/orgRules.js`) · `/audit-log` โหมด api อ่าน `GET /logs` (`notifications/ServerAuditLog.js`) · `/admin/users` (`components/admin/UserManagement.js`) เรียก `MockDataContext.createUser` / `updateUser` — โหมด api ยิงเส้นข้างบนตรง (รอผล server) · โหมด mock ใช้กฎเดียวกันใน memory
 
 shape ผู้ใช้ที่หน้าเว็บใช้ (= `GET /users`):
 ```json
@@ -84,7 +98,7 @@ ADMIN คนแรก: `npm run user:add` หรือ `npm run user:role -- <us
 { "id": "emp-001", "name": "Kittipat Samran", "departmentId": "dept-1",
   "department": "Mechanical Automation & Software", "position": "Trainee", "email": "kittipat.s@mecha.local" }
 ```
-login แล้วได้ทุกคนรวมบัญชีที่ปิด + `role`, `isActive`, `sectionIds`, `scope` (หน้าเว็บคิดสิทธิ์ / ซ่อนคนที่ปิดในตัวเลือก) · guest ได้เฉพาะบัญชีที่เปิด ไม่มี `email` · หน้าเว็บอ่านรายชื่อจาก `MockDataContext.employees` (state) และ helper นอก React ใช้ `data/employeeStore.js currentEmployees()` — ไม่มี component import `MOCK_EMPLOYEES` ตรงแล้ว
+คำขอสมัครที่รออนุมัติไม่อยู่ในเส้นนี้ · login แล้วได้ทุกคนรวมบัญชีที่ปิด + `role`, `isActive`, `sectionIds`, `scope` (หน้าเว็บคิดสิทธิ์ / ซ่อนคนที่ปิดในตัวเลือก) · guest ได้เฉพาะบัญชีที่เปิด ไม่มี `email` · หน้าเว็บอ่านรายชื่อจาก `MockDataContext.employees` (state) และ helper นอก React ใช้ `data/employeeStore.js currentEmployees()` — ไม่มี component import `MOCK_EMPLOYEES` ตรงแล้ว
 
 ### Department — `GET /departments` ✅ · Team — `GET /teams` ✅ · Label — `GET /labels` ✅
 ```json

@@ -1,4 +1,5 @@
-// Notification inbox with URL-backed search, filters, pagination, selection, and bulk actions.
+// frontend/src/components/notifications/NotificationCenter.js — หน้าการแจ้งเตือน
+// โหมด api → ServerNotificationList (แจ้งเตือนจริงของผู้ใช้) · โหมด mock → กล่องแจ้งเตือนตัวอย่างเดิมข้างล่าง (ค้นหา / กรองใน URL / เลือกหลายรายการ)
 import React, { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Form, InputGroup, Modal } from 'react-bootstrap';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
@@ -6,10 +7,16 @@ import { useNotificationCenter } from '../../context/NotificationCenterContext';
 import { filterAndPaginate, formatThaiDateTime, updateSearchParams } from '../../utils/notificationCenterUtils';
 import { Check, CircleAlert, Search, Trash2 } from '../common/Icons';
 import { EmptyResults, PageHeading, PaginationControl, PriorityBadge } from './NotificationCenterComponents';
+import ServerNotificationList from './ServerNotificationList';
+import { isApiMode } from '../../utils/dataSource';
 
 const PAGE_SIZE = 8;
 
 export default function NotificationCenter() {
+  return isApiMode ? <ServerNotificationList /> : <MockNotificationCenter />;
+}
+
+function MockNotificationCenter() {
   const { notifications, markNotifications, deleteNotifications } = useNotificationCenter();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();

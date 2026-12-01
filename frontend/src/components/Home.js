@@ -15,17 +15,14 @@ import ProjectCategoryTreemap from './dashboard/ProjectCategoryTreemap';
 import { Info, CircleAlert } from './common/Icons';
 
 export default function Home() {
-  // Projects + Tasks จาก MockDataContext — dashboard จะอัปเดตตามการแก้ไขในหน้าอื่นทันที (mock-only phase)
-  // API integration ยังเป็น phase ถัดไป ตอนนี้ context คือแหล่งข้อมูลจริงของ Dashboard
-  const { projects, tasks, actorId, projectCosts } = useMockData();
+  // Projects + Tasks จาก MockDataContext — โหมด api = ข้อมูลจาก server · โหมด mock = ข้อมูลตัวอย่าง (utils/dataSource.js)
+  const { projects, tasks, actorId, projectCosts, dataSource } = useMockData();
   const actor = currentEmployees().find((person) => String(person.id) === String(actorId));
+  const isMock = dataSource !== 'api';
 
-  // 1. เรียก API ตรวจสอบสถานะ backend/DB (เก็บไว้ทำ alert สถานะการเชื่อมต่อ — ไม่ใช้เป็นแหล่งข้อมูลจนกว่าจะเข้า Phase API Integration)
+  // สถานะ backend / DB สำหรับแถบเตือน — backend ตอบ { ok: true, appBase, db: 'up' | 'down' } (backend/index.js health)
   const { data: healthData, error: healthError, loading: healthLoading } = useLoad('/health');
-  const { error: projectsError, loading: projectsLoading } = useLoad('/projects');
-
-  // ตรวจสอบว่าระบบเชื่อมต่อ backend ได้หรือไม่
-  const isBackendConnected = !healthError && healthData && healthData.status === 'ok';
+  const isBackendConnected = !healthError && healthData?.ok === true;
   const isDbReady = isBackendConnected && healthData.db === 'up';
 
   // ตัวเลือกช่วงเวลาย้อนหลังของกราฟเปรียบเทียบงบประมาณและค่าใช้จ่ายจริง (ค่าเริ่มต้น 6 เดือน)
@@ -57,14 +54,15 @@ export default function Home() {
       </div>
 
       {/* ── สถานะการเชื่อมต่อ API / โหมดตัวอย่าง ──────────────── */}
-      {healthLoading && projectsLoading && (
+      {healthLoading && !isMock && (
         <Alert variant="secondary" className="d-flex align-items-center gap-2 py-2 mb-4">
           <Spinner animation="border" size="sm" />
           <span className="small">กำลังตรวจสอบการเชื่อมต่อระบบและข้อมูลโปรเจกต์…</span>
         </Alert>
       )}
 
-      {(!isBackendConnected || projectsError) && !healthLoading && (
+      {/* โหมด mock (build ไม่ได้ตั้ง REACT_APP_DATA_SOURCE=api) — ข้อมูลอยู่ใน memory เท่านั้น */}
+      {isMock && (
         <Alert variant="info" className="d-flex align-items-center gap-2 py-2 mb-4 alert-sample-mode">
           <Info size={18} className="flex-shrink-0" />
           <div className="small">
@@ -73,12 +71,17 @@ export default function Home() {
         </Alert>
       )}
 
-      {isBackendConnected && !isDbReady && (
+      {/* โหมด api — เตือนเฉพาะตอนต่อ server / DB ไม่ได้ (ข้อมูลจริงไม่ได้หาย แต่บันทึกไม่ได้จนกว่าจะกลับมา) */}
+      {!isMock && !healthLoading && !isBackendConnected && (
         <Alert variant="warning" className="d-flex align-items-center gap-2 py-2 mb-4">
           <CircleAlert size={18} className="flex-shrink-0" />
-          <div className="small">
-            เชื่อมต่อฐานข้อมูลไม่ได้ชั่วคราว — กำลังแสดงข้อมูลตัวอย่าง กรุณาแจ้งผู้ดูแลระบบ
-          </div>
+          <div className="small">ติดต่อเซิร์ฟเวอร์ไม่ได้ — ข้อมูลที่เห็นอาจไม่ใช่ล่าสุด และยังบันทึกไม่ได้ กรุณาแจ้งผู้ดูแลระบบ</div>
+        </Alert>
+      )}
+      {!isMock && isBackendConnected && !isDbReady && (
+        <Alert variant="warning" className="d-flex align-items-center gap-2 py-2 mb-4">
+          <CircleAlert size={18} className="flex-shrink-0" />
+          <div className="small">เชื่อมต่อฐานข้อมูลไม่ได้ชั่วคราว — ยังบันทึกข้อมูลไม่ได้ กรุณาแจ้งผู้ดูแลระบบ</div>
         </Alert>
       )}
 

@@ -15,9 +15,11 @@ export const NAV = [
 
 // เมนูผู้ดูแลระบบ — เรื่องความปลอดภัย / log / การส่งออก ไม่เกี่ยวกับงานประจำวันของผู้ใช้ทั่วไป
 // แสดงเฉพาะ role ADMIN (Layout.js ใช้ useMockData().access.isAdmin) · หน้าเหล่านี้ห่อด้วย admin/RequireAdmin.js ใน App.js
+// mockOnly = หน้าที่ยังเป็นข้อมูลตัวอย่างล้วน (ไม่มีระบบจริงรองรับ) — ซ่อนในโหมด api ทั้งเมนูและ route (App.js)
 export const ADMIN_NAV = [
   { to: '/admin/users', label: 'จัดการผู้ใช้', icon: 'Users' },
-  { to: '/security/incidents', label: 'เหตุการณ์ความปลอดภัย', icon: 'CircleAlert' },
+  { to: '/admin/org', label: 'โครงองค์กร', icon: 'FolderKanban' },
+  { to: '/security/incidents', label: 'เหตุการณ์ความปลอดภัย', icon: 'CircleAlert', mockOnly: true },
   { to: '/audit-log', label: 'บันทึกการตรวจสอบ', icon: 'Activity' },
-  { to: '/exports', label: 'ประวัติการส่งออก', icon: 'FileText' },
+  { to: '/exports', label: 'ประวัติการส่งออก', icon: 'FileText', mockOnly: true },
 ];

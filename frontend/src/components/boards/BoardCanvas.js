@@ -4,11 +4,13 @@
 // existing icon set (Icons.js), and the dot-grid canvas look from post it.html.
 //
 // Persistence: frontend-only localStorage via boardStore.js (no backend dependency, no real cross-user sync).
+// โหมด api: โหลด / บันทึกบอร์ดที่เปิดอยู่ผ่าน server (getBoardRemote / saveBoardRemote) — บันทึกหน่วง 800ms หลังแก้ล่าสุด
+//   ส่ง version ที่โหลดมา (ไม่ตรง = 409 มีคนแก้ก่อน → ให้โหลดใหม่) · ไม่มีสิทธิ์แก้ = ไม่ส่ง + แถบ "ดูได้อย่างเดียว" · ยังไม่ real-time
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useMockData } from '../../context/MockDataContext';
 import {
-  createBlankBoard, createObjectId, loadBoards, saveBoards, touchBoard,
+  boardsOnServer, createBlankBoard, createBoardRemote, createObjectId, getBoardRemote, listBoardsRemote, loadBoards, saveBoardRemote, saveBoards, touchBoard,
 } from '../../utils/boardStore';
 import { STICKY_COLORS, STICKY_COLOR_ORDER, defaultStickySize } from './boardTypes';
 import { X, Trash2, ChevronRight, LayoutGrid } from '../common/Icons';
@@ -32,8 +34,15 @@ function screenToWorld(panX, panY, scale, viewportRect, cx, cy) {
 export default function BoardCanvas({ boardId, onClose }) {
 
   // ── Component state ──────────────────────────────────────────────────────────
-  const { actorId } = useMockData();
+  const { actorId, viewer } = useMockData();
   const navigate = useNavigate();
+  // โหมด api — สถานะบันทึก: '' | 'saving' | 'saved' | 'error' | 'conflict' · version ล่าสุดที่ server ยืนยัน
+  const [saveStatus, setSaveStatus] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const versionRef = useRef(null);
+  const remoteTimerRef = useRef(null);
+  const remoteBusyRef = useRef(false);
+  const remoteAgainRef = useRef(false);
 
   const boardRef = useRef(null);
   const boardsRef = useRef([]);
@@ -89,12 +98,31 @@ export default function BoardCanvas({ boardId, onClose }) {
   }, []);
 
   useEffect(() => {
+    if (boardsOnServer) {
+      listBoardsRemote().then(setBoards).catch(() => setBoards([]));
+      return;
+    }
     setBoards(loadBoards());
   }, []);
 
   useEffect(() => {
-    const all = boardsRef.current.length ? boardsRef.current : loadBoards();
-    const found = boardId ? all.find((b) => b.id === boardId) : (all[0] || null);
+    if (!boardsOnServer) {
+      const all = boardsRef.current.length ? boardsRef.current : loadBoards();
+      hydrateBoard(boardId ? all.find((b) => b.id === boardId) : (all[0] || null));
+      return undefined;
+    }
+    // โหมด api: เปิดบอร์ดจาก server (บอร์ดที่ไม่มีสิทธิ์เห็น = 404 → ไม่พบบอร์ด)
+    if (!boardId) { hydrateBoard(null); return undefined; }
+    let alive = true;
+    setLoadError('');
+    getBoardRemote(boardId)
+      .then((found) => { if (alive) { versionRef.current = found.version; setSaveStatus(''); hydrateBoard(found); } })
+      .catch((err) => { if (alive) { setLoadError(err.message); hydrateBoard(null); } });
+    return () => { alive = false; };
+  }, [boardId]); // eslint-disable-line react-hooks/exhaustive-deps -- hydrateBoard ใช้แค่ setter
+
+  // ใส่บอร์ดที่โหลดมาลง state + รีเซ็ตสถานะแคนวาส (เรียกเมื่อเปิดบอร์ดใหม่เท่านั้น)
+  function hydrateBoard(found) {
     if (!found) { setBoard(null); loadedBoardIdRef.current = null; return; }
     // Only re-hydrate transient canvas state when opening a (different) board,
     // not when the same board is saved back during editing.
@@ -119,7 +147,7 @@ export default function BoardCanvas({ boardId, onClose }) {
     setOpenFlyout(null);
     setCurrentTool('select');
     setConnectorFromId(null);
-  }, [boardId]);
+  }
 
   // ── History (undo/redo) ─────────────────────────────────────────────────────
 
@@ -139,15 +167,48 @@ export default function BoardCanvas({ boardId, onClose }) {
   // Always persists the latest board state. Accepts an explicit board so callers
   // never rely on a stale `board` closure. Writing the same open board back does
   // NOT reset transient canvas state (viewport/selection/history are untouched).
+  // โหมด api: ส่งบอร์ดล่าสุด (อ่านจาก ref ตอนส่ง — ได้ทุกการแก้ที่สะสมมา) ทีละคำขอ · แก้ระหว่างส่ง = ส่งซ้ำอีกรอบ
+  const flushRemote = useCallback(async () => {
+    clearTimeout(remoteTimerRef.current);
+    remoteTimerRef.current = null;
+    const b = boardStateRef.current;
+    if (!b || b.canEdit === false || versionRef.current === null) return;
+    if (remoteBusyRef.current) { remoteAgainRef.current = true; return; }
+    remoteBusyRef.current = true;
+    setSaveStatus('saving');
+    try {
+      const saved = await saveBoardRemote(b, versionRef.current);
+      versionRef.current = saved.version;
+      setSaveStatus('saved');
+    } catch (err) {
+      setSaveStatus(err.status === 409 ? 'conflict' : 'error');
+      remoteAgainRef.current = false;
+    } finally {
+      remoteBusyRef.current = false;
+    }
+    if (remoteAgainRef.current) { remoteAgainRef.current = false; flushRemote(); }
+  }, []);
+
   const saveCurrentBoard = useCallback((nextBoard) => {
     const b = nextBoard || boardStateRef.current;
     if (!b) return;
+    if (boardsOnServer) {
+      // หัวบอร์ดในรายการสลับบอร์ด (ชื่อ / เวลา) อัปเดตทันที · เนื้อหาส่ง server หลังหยุดแก้ 800ms
+      setBoards((prev) => prev.map((bb) => (bb.id === b.id ? { ...bb, title: b.title, updatedAt: b.updatedAt } : bb)));
+      if (b.canEdit === false) return;
+      clearTimeout(remoteTimerRef.current);
+      remoteTimerRef.current = setTimeout(flushRemote, 800);
+      return;
+    }
     setBoards((prev) => {
       const next = prev.map((bb) => (bb.id === b.id ? b : bb));
       saveBoards(next);
       return next;
     });
-  }, []);
+  }, [flushRemote]);
+
+  // ออกจากหน้าบอร์ดขณะยังมีการแก้ที่รอส่ง → ส่งทันที
+  useEffect(() => () => { if (remoteTimerRef.current) flushRemote(); }, [flushRemote]);
 
   // Commit a fully-formed next board: updates React state and persists to localStorage.
   const commitBoard = useCallback((nextBoard) => {
@@ -776,6 +837,8 @@ export default function BoardCanvas({ boardId, onClose }) {
 
   return (
     <section className="board-canvas-shell" data-testid="board-canvas">
+      {boardsOnServer && board?.canEdit === false && <div className="board-readonly-banner" role="status">ดูได้อย่างเดียว — การแก้ไขจะไม่ถูกบันทึก (ขอสิทธิ์แก้ไขจากเจ้าของบอร์ด)</div>}
+      {boardsOnServer && loadError && <div className="board-readonly-banner" role="alert">{loadError}</div>}
       <nav className="board-top-left" aria-label="กระดานข้อมูล">
         <div className="board-pill board-pill-brand">
           <button type="button" onClick={() => setNavDropdownOpen((o) => !o)} className="board-brand-btn" aria-label="สลับมุมมองบอร์ด" title="สลับมุมมองบอร์ด">
@@ -785,7 +848,12 @@ export default function BoardCanvas({ boardId, onClose }) {
             </svg>
           </button>
           <div className="board-title-wrap relative flex items-center">
-            <input type="text" value={boardTitleEdit} onChange={(e) => setBoardTitleEdit(e.target.value)} onBlur={(e) => renameBoard(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && renameBoard(e.target.value)} className="board-title-input" title="คลิกเพื่อเปลี่ยนชื่อบอร์ด" />
+            <input type="text" value={boardTitleEdit} onChange={(e) => setBoardTitleEdit(e.target.value)} onBlur={(e) => renameBoard(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && renameBoard(e.target.value)} className="board-title-input" title="คลิกเพื่อเปลี่ยนชื่อบอร์ด" readOnly={board?.canEdit === false} />
+            {boardsOnServer && saveStatus && (
+              <span className={`board-save-status${saveStatus === 'error' || saveStatus === 'conflict' ? ' is-error' : ''}`} role="status" data-testid="board-save-status">
+                {saveStatus === 'saving' ? 'กำลังบันทึก…' : saveStatus === 'saved' ? 'บันทึกแล้ว' : saveStatus === 'conflict' ? 'มีคนแก้บอร์ดนี้ — รีเฟรชเพื่อโหลดล่าสุด' : 'บันทึกไม่ได้'}
+              </span>
+            )}
             <button type="button" onClick={() => setNavDropdownOpen((o) => !o)} className="board-menu-btn" title="เมนูบอร์ดและมุมมอง"><ChevronRight size={14} strokeWidth={2.2} /></button>
             {navDropdownOpen && (
               <div className="board-dropdown">
@@ -1108,6 +1176,8 @@ export default function BoardCanvas({ boardId, onClose }) {
   // ── Inline render helpers ───────────────────────────────────────────────────
   function handleImageFileSelected(e) {
     const file = e.target.files?.[0]; if (!file) return;
+    // โหมด api: รูปเก็บเป็น data URL ในบอร์ด (server รับทั้งบอร์ด ≤ 15MB) — จำกัดรูปละ 2MB ให้บอร์ดไม่หนักเกิน
+    if (boardsOnServer && file.size > 2 * 1024 * 1024) { setLoadError('รูปใหญ่เกิน 2 MB — ย่อรูปก่อนแล้วลองใหม่'); e.target.value = ''; return; }
     const reader = new FileReader();
     reader.onload = (ev) => {
       recordHistory();
@@ -1129,23 +1199,29 @@ export default function BoardCanvas({ boardId, onClose }) {
       <>
         <div className="board-share-member-row"><span className="board-share-member-me">ME (คุณ)</span><span className="board-share-member-role">เจ้าของ</span></div>
         {board.collaborators.map((c, idx) => (
-          <div key={idx} className="board-share-member-row"><span className="board-share-member-user">{c.user}</span><div className="board-share-member-role-actions"><span className="board-share-member-role">{c.role === 'edit' ? 'แก้ไขได้' : 'ดูได้อย่างเดียว'}</span><button type="button" onClick={() => removeMember(idx)} className="board-share-remove">✕</button></div></div>
+          <div key={idx} className="board-share-member-row"><span className="board-share-member-user">{c.user || c.userId}</span><div className="board-share-member-role-actions"><span className="board-share-member-role">{c.role === 'edit' ? 'แก้ไขได้' : 'ดูได้อย่างเดียว'}</span><button type="button" onClick={() => removeMember(idx)} className="board-share-remove">✕</button></div></div>
         ))}
       </>
     );
   }
   function removeMember(idx) { if (!board) return; const collaborators = [...board.collaborators]; collaborators.splice(idx, 1); const next = touchBoard({ ...boardStateRef.current, collaborators }); setBoard(next); saveCurrentBoard(next); }
-  function handleInviteCollaborator(e) { e.preventDefault(); const userField = e.currentTarget.querySelector('input[type="text"]'); if (!userField) return; const u = userField.value.trim(); if (!u || !board) return; const next = touchBoard({ ...boardStateRef.current, collaborators: [...board.collaborators, { user: u, role: 'edit' }] }); setBoard(next); saveCurrentBoard(next); userField.value = ''; }
+  function handleInviteCollaborator(e) { e.preventDefault(); const userField = e.currentTarget.querySelector('input[type="text"]'); if (!userField) return; const u = userField.value.trim(); if (!u || !board) return; const next = touchBoard({ ...boardStateRef.current, collaborators: [...board.collaborators, boardsOnServer ? { userId: u.toLowerCase(), role: 'edit' } : { user: u, role: 'edit' }] }); setBoard(next); saveCurrentBoard(next); userField.value = ''; }
   function handleCreateBoard(e) {
     e.preventDefault();
     const board = createBlankBoard({ title: newBoardTitle.trim() || 'Untitled board', visibility: newBoardVisibility, projectId: newBoardProjectId, ownerId: actorId || '' });
+    if (boardsOnServer) {
+      createBoardRemote(board)
+        .then(() => { setCreateBoardModalOpen(false); navigate(`/boards/${board.id}`); })
+        .catch((err) => setLoadError(`สร้างบอร์ดไม่สำเร็จ: ${err.message}`));
+      return;
+    }
     const next = [board, ...boards];
     setBoards(next); saveBoards(next); setBoard({ ...board }); setBoardTitleEdit(board.title); setPanX(0); setPanY(0); setScale(1); setSelectedIds(new Set()); setUndoStack([]); setRedoStack([]); setCreateBoardModalOpen(false); setCurrentTool('select');
   }
   function exportBoardJSON() { if (!board) return; const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(board, null, 2)); const a = document.createElement('a'); a.setAttribute('href', dataStr); a.setAttribute('download', `${board.title.replace(/\s+/g, '_')}.json`); document.body.appendChild(a); a.click(); a.remove(); }
   function renderOutline() { if (!board) return null; const entries = [...board.groups.map((g) => ({ id: g.id, label: g.title, tag: 'กลุ่ม', x: g.x, y: g.y })), ...board.items.map((i) => ({ id: i.id, label: i.text || i.type.toUpperCase(), tag: i.type, x: i.x, y: i.y }))]; return <div className="board-outline-list">{entries.map((ent) => (<button key={ent.id} type="button" className="board-outline-entry"><span className="board-outline-label">{ent.label}</span><span className="board-outline-tag">{ent.tag}</span></button>))}</div>; }
   function renderComments() { if (!board) return null; return board.comments.map((c, idx) => (<div key={idx} className="board-comment-entry"><div className="board-comment-meta"><span className="board-comment-author">{c.author}</span><span className="board-comment-time">{c.time}</span></div><p className="board-comment-text">{c.text}</p></div>)); }
-  function submitBoardComment(e) { e.preventDefault(); const input = document.getElementById('boardCommentInput'); if (!input) return; const text = input.value.trim(); if (!text || !board) return; const comments = [...board.comments, { author: 'ME (คุณ)', text, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]; const next = touchBoard({ ...boardStateRef.current, comments }); setBoard(next); saveCurrentBoard(next); input.value = ''; }
+  function submitBoardComment(e) { e.preventDefault(); const input = document.getElementById('boardCommentInput'); if (!input) return; const text = input.value.trim(); if (!text || !board) return; const comments = [...board.comments, { author: boardsOnServer ? (viewer?.name || actorId) : 'ME (คุณ)', text, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]; const next = touchBoard({ ...boardStateRef.current, comments }); setBoard(next); saveCurrentBoard(next); input.value = ''; }
   function renderStickerSVG(name) {
     const map = {
       check: (<><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2.4" fill="none" /><path d="m9 12 2 2 4-4" stroke="currentColor" strokeWidth="2.4" fill="none" /></>),

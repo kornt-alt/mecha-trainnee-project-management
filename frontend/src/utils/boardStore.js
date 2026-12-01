@@ -6,6 +6,14 @@
 // - "Shared With Me" / "Public Boards" / collaborator roles are local UI metadata only;
 //   they do NOT enforce real access control or sharing.
 // - Clearing browser storage removes boards.
+//
+// โหมด api (utils/dataSource.js): ข้อจำกัดข้างบนไม่ใช้ — บอร์ดเก็บใน DB ผ่าน backend/routes/boards.js
+//   ใช้ฟังก์ชัน *Remote ข้างล่าง (คืน Promise) · สิทธิ์จริงที่ server: เห็น = เจ้าของ / คนที่เชิญ / public · แก้ = เจ้าของ / เชิญแบบแก้ไขได้
+//   board ที่ได้จาก server มี version (กันเขียนทับ — ไม่ตรง = 409) + canEdit / isOwner ของผู้ใช้ปัจจุบัน
+import { api } from './api';
+import { isApiMode } from './dataSource';
+
+export const boardsOnServer = isApiMode;
 
 const STORAGE_KEY = 'mecha.boards.v1';
 
@@ -67,3 +75,12 @@ export function boardMatchesProject(board, project) {
   if (!board || !project) return false;
   return String(board.projectId || '') === String(project.id);
 }
+
+// ── โหมด api ────────────────────────────────────────────────────────────────
+// รายการ = หัวบอร์ด (ไม่มี items / groups — หน้ารวมไม่ต้องโหลดรูปทั้งก้อน)
+export const listBoardsRemote = () => api.get('/boards');
+export const getBoardRemote = (id) => api.get(`/boards/${encodeURIComponent(id)}`);
+export const createBoardRemote = (board) => api.post('/boards', board);
+// ส่งทั้งบอร์ดพร้อม version ที่โหลดมา → คืนบอร์ดฉบับ server (version ใหม่) · 409 = มีคนแก้ก่อน
+export const saveBoardRemote = (board, version) => api.put(`/boards/${encodeURIComponent(board.id)}`, { ...board, version });
+export const deleteBoardRemote = (id) => api.del(`/boards/${encodeURIComponent(id)}`);

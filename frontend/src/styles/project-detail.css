@@ -1826,6 +1826,7 @@
 .project-detail .workspace-attachment-row-controls button:hover { background:#E3ECFF; }
 .project-detail .workspace-attachment-row-controls button:disabled { cursor:not-allowed; opacity:.5; }
 .project-detail .workspace-attachment-unavailable { display:inline-block; margin-left:8px; padding:1px 7px; border-radius:99px; background:#FEE2E2; color:#B91C1C; font-size:11px; font-weight:600; }
+.project-detail .workspace-attachment-uploading { display:inline-block; margin-left:8px; padding:1px 7px; border-radius:99px; background:var(--blue-tint); color:var(--blue); font-size:11px; font-weight:600; }
 .project-detail .workspace-attachment-size { margin-left:8px; color:#94A3B8; font-size:11px; }
 .project-detail .workspace-attachment-preview-modal img, .project-detail .workspace-attachment-preview-modal video { max-width:100%; max-height:70vh; display:block; }
 

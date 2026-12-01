@@ -18,7 +18,9 @@ const app = express();
 const API = `${env.APP_BASE}/api`;
 
 // เก็บ body ดิบไว้ตรวจลายเซ็น webhook (HMAC ต้องคำนวณจาก byte เดิม ไม่ใช่ JSON ที่ parse แล้ว)
-app.use(express.json({ limit: '2mb', verify: (req, _res, buf) => { req.rawBody = buf; } }));
+const jsonBody = express.json({ limit: '2mb', verify: (req, _res, buf) => { req.rawBody = buf; } });
+// /boards parse เองที่ 15MB (รูปใน Post-it เป็น data URL — routes/boards.js) · ที่เหลือ 2MB
+app.use((req, res, next) => (req.path.startsWith(`${API}/boards`) ? next() : jsonBody(req, res, next)));
 app.use(cors());
 
 // ── routes ────────────────────────────────────────────────────────────────
@@ -33,6 +35,9 @@ app.use(`${API}/tasks`, require('./routes/tasks'));
 app.use(`${API}/labels`, require('./routes/labels'));
 app.use(`${API}/notifications`, require('./routes/notifications'));
 app.use(`${API}/integrations`, require('./routes/integrations'));
+app.use(`${API}/logs`, require('./routes/logs')); // บันทึกการตรวจสอบ (ADMIN)
+app.use(`${API}/attachments`, require('./routes/attachments')); // ไฟล์แนบของงาน (อัปโหลดดิบ ≤ 10MB)
+app.use(`${API}/boards`, require('./routes/boards')); // บอร์ด Post-it
 app.use(API, require('./routes/workspace')); // /deliverables, /activities, /costs (เส้นรวม) + แก้ / ลบสิ่งส่งมอบ
 app.use(API, require('./routes/reference')); // /employees, /departments, /teams
 

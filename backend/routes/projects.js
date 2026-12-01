@@ -8,6 +8,7 @@
 const express = require('express');
 const projects = require('../db/projects');
 const tasks = require('../db/tasks');
+const attachmentsDb = require('../db/attachments');
 const workspace = require('../db/workspace');
 const activity = require('../db/activity');
 const { withTx, query } = require('../db/pool');
@@ -301,6 +302,7 @@ router.post('/:id/tasks', requireLogin, wrap(async (req, res) => {
     const out = taskRules.create(ctx, req.body);
     if (!(await tasks.labelsExist(conn, out.labelIds))) throw new AppError('ไม่พบป้ายที่เลือก', 400);
     const newId = await tasks.insert(conn, out.fields);
+    await attachmentsDb.linkToTask(conn, newId, req.user.userid, out.fields.attachments); // ไฟล์ที่อัปโหลดไว้ก่อนสร้างงาน
     await commit(conn, req.user, { taskId: newId, projectId: row.id, title: out.fields.title }, {
       collaborators: out.collaborators, labelIds: out.labelIds,
       checklistOps: { inserts: out.checklist, updates: [], deletes: [] }, events: out.events, notifications: out.notifications,

@@ -1,4 +1,5 @@
-// Read-only append-only mock audit log with search and URL-backed filters.
+// frontend/src/components/notifications/AuditLog.js — บันทึกการตรวจสอบ (ADMIN)
+// โหมด api → ServerAuditLog (ตาราง logs จริงจาก backend) · โหมด mock → ข้อมูลตัวอย่างเดิมข้างล่าง (read-only, ค้นหา + ตัวกรองใน URL)
 import React, { useMemo } from 'react';
 import { Card, Form, InputGroup, Table } from 'react-bootstrap';
 import { Link, useSearchParams } from 'react-router-dom';
@@ -6,6 +7,8 @@ import { useNotificationCenter } from '../../context/NotificationCenterContext';
 import { filterAndPaginate, formatThaiDateTime, updateSearchParams } from '../../utils/notificationCenterUtils';
 import { Search } from '../common/Icons';
 import { EmptyResults, MockDataNotice, PageHeading, PaginationControl } from './NotificationCenterComponents';
+import ServerAuditLog from './ServerAuditLog';
+import { isApiMode } from '../../utils/dataSource';
 
 const PAGE_SIZE = 10;
 const EVENT_LABELS = {
@@ -31,6 +34,10 @@ const INTEGRITY_LABELS = {
 };
 
 export default function AuditLog() {
+  return isApiMode ? <ServerAuditLog /> : <MockAuditLog />;
+}
+
+function MockAuditLog() {
   const { auditLog } = useNotificationCenter();
   const [searchParams, setSearchParams] = useSearchParams();
   const search = searchParams.get('q') || '';

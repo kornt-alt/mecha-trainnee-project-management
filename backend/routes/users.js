@@ -18,11 +18,12 @@ router.use(requireAdmin);
 const USERID_PATTERN = /^emp-\d{3,}$/;
 const uniq = (list) => [...new Set((Array.isArray(list) ? list : []).map(String).filter(Boolean))];
 
+// คำขอสมัครเอง (POST /auth/register) = pendingApproval · อนุมัติ = PATCH isActive true · ปฏิเสธ = DELETE (เฉพาะ pending)
 // rfid ส่งออกเฉพาะเส้นนี้ (ADMIN) ไว้ผูก/เปลี่ยนบัตร — publicUser / token / me ไม่มี
 // id / department = alias ให้ตรง shape พนักงานฝั่งหน้าเว็บ (MockDataContext.employees)
 const view = (u, o = org.EMPTY_ORG) => ({
   ...publicUser(u), id: u.userid, department: u.department_name ?? '',
-  email: u.email ?? null, rfid: u.rfid ?? null, isActive: !!Number(u.is_active),
+  email: u.email ?? null, rfid: u.rfid ?? null, isActive: !!Number(u.is_active), pendingApproval: Number(u.pending_approval) === 1,
   sectionIds: o.sectionIds, teamIds: o.teamIds, scope: o.scope,
   createdAt: u.created_at, updatedAt: u.updated_at,
 });
@@ -121,6 +122,9 @@ router.patch('/:userid', wrap(async (req, res) => {
   if (b.position !== undefined) fields.position = String(b.position).trim() || null;
   if (b.email !== undefined) fields.email = checkEmail(b.email);
   if (b.isActive !== undefined) fields.is_active = b.isActive ? 1 : 0;
+  // เปิดบัญชีที่รออนุมัติ = อนุมัติคำขอสมัคร
+  const approving = Number(current.pending_approval) === 1 && fields.is_active === 1;
+  if (approving) fields.pending_approval = 0;
   if (b.rfid !== undefined) {
     const rfid = normalizeRfid(b.rfid);
     if (rfid && await users.findByRfidExcept(rfid, userid)) throw new AppError('รหัสบัตรนี้ผูกกับบัญชีอื่นแล้ว', 409);
@@ -161,8 +165,18 @@ router.patch('/:userid', wrap(async (req, res) => {
   });
 
   const changed = [...Object.keys(fields), ...(passwordHash ? ['password'] : [])].join(', ');
-  await users.logAction('USER_UPDATE', userid, 'USER', `by ${req.user.userid}: ${changed || '-'}`);
+  await users.logAction(approving ? 'USER_APPROVE' : 'USER_UPDATE', userid, 'USER', `by ${req.user.userid}: ${changed || '-'}`);
   res.json(await loadView(userid));
+}));
+
+// ปฏิเสธคำขอสมัคร — บัญชีที่ใช้งานแล้วลบไม่ได้ (งาน / ประวัติยังอ้างชื่ออยู่) ให้ปิดบัญชีด้วย PATCH isActive false แทน
+router.delete('/:userid', wrap(async (req, res) => {
+  const { userid } = req.params;
+  const current = await users.findById(userid);
+  if (!current) throw new AppError('ไม่พบผู้ใช้', 404);
+  if (!(await users.removePending(userid))) throw new AppError('ลบได้เฉพาะคำขอที่รออนุมัติ — บัญชีที่ใช้งานแล้วให้ปิดบัญชีแทน', 409);
+  await users.logAction('USER_REJECT', userid, 'USER', `by ${req.user.userid}: rejected registration`);
+  res.json({ ok: true });
 }));
 
 module.exports = router;

@@ -8,6 +8,7 @@
 const tasks = require('../db/tasks');
 const projects = require('../db/projects');
 const activity = require('../db/activity');
+const attachmentsDb = require('../db/attachments');
 const { AppError } = require('../middleware/errorHandler');
 const { roleIn, memberSet } = require('./permissions');
 const { view, groupChecklist } = require('./tasks');
@@ -41,6 +42,8 @@ const contextFor = (user, project, task = null) => ({
 // out = ผลจาก taskRules (fields / collaborators / labelIds / checklistOps / events / notifications)
 const commit = async (conn, user, { taskId, projectId, title }, out, { resetClosure = true } = {}) => {
   if (out.fields && Object.keys(out.fields).length) await tasks.update(conn, taskId, out.fields);
+  // ไฟล์แนบที่เพิ่งอัปโหลด (attachments[].fileId) → ผูกกับงานนี้ ให้คนที่เห็นโปรเจกต์ดาวน์โหลดได้ (routes/attachments.js)
+  if (Array.isArray(out.fields?.attachments)) await attachmentsDb.linkToTask(conn, taskId, user.userid, out.fields.attachments);
   if (out.collaborators) await tasks.replaceCollaborators(conn, taskId, out.collaborators);
   if (out.labelIds) {
     if (!(await tasks.labelsExist(conn, out.labelIds))) throw new AppError('ไม่พบป้ายที่เลือก', 400);

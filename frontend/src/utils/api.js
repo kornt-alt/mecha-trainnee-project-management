@@ -46,12 +46,38 @@ async function request(method, url, body) {
   return data;
 }
 
+// ส่ง / รับไฟล์ดิบ (ไฟล์แนบของงาน — backend/routes/attachments.js) · แนบ token เหมือน request · 401 ยิง AUTH_EXPIRED_EVENT เหมือนกัน
+async function rawRequest(method, url, { body, contentType } = {}) {
+  const token = getAuthToken();
+  let res;
+  try {
+    res = await fetch(API_BASE + url, {
+      method,
+      headers: { ...(contentType ? { 'Content-Type': contentType } : {}), ...(token ? { Authorization: `Bearer ${token}` } : {}) },
+      body,
+    });
+  } catch {
+    throw new Error('ติดต่อเซิร์ฟเวอร์ไม่ได้ — เช็คว่า backend รันอยู่');
+  }
+  if (res.status === 401 && token) window.dispatchEvent(new Event(AUTH_EXPIRED_EVENT));
+  if (!res.ok) {
+    const data = await res.json().catch(() => null);
+    const err = new Error(data?.error || (res.status === 413 ? 'ไฟล์ใหญ่เกินไป' : `คำขอล้มเหลว (${res.status})`));
+    err.status = res.status;
+    throw err;
+  }
+  return res;
+}
+
 export const api = {
   get: (url) => request('GET', url),
   post: (url, body) => request('POST', url, body ?? {}),
   put: (url, body) => request('PUT', url, body ?? {}),
   patch: (url, body) => request('PATCH', url, body ?? {}),
   del: (url, body) => request('DELETE', url, body),
+  // file = File/Blob → JSON ที่ server ตอบ · ใช้ <a href> ตรงไม่ได้เพราะต้องแนบ token
+  upload: async (url, file) => (await rawRequest('POST', url, { body: file, contentType: file.type || 'application/octet-stream' })).json(),
+  download: async (url) => (await rawRequest('GET', url)).blob(),
 };
 
 /** โหลดข้อมูลจาก GET url → { data, error, loading, reload } · url = null คือยังไม่โหลด */

@@ -816,3 +816,10 @@
     transition-duration: 0.01ms !important;
   }
 }
+
+/* หน้าการแจ้งเตือนจริง (ServerNotificationList.js — โหมด api) */
+.server-notification-item { border-top: 1px solid var(--line); }
+.server-notification-item > a, .server-notification-item > div { display: block; padding: 12px 16px; color: var(--ink); text-decoration: none; }
+.server-notification-item > a:hover { background: var(--workspace-hover-bg); }
+.server-notification-item.is-unread { background: var(--blue-tint); }
+.server-notification-dot { display: inline-block; width: 8px; height: 8px; margin-right: 8px; border-radius: 50%; background: var(--red); vertical-align: 1px; }

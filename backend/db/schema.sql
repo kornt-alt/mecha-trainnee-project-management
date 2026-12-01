@@ -373,3 +373,43 @@ CREATE TABLE IF NOT EXISTS api_tokens (
   UNIQUE KEY uq_api_tokens_hash (token_hash),
   CONSTRAINT fk_api_tokens_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- สมัครใช้งานเอง (POST /auth/register) = รอ ADMIN อนุมัติ: pending_approval = 1 + is_active = 0
+-- อนุมัติ = PATCH /users/:userid isActive true (ล้าง pending) · ปฏิเสธ = DELETE /users/:userid (ลบได้เฉพาะ pending)
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS pending_approval TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active;
+
+-- ไฟล์แนบของงาน (routes/attachments.js) — ตัวไฟล์อยู่ที่ UPLOAD_DIR ชื่อ stored_name (สุ่ม ไม่ใช่ชื่อที่ผู้ใช้ตั้ง)
+-- อัปโหลดก่อน (task_id NULL — เห็นเฉพาะคนอัปโหลด) แล้วผูกกับงานตอนบันทึกงาน (services/taskFlow.js) → สมาชิกที่เห็นโปรเจกต์โหลดได้
+-- งานถูกลบ → task_id เป็น NULL (ไฟล์ยังอยู่บนดิสก์ ลบทีหลังด้วยสคริปต์)
+CREATE TABLE IF NOT EXISTS attachments (
+  id           CHAR(32)     NOT NULL PRIMARY KEY,
+  task_id      INT          NULL,
+  name         VARCHAR(255) NOT NULL,
+  mime         VARCHAR(120) NOT NULL,
+  size         INT          NOT NULL,
+  stored_name  VARCHAR(64)  NOT NULL,
+  uploaded_by  VARCHAR(20)  NOT NULL,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_attachments_task (task_id),
+  CONSTRAINT fk_attachments_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL,
+  CONSTRAINT fk_attachments_user FOREIGN KEY (uploaded_by) REFERENCES users(userid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- บอร์ด Post-it (routes/boards.js) — id มาจากหน้าเว็บ (board-…) · data = items / groups / connectors / comments / viewport (JSON ก้อนเดียว)
+-- เห็น: เจ้าของ / อยู่ใน collaborators / public · แก้: เจ้าของ / collaborator role edit · version กันเขียนทับกัน (ไม่ตรง = 409)
+CREATE TABLE IF NOT EXISTS boards (
+  id             VARCHAR(60)  NOT NULL PRIMARY KEY,
+  title          VARCHAR(200) NOT NULL,
+  visibility     ENUM('private','public') NOT NULL DEFAULT 'private',
+  project_id     INT          NULL,
+  owner_id       VARCHAR(20)  NOT NULL,
+  collaborators  JSON         NULL,
+  data           LONGTEXT     NULL,
+  version        INT          NOT NULL DEFAULT 1,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_boards_owner (owner_id),
+  CONSTRAINT fk_boards_owner FOREIGN KEY (owner_id) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_boards_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

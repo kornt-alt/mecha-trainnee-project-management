@@ -25,7 +25,8 @@ export default function Header() {
     ...taskNotifications.map((item) => ({
       key: `task-${item.id}`,
       // กดแล้วเปิดงานนั้นใน workspace เลย (ProjectDetail อ่าน state.openTaskId)
-      to: item.projectId ? `/projects/${item.projectId}` : '/notifications',
+      // คำขอสมัครใช้งาน (backend/routes/auth.js แจ้ง ADMIN — ไม่มี projectId) → หน้าจัดการผู้ใช้
+      to: item.projectId ? `/projects/${item.projectId}` : String(item.title).includes('คำขอสมัครใช้งาน') ? '/admin/users' : '/notifications',
       state: item.taskId ? { openTaskId: item.taskId } : undefined,
       title: item.title,
       message: item.message,

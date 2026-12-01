@@ -99,7 +99,26 @@ export default function TaskDetailModal({
   }, [selectedTask?.id, initialAction]);
 
   // Render one attachment row in the read-only task detail panel.
+  // ไฟล์บน server (โหมด api — มี fileId) ดาวน์โหลด / ดูตัวอย่างได้เสมอ · ไฟล์ใน memory (mock) ได้เฉพาะเซสชันที่เลือกไฟล์
   const renderDetailAttachmentRow = (attachment) => {
+    if (attachmentService.isServerAttachment(attachment)) {
+      const previewable = String(attachment.type || '').startsWith('image/') || attachment.type === 'application/pdf';
+      const fail = (err) => setError(err.message);
+      return (
+        <span key={attachment.id} className="workspace-attachment-row">
+          <span>
+            <span aria-hidden="true">⌁</span>
+            <b>{attachment.name}</b>
+            <small>{attachment.category || attachment.type || 'ไฟล์'}</small>
+            {attachment.size > 0 && <small className="workspace-attachment-size"> · {attachmentService.formatFileSize(attachment.size)}</small>}
+          </span>
+          <span className="workspace-attachment-row-controls">
+            {previewable && <button type="button" aria-label={`ตัวอย่าง ${attachment.name}`} title="ตัวอย่างไฟล์" onClick={() => attachmentService.previewServerAttachment(attachment).catch(fail)}>ตัวอย่าง</button>}
+            <button type="button" aria-label={`ดาวน์โหลด ${attachment.name}`} title="ดาวน์โหลดไฟล์" onClick={() => attachmentService.downloadServerAttachment(attachment).catch(fail)}>ดาวน์โหลด</button>
+          </span>
+        </span>
+      );
+    }
     const content = attachmentService.getAttachmentContent(attachment.id);
     const available = Boolean(content && content.status === 'available' && content.file);
     return (

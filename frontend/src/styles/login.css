@@ -519,6 +519,45 @@ body.login-overlay-open {
 .login-reopen:focus-visible { outline: 3px solid var(--login-blue-500); outline-offset: 3px; }
 .login-sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
 
+/* ── สมัครใช้งาน (RegisterForm.js) — ใช้ช่อง / ปุ่มชุดเดียวกับฟอร์มเข้าสู่ระบบ ── */
+.login-field select {
+  width: 100%;
+  height: 48px;
+  padding: 0 12px;
+  border: 1px solid var(--login-line);
+  border-radius: 12px;
+  color: var(--login-ink);
+  background: var(--login-input-surface);
+  font: inherit;
+  font-size: 15px;
+}
+.login-field select:focus { outline: none; border-color: var(--login-blue-500); background: var(--login-white); box-shadow: 0 0 0 4px var(--login-blue-100); }
+.login-field select[aria-invalid="true"] { border-color: var(--login-error); }
+.login-form.is-register { gap: 4px; }
+.login-form.is-register .login-submit { margin-top: 8px; }
+.login-register-row { display: grid; grid-template-columns: 1fr 1fr; gap: 12px; min-width: 0; }
+.login-register-alert { padding: 8px 0 0; }
+.login-switch { margin: 0; color: var(--login-ink-muted); font-size: 14px; text-align: center; }
+.login-register-done { display: grid; gap: 22px; }
+.login-register-done h1:focus { outline: none; }
+.login-hint { min-height: 18px; margin: 0; color: var(--login-ink-muted); font-size: 13px; }
+/* ฟอร์มสมัครยาวกว่าฟอร์ม login — บีบระยะ / ความสูงช่องให้ทั้งใบอยู่ในจอสูง ~720px ได้โดยไม่ต้องเลื่อน */
+.login-form-col.is-register { gap: 14px; padding-top: 32px; padding-bottom: 28px; }
+.login-form-col.is-register .login-heading h1 { margin-top: 0; font-size: 24px; }
+.login-form-col.is-register .login-lede { font-size: 14px; }
+.login-form.is-register .login-field { gap: 4px; }
+.login-form.is-register .login-field input[type="text"],
+.login-form.is-register .login-field input[type="password"],
+.login-form.is-register .login-field select { height: 44px; }
+.login-form.is-register .login-error,
+.login-form.is-register .login-hint { min-height: 16px; margin-bottom: 2px; font-size: 12px; line-height: 16px; }
+
+/* ปุ่มสลับวิธีเข้าสู่ระบบ: รหัสพนักงาน | แตะบัตร (โหมด api) */
+.login-mode-switch { display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 4px; border-radius: 12px; background: var(--login-blue-50); }
+.login-mode-switch button { height: 40px; border: 0; border-radius: 9px; color: var(--login-ink-muted); background: transparent; font: inherit; font-size: 14px; font-weight: 500; cursor: pointer; }
+.login-mode-switch button.is-selected { color: var(--login-blue-600); background: var(--login-white); box-shadow: 0 1px 3px rgba(var(--login-shadow-rgb), .14); }
+.login-mode-switch button:focus-visible { outline: 2px solid var(--login-blue-500); outline-offset: 1px; }
+
 @media (max-width: 1024px) {
   .login-modal-panel { width: min(720px, 100%); grid-template-columns: 1fr; }
   .login-preview-col { order: -1; padding: 32px 24px 40px; }
@@ -527,10 +566,12 @@ body.login-overlay-open {
 
 @media (max-width: 767px) {
   .login-modal-wrap { place-items: stretch; padding: 0; }
-  .login-modal-panel { width: 100%; min-height: 100dvh; margin: 0; border-radius: 0; box-shadow: none; }
+  /* height: max-content — panel มี overflow: clip ทำให้ grid ไม่ยืดตามเนื้อหา (ถูกบีบเท่าจอแล้วตัดปุ่มล่างทิ้ง) */
+  .login-modal-panel { width: 100%; height: max-content; min-height: 100dvh; margin: 0; border-radius: 0; box-shadow: none; }
   .login-preview-col { padding: 56px 20px 40px; }
   .login-form-col { padding: 20px 20px 28px; gap: 18px; }
   .login-heading h1 { font-size: 24px; }
+  .login-register-row { grid-template-columns: 1fr; gap: 4px; }
 }
 
 @media (max-width: 380px) {

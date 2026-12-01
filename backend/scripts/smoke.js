@@ -78,6 +78,39 @@ const main = async () => {
   await expectStatus('ADMIN ลดสิทธิ์ตัวเอง', 'PATCH', '/users/emp-008', { as: 'emp-008', body: { role: 'USER' } }, 409);
   await call('PATCH', '/users/emp-901', { as: 'emp-008', body: { role: 'USER', isActive: false } });
 
+  console.log('B2. สมัครเอง → รอ ADMIN อนุมัติ');
+  // รหัสใหม่ทุกครั้งที่รัน (คนที่อนุมัติแล้วค้างใน DB dev จนกว่าจะ seed ใหม่) · ⚠️ สมัครได้ 10 ครั้ง / ชม. ต่อ IP
+  const stamp = Date.now().toString(36);
+  // rfid = แตะบัตรตอนสมัคร (ไม่บังคับ) — ใช้ทดสอบ login-card ก่อน / หลังอนุมัติ
+  const applicant = { userid: `smk-a${stamp}`, password: 'secret1', name: 'ผู้สมัคร Smoke', departmentId: 'dept-1', rfid: `SMK-CARD-${stamp}` };
+  await expectStatus('สมัครด้วยรหัสบัตรยาวเกิน 50', 'POST', '/auth/register', { body: { ...applicant, rfid: 'x'.repeat(51) } }, 400);
+  await expectStatus('สมัครไม่เลือก Section', 'POST', '/auth/register', { body: { ...applicant, departmentId: '' } }, 400);
+  const reg = await expectStatus('สมัคร', 'POST', '/auth/register', { body: applicant }, 201);
+  check('คำตอบบอกว่ารออนุมัติ', reg.data?.pending === true);
+  await expectStatus('สมัครรหัสซ้ำ', 'POST', '/auth/register', { body: applicant }, 409);
+  await expectStatus('สมัครด้วยบัตรที่ผูกกับคนอื่นแล้ว', 'POST', '/auth/register', { body: { ...applicant, userid: `smk-d${stamp}` } }, 409);
+  await expectStatus('แตะบัตรก่อนอนุมัติ', 'POST', '/auth/login-card', { body: { rfid: applicant.rfid } }, 403);
+  await expectStatus('login ก่อนอนุมัติ (รหัสผ่านถูก)', 'POST', '/auth/login', { body: { userid: applicant.userid, password: applicant.password } }, 403);
+  await expectStatus('login ก่อนอนุมัติ (รหัสผ่านผิด) ไม่บอกว่ามีบัญชี', 'POST', '/auth/login', { body: { userid: applicant.userid, password: 'wrong-pass' } }, 401);
+  const empList = await call('GET', '/employees', { as: 'emp-001' });
+  check('/employees ไม่มีคนรออนุมัติ', !empList.data?.some((e) => e.id === applicant.userid));
+  const adminList = await call('GET', '/users', { as: 'emp-008' });
+  check('GET /users เห็น pendingApproval', adminList.data?.find((u) => u.id === applicant.userid)?.pendingApproval === true);
+  const adminNotes = await call('GET', '/notifications', { as: 'emp-008' });
+  check('ADMIN ได้แจ้งเตือนคำขอ', JSON.stringify(adminNotes.data || '').includes(applicant.userid));
+  const approvedUser = await expectStatus('ADMIN อนุมัติ (จัดสังกัด + เปิดบัญชี)', 'PATCH', `/users/${applicant.userid}`, { as: 'emp-008', body: { sectionIds: ['dept-1'], isActive: true } }, 200);
+  check('อนุมัติแล้ว pendingApproval = false', approvedUser.data?.pendingApproval === false && approvedUser.data?.isActive === true);
+  await expectStatus('login หลังอนุมัติ', 'POST', '/auth/login', { body: { userid: applicant.userid, password: applicant.password } }, 200);
+  const cardLogin = await expectStatus('แตะบัตรหลังอนุมัติ', 'POST', '/auth/login-card', { body: { rfid: applicant.rfid } }, 200);
+  check('แตะบัตรได้ผู้ใช้คนที่สมัคร', cardLogin.data?.user?.employeeId === applicant.userid, JSON.stringify(cardLogin.data?.user));
+  await expectStatus('ลบบัญชีที่อนุมัติแล้ว', 'DELETE', `/users/${applicant.userid}`, { as: 'emp-008' }, 409);
+  const rejectee = { ...applicant, userid: `smk-r${stamp}`, rfid: undefined };
+  await expectStatus('สมัครอีกคน', 'POST', '/auth/register', { body: rejectee }, 201);
+  await expectStatus('USER ปฏิเสธคำขอ', 'DELETE', `/users/${rejectee.userid}`, { as: 'emp-001' }, 403);
+  await expectStatus('ADMIN ปฏิเสธคำขอ', 'DELETE', `/users/${rejectee.userid}`, { as: 'emp-008' }, 200);
+  await expectStatus('ปฏิเสธแล้วสมัครรหัสเดิมใหม่ได้', 'POST', '/auth/register', { body: rejectee }, 201);
+  await call('DELETE', `/users/${rejectee.userid}`, { as: 'emp-008' });
+
   console.log('C. โปรเจกต์');
   const proj = await expectStatus('emp-001 สร้างโปรเจกต์ private', 'POST', '/projects', {
     as: 'emp-001', body: { name: `Smoke ${Date.now()}`, dueDate: '2027-03-31', teamMemberIds: ['emp-002'], visibility: 'private', sectionIds: ['dept-1'] },

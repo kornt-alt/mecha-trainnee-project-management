@@ -4,6 +4,8 @@
 // เพิ่มค่าใหม่ใน .env เมื่อไหร่ ให้เพิ่มที่ไฟล์นี้ + .env.example ด้วยเสมอ (ห้ามอ่าน process.env ที่ไฟล์อื่น)
 'use strict';
 
+const path = require('path');
+
 require('dotenv').config();
 
 // DB_PASSWORD ไม่อยู่ในลิสต์เพราะ user ที่ตั้งแบบไม่มีรหัสผ่านก็มีจริง
@@ -39,6 +41,11 @@ const env = {
 
   // ความลับที่ตั้งไว้ฝั่ง GitHub / GitLab / Gitea ตอนสร้าง webhook (routes/integrations.js) — ว่าง = ปิด webhook (ตอบ 503)
   GIT_WEBHOOK_SECRET: process.env.GIT_WEBHOOK_SECRET || '',
+
+  // ที่เก็บไฟล์แนบของงาน (routes/attachments.js) — ว่าง = backend/uploads · production ควรชี้ไปดิสก์ที่สำรองข้อมูล
+  UPLOAD_DIR: process.env.UPLOAD_DIR
+    ? path.resolve(process.env.UPLOAD_DIR)
+    : path.join(__dirname, '..', 'uploads'),
 };
 
 module.exports = env;

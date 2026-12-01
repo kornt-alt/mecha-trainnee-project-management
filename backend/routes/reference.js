@@ -15,14 +15,14 @@ const { wrap } = require('../middleware/errorHandler');
 const router = express.Router();
 
 // login แล้ว = ทุกคนรวมบัญชีที่ปิด (มี isActive — งานเดิมยังต้องแสดงชื่อ, ตัวเลือกคนกรอง isActive เอง) + สังกัด / role
-// guest = เฉพาะบัญชีที่เปิด ไม่มี email / สังกัด
+// guest = เฉพาะบัญชีที่เปิด ไม่มี email / สังกัด · คำขอสมัครที่รออนุมัติไม่ส่งทั้งสองแบบ (ADMIN เห็นใน GET /users)
 router.get('/employees', optionalLogin, wrap(async (req, res) => {
   if (!req.user) {
-    res.json((await users.list({ activeOnly: true })).map((u) => employeeView(u, { includeEmail: false })));
+    res.json((await users.list({ activeOnly: true, excludePending: true })).map((u) => employeeView(u, { includeEmail: false })));
     return;
   }
   const orgByUser = await org.orgForUsers();
-  res.json((await users.list()).map((u) => employeeView(u, { org: orgByUser.get(u.userid) || org.EMPTY_ORG })));
+  res.json((await users.list({ excludePending: true })).map((u) => employeeView(u, { org: orgByUser.get(u.userid) || org.EMPTY_ORG })));
 }));
 
 router.get('/departments', wrap(async (req, res) => {

@@ -8,6 +8,7 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "db:apply": "node db/migrate.js schema.sql",
+    "db:reset": "node scripts/resetForTrial.js",
     "db:seed": "node scripts/seedMock.js",
     "user:add": "node scripts/user.js add",
     "user:passwd": "node scripts/user.js passwd",

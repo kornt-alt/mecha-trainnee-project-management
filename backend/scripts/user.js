@@ -70,7 +70,7 @@ const main = async () => {
       console.log(`สร้างบัญชี ${userid} (${role}) แล้ว`);
     } else if (cmd === 'passwd') {
       const hash = await askNewPassword();
-      await updateOne(conn, 'UPDATE users SET password = ?, is_active = 1, updated_at = NOW() WHERE userid = ?', [hash, userid], userid);
+      await updateOne(conn, 'UPDATE users SET password = ?, is_active = 1, pending_approval = 0, updated_at = NOW() WHERE userid = ?', [hash, userid], userid);
       console.log(`ตั้งรหัสผ่านใหม่ให้ ${userid} แล้ว (เปิดใช้งานด้วย)`);
     } else if (cmd === 'disable') {
       await updateOne(conn, 'UPDATE users SET is_active = 0, updated_at = NOW() WHERE userid = ?', [userid], userid);
@@ -89,10 +89,10 @@ const main = async () => {
       await updateOne(conn, 'UPDATE users SET role = ?, updated_at = NOW() WHERE userid = ?', [role, userid], userid);
       console.log(`เปลี่ยน ${userid} เป็น ${role} แล้ว`);
     } else if (cmd === 'list') {
-      const [rows] = await conn.query('SELECT userid, name, role, department_id, is_active, rfid FROM users ORDER BY role, userid');
+      const [rows] = await conn.query('SELECT userid, name, role, department_id, is_active, pending_approval, rfid FROM users ORDER BY role, userid');
       if (!rows.length) console.log('ยังไม่มีบัญชี — สร้าง ADMIN คนแรกด้วย npm run user:add -- <userid> "<ชื่อ>"');
       for (const u of rows) {
-        console.log(`${u.is_active ? '✓' : '✗'} ${u.role.padEnd(5)} ${u.userid.padEnd(12)} ${u.rfid ? '[บัตร]' : '[----]'} ${u.name}${u.department_id ? ` · ${u.department_id}` : ''}`);
+        console.log(`${u.pending_approval ? '⏳' : u.is_active ? '✓' : '✗'} ${u.role.padEnd(5)} ${u.userid.padEnd(12)} ${u.rfid ? '[บัตร]' : '[----]'} ${u.name}${u.department_id ? ` · ${u.department_id}` : ''}`);
       }
     } else {
       throw new Error(USAGE);

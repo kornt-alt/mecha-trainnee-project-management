@@ -21,6 +21,7 @@ import {
   Activity,
   FileText,
   Users,
+  FolderKanban,
 } from './common/Icons';
 import { useMockData } from '../context/MockDataContext';
 import { clearLoginSession, clearRememberedSession, hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
@@ -39,6 +40,7 @@ const ICONS = {
   Activity,
   FileText,
   Users,
+  FolderKanban,
 };
 
 // ลิงก์เมนูหนึ่งรายการ — ใช้ร่วมกันทั้งเมนูหลักและเมนูผู้ดูแลระบบ
@@ -123,7 +125,7 @@ export default function Layout() {
           {access.isAdmin && ( /* role ADMIN เท่านั้น (utils/access.js) */
             <nav className="app-nav app-nav-admin" aria-label="เมนูผู้ดูแลระบบ">
               <div className="app-nav-section-title">ผู้ดูแลระบบ (ADMIN)</div>
-              {ADMIN_NAV.map((item) => <NavItem key={item.to} item={item} />)}
+              {ADMIN_NAV.filter((item) => !(isApiMode && item.mockOnly)).map((item) => <NavItem key={item.to} item={item} />)}
             </nav>
           )}
           </div>

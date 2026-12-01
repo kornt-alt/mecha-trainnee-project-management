@@ -60,3 +60,9 @@
 @media (max-width: 575px) {
   .user-role-picker { grid-template-columns: 1fr; }
 }
+
+/* คำขอสมัครใช้งานที่รออนุมัติ (PendingRequests) */
+.user-pending-card { border-left: 4px solid var(--blue) !important; }
+.user-pending-count { display: inline-block; min-width: 22px; margin-left: 4px; padding: 0 7px; border-radius: 999px; background: var(--red); color: #fff; font-size: 0.75rem; line-height: 20px; text-align: center; vertical-align: 1px; }
+.user-pending-list { list-style: none; margin: 0; padding: 0; }
+.user-pending-list li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 10px 0; border-top: 1px solid var(--line); }

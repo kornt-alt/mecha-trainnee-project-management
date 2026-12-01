@@ -19,7 +19,6 @@ import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/conf
 import { PRIORITY_LABELS } from '../utils/labels';
 import { useMockData } from '../context/MockDataContext';
 import { currentEmployees } from '../data/employeeStore';
-import { MOCK_DEPARTMENTS, MOCK_DIVISIONS } from '../data/mockData';
 import ProjectsTrackingTable from './ProjectsTrackingTable';
 import ProjectCard from './ProjectCard';
 import {
@@ -381,6 +380,8 @@ export default function Projects() {
 // ปกติ (API mode): ยิง POST/PATCH จริง — ล้มเหลวแสดง error และค้างฟอร์มไว้แก้/ลองใหม่
 
 function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
+  // org = โครงองค์กรจริง (โหมด api มาจาก GET /org · mock = ข้อมูลตัวอย่าง) — ห้ามใช้ MOCK_DEPARTMENTS ตรง
+  const { org } = useMockData();
   const isEditing = Boolean(initial.id);
 
   const initialManagerId = (() => {
@@ -1304,12 +1305,13 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
                       ))}
                     </div>
                     <div className="text-muted small mt-1">{form.visibility === 'private' ? 'เห็นเฉพาะสมาชิก Owner Team Lead · Management ของ Section ที่เลือกหรือของสมาชิก · ผู้ดูแลระบบ' : 'ทุกคนที่เข้าระบบ (และผู้เยี่ยมชม) เห็นโปรเจกต์นี้'}</div>
+                    {org.sections.length > 0 && (<>
                     <span id="project-sections-label" className="form-label small fw-bold text-dark mt-2 mb-1 d-block">Section ที่เกี่ยวข้อง <span className="text-muted fw-normal">· ไม่บังคับ · เลือกได้หลายอัน</span></span>
                     <div role="group" aria-labelledby="project-sections-label" className="project-form-sections">
-                      {MOCK_DIVISIONS.map((division) => (
+                      {org.divisions.filter((division) => org.sections.some((section) => String(section.divisionId) === String(division.id))).map((division) => (
                         <div key={division.id} className="project-form-division">
                           <span className="project-form-division-name">{division.name}</span>
-                          {MOCK_DEPARTMENTS.filter((section) => section.divisionId === division.id).map((section) => (
+                          {org.sections.filter((section) => String(section.divisionId) === String(division.id)).map((section) => (
                             <label key={section.id} className="project-form-section">
                               <input type="checkbox" checked={form.sectionIds.includes(section.id)} onChange={() => toggleSection(section.id)} /> {section.name}
                             </label>
@@ -1317,6 +1319,7 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
                         </div>
                       ))}
                     </div>
+                    </>)}
                   </div>
 
                   {/* Project Description Textarea */}

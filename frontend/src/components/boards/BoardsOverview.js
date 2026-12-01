@@ -1,9 +1,10 @@
 // frontend/src/components/boards/BoardsOverview.js — หน้ารวมบอร์ด: My Boards / Shared With Me / Public Boards, ค้นหา, กรองโปรเจกต์, สร้าง/เปิดบอร์ด
+// โหมด mock = localStorage (utils/boardStore.js) · โหมด api = server (listBoardsRemote / createBoardRemote — สิทธิ์การเห็นตัดสินที่ server)
 import { useMemo, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Form } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
-import { createBlankBoard, loadBoards, saveBoards } from '../../utils/boardStore';
+import { boardsOnServer, createBlankBoard, createBoardRemote, listBoardsRemote, loadBoards, saveBoards } from '../../utils/boardStore';
 import { Folder, Layers, Plus } from '../common/Icons';
 import '../../styles/boards.css';
 
@@ -22,7 +23,19 @@ export default function BoardsOverview() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { projects, actorId } = useMockData();
-  const [boards, setBoards] = useState(() => loadBoards());
+  const [boards, setBoards] = useState(() => (boardsOnServer ? [] : loadBoards()));
+  const [loadState, setLoadState] = useState({ loading: boardsOnServer, error: '' });
+  const [creating, setCreating] = useState(false);
+
+  // โหมด api: โหลดรายการจาก server ทุกครั้งที่เข้าหน้า (คนอื่นอาจสร้าง / แชร์บอร์ดเพิ่ม)
+  useEffect(() => {
+    if (!boardsOnServer) return undefined;
+    let alive = true;
+    listBoardsRemote()
+      .then((list) => { if (alive) { setBoards(list); setLoadState({ loading: false, error: '' }); } })
+      .catch((err) => { if (alive) setLoadState({ loading: false, error: err.message }); });
+    return () => { alive = false; };
+  }, []);
   const [query, setQuery] = useState('');
   const [projectFilter, setProjectFilter] = useState('all');
   const [showCreate, setShowCreate] = useState(false);
@@ -64,7 +77,7 @@ export default function BoardsOverview() {
     saveBoards(next);
   };
 
-  const onCreate = (e) => {
+  const onCreate = async (e) => {
     e.preventDefault();
     const board = createBlankBoard({
       title: title.trim() || 'Untitled board',
@@ -72,8 +85,20 @@ export default function BoardsOverview() {
       projectId,
       ownerId: actorId || '',
     });
-    const next = [board, ...boards];
-    persist(next);
+    if (boardsOnServer) {
+      if (creating) return;
+      setCreating(true);
+      try {
+        await createBoardRemote(board);
+      } catch (err) {
+        setCreating(false);
+        setLoadState({ loading: false, error: `สร้างบอร์ดไม่สำเร็จ: ${err.message}` });
+        return;
+      }
+      setCreating(false);
+    } else {
+      persist([board, ...boards]);
+    }
     setShowCreate(false);
     setTitle('');
     setVisibility('private');
@@ -116,9 +141,16 @@ export default function BoardsOverview() {
         </Form.Select>
       </div>
 
-      <div className="boards-note">
-        ข้อมูลบอร์ดถูกเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น (frontend-only) ไม่มีการซิงก์ข้ามผู้ใช้/อุปกรณ์ และการแชร์เป็นข้อมูลเมตาใน UI เท่านั้น
-      </div>
+      {boardsOnServer ? (
+        <>
+          {loadState.loading && <div className="boards-note" role="status">กำลังโหลดบอร์ด…</div>}
+          {loadState.error && <div className="boards-note boards-note-error" role="alert">{loadState.error}</div>}
+        </>
+      ) : (
+        <div className="boards-note">
+          ข้อมูลบอร์ดถูกเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น (frontend-only) ไม่มีการซิงก์ข้ามผู้ใช้/อุปกรณ์ และการแชร์เป็นข้อมูลเมตาใน UI เท่านั้น
+        </div>
+      )}
 
       {SECTIONS.map((section) => {
         const items = sectionBoards[section.key] || [];
@@ -201,7 +233,7 @@ export default function BoardsOverview() {
               </Form.Select>
               <div className="boards-modal-actions">
                 <Button variant="light" type="button" onClick={() => setShowCreate(false)}>ยกเลิก</Button>
-                <Button variant="primary" type="submit" data-testid="boards-create-submit">สร้างและเปิด</Button>
+                <Button variant="primary" type="submit" data-testid="boards-create-submit" disabled={creating}>{creating ? 'กำลังสร้าง…' : 'สร้างและเปิด'}</Button>
               </div>
             </form>
           </div>

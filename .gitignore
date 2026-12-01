@@ -14,3 +14,6 @@ CHANGELOG.md
 CLAUDE.md
 
 .env*.local
+
+# ไฟล์แนบที่ผู้ใช้อัปโหลด (UPLOAD_DIR ค่าเริ่ม)
+backend/uploads/

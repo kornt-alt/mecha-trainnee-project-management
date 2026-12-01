@@ -1,6 +1,9 @@
-// Shared in-memory mock state for notification, incident, audit, and export screens.
+// frontend/src/context/NotificationCenterContext.js — state ตัวอย่าง (memory) ของแจ้งเตือนระบบ / เหตุการณ์ / audit / ส่งออก
+// ⚠️ โหมด api เริ่มว่างทุกอย่าง — ไม่มีระบบจริงรองรับ ห้ามโชว์ของปลอม (กระดิ่งใน Header.js รวมรายการนี้ด้วย)
+//    หน้าจริงของโหมด api: ServerNotificationList / ServerAuditLog
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { CURRENT_USER } from '../data/mockData';
+import { isApiMode } from '../utils/dataSource';
 import {
   MOCK_AUDIT_LOG,
   MOCK_EXPORT_HISTORY,
@@ -12,13 +15,13 @@ const NotificationCenterContext = createContext(null);
 const currentTimestamp = () => new Date().toISOString();
 
 export function NotificationCenterProvider({ children }) {
-  const [notifications, setNotifications] = useState(() => MOCK_NOTIFICATIONS.map((item) => ({
+  const [notifications, setNotifications] = useState(() => (isApiMode ? [] : MOCK_NOTIFICATIONS).map((item) => ({
     ...item,
     readStatus: item.unread ? 'unread' : 'read',
   })));
-  const [incidents, setIncidents] = useState(() => MOCK_SECURITY_INCIDENTS.map((item) => ({ ...item, relatedIncidentIds: [...item.relatedIncidentIds] })));
-  const [auditLog, setAuditLog] = useState(() => MOCK_AUDIT_LOG.map((item) => ({ ...item })));
-  const [exports] = useState(() => MOCK_EXPORT_HISTORY.map((item) => ({ ...item, manifest: item.manifest.map((entry) => ({ ...entry })) })));
+  const [incidents, setIncidents] = useState(() => (isApiMode ? [] : MOCK_SECURITY_INCIDENTS).map((item) => ({ ...item, relatedIncidentIds: [...item.relatedIncidentIds] })));
+  const [auditLog, setAuditLog] = useState(() => (isApiMode ? [] : MOCK_AUDIT_LOG).map((item) => ({ ...item })));
+  const [exports] = useState(() => (isApiMode ? [] : MOCK_EXPORT_HISTORY).map((item) => ({ ...item, manifest: item.manifest.map((entry) => ({ ...entry })) })));
   const auditSequence = useRef(Math.max(...MOCK_AUDIT_LOG.map((record) => Number(record.id.split('-').pop()) || 0)));
 
   const appendAuditLog = useCallback((event) => {

@@ -17,8 +17,11 @@
 //   - Operations           : setContent, getContent, getObjectUrl, download, remove, cleanup
 //   - Status               : 'available' | 'unavailable' | 'uploading' | 'error'
 
-const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB
+import { api } from './api';
 
+const MAX_FILE_SIZE = 10 * 1024 * 1024; // 10 MB — ต้องตรงกับ backend/routes/attachments.js MAX_SIZE
+
+// ⚠️ ต้องตรงกับ ALLOWED_TYPES ใน backend/routes/attachments.js
 const ALLOWED_TYPES = [
   // images
   'image/jpeg',
@@ -165,9 +168,55 @@ export const cleanupAttachmentService = () => {
 
 export { formatFileSize, MAX_FILE_SIZE, ALLOWED_TYPES };
 
+// ── โหมด api: ไฟล์อยู่บน server (backend/routes/attachments.js) ─────────────────
+// metadata ในงานมี fileId = id ไฟล์บน server → ดาวน์โหลด / ดูตัวอย่างได้ทุกเครื่อง ทุกคนที่เห็นโปรเจกต์ ไม่หายตอนรีเฟรช
+export const isServerAttachment = (attachment) => Boolean(attachment && attachment.fileId);
+
+// อัปโหลดทันทีตอนเลือกไฟล์ → { id, name, type, size } (ตรวจชนิด / ขนาดฝั่งหน้าเว็บก่อน server ตรวจซ้ำ)
+export const uploadAttachment = async (file) => {
+  const validation = validateFile(file);
+  if (!validation.valid) throw new Error(validation.error);
+  return api.upload(`/attachments?name=${encodeURIComponent(file.name)}`, file);
+};
+
+// object URL ของไฟล์จาก server — คืนหน่วยความจำหลังใช้ 1 นาที (แท็บที่เปิดดูโหลดเสร็จแล้ว)
+const serverObjectUrl = async (attachment, inline) => {
+  const blob = await api.download(`/attachments/${attachment.fileId}${inline ? '?inline=1' : ''}`);
+  const url = URL.createObjectURL(blob);
+  setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* best effort */ } }, 60000);
+  return url;
+};
+
+export const downloadServerAttachment = async (attachment) => {
+  const url = await serverObjectUrl(attachment, false);
+  const anchor = document.createElement('a');
+  anchor.href = url;
+  anchor.download = attachment.name || 'file';
+  anchor.style.display = 'none';
+  document.body.appendChild(anchor);
+  anchor.click();
+  document.body.removeChild(anchor);
+};
+
+// เปิดแท็บก่อน (ตอนยังอยู่ในจังหวะคลิก — ไม่โดนบล็อก popup) แล้วค่อยใส่ไฟล์เมื่อโหลดเสร็จ
+export const previewServerAttachment = async (attachment) => {
+  const tab = window.open('', '_blank');
+  try {
+    const url = await serverObjectUrl(attachment, true);
+    if (tab) tab.location.href = url; else window.open(url, '_blank');
+  } catch (err) {
+    if (tab) tab.close();
+    throw err;
+  }
+};
+
 // Adapter boundary object — UI components import this single name; future API-backed
 // implementations can replace this object while keeping the same interface.
 export const attachmentService = {
+  isServerAttachment,
+  uploadAttachment,
+  downloadServerAttachment,
+  previewServerAttachment,
   validateFile,
   setAttachmentContent,
   markAttachmentUnavailable,

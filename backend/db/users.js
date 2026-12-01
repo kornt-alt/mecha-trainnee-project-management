@@ -3,10 +3,10 @@
 // ⚠️ ห้าม SELECT password ออกไปนอก findByIdWithPassword — ที่อื่นใช้ COLUMNS ที่ไม่มี password
 'use strict';
 
-const { query, execute } = require('./pool');
+const { query, execute, withTx } = require('./pool');
 
 const COLUMNS = `u.userid, u.rfid, u.name, u.position, u.department_id, d.name AS department_name, u.email,
-  u.role, u.is_active, u.created_at, u.updated_at`;
+  u.role, u.is_active, u.pending_approval, u.created_at, u.updated_at`;
 const FROM = 'FROM users u LEFT JOIN departments d ON d.id = u.department_id';
 
 const findById = async (userid) => {
@@ -31,9 +31,10 @@ const findByIdWithPassword = async (userid) => {
   return rows[0] ?? null;
 };
 
-// activeOnly = รายชื่อพนักงานที่หน้าเว็บใช้ (GET /employees) · ADMIN ดูทั้งหมดใน GET /users
-const list = async ({ activeOnly = false } = {}) => {
-  const where = activeOnly ? 'WHERE u.is_active = 1' : '';
+// activeOnly = เฉพาะบัญชีที่เปิด · excludePending = ไม่เอาคำขอสมัครที่รออนุมัติ (GET /employees) · ADMIN ดูทั้งหมดใน GET /users
+const list = async ({ activeOnly = false, excludePending = false } = {}) => {
+  const conds = [activeOnly && 'u.is_active = 1', excludePending && 'u.pending_approval = 0'].filter(Boolean);
+  const where = conds.length ? `WHERE ${conds.join(' AND ')}` : '';
   const [rows] = await query(`SELECT ${COLUMNS} ${FROM} ${where} ORDER BY u.userid`);
   return rows;
 };
@@ -43,12 +44,29 @@ const departmentExists = async (id) => {
   return rows.length > 0;
 };
 
-const insert = async ({ userid, rfid, passwordHash, name, position, departmentId, email, role }) => {
+// pendingApproval = สมัครเอง รอ ADMIN อนุมัติ (บัญชีปิดไว้ก่อน)
+const insert = async ({ userid, rfid, passwordHash, name, position, departmentId, email, role, pendingApproval = false }) => {
   await execute(
-    `INSERT INTO users (userid, rfid, password, name, position, department_id, email, role, is_active, created_at)
-     VALUES (?, ?, ?, ?, ?, ?, ?, ?, 1, NOW())`,
-    [userid, rfid ?? null, passwordHash, name, position ?? null, departmentId ?? null, email ?? null, role]
+    `INSERT INTO users (userid, rfid, password, name, position, department_id, email, role, is_active, pending_approval, created_at)
+     VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, NOW())`,
+    [userid, rfid ?? null, passwordHash, name, position ?? null, departmentId ?? null, email ?? null, role,
+      pendingApproval ? 0 : 1, pendingApproval ? 1 : 0]
   );
+};
+
+// ปฏิเสธคำขอสมัคร — ลบได้เฉพาะบัญชีที่ยังรออนุมัติ (ไม่เคย login จึงไม่มีงาน / โปรเจกต์ผูก) · คืน true ถ้าลบ
+const removePending = (userid) => withTx(async (conn) => {
+  const [rows] = await conn.query('SELECT userid FROM users WHERE userid = ? AND pending_approval = 1 FOR UPDATE', [String(userid)]);
+  if (!rows.length) return false;
+  await conn.execute('DELETE FROM team_members WHERE userid = ?', [String(userid)]);
+  await conn.execute('DELETE FROM users WHERE userid = ? AND pending_approval = 1', [String(userid)]);
+  return true;
+});
+
+// ADMIN ที่เปิดใช้งาน — ส่งแจ้งเตือนคำขอสมัครใหม่
+const activeAdminIds = async () => {
+  const [rows] = await query("SELECT userid FROM users WHERE role = 'ADMIN' AND is_active = 1");
+  return rows.map((r) => r.userid);
 };
 
 // fields = เฉพาะคอลัมน์ที่อนุญาต (routes/users.js กรองมาแล้ว) · passwordHash แยกต่างหาก
@@ -74,4 +92,6 @@ const logAction = async (action, targetId, targetType, comment) => {
   }
 };
 
-module.exports = { findById, findByRfid, findByRfidExcept, findByIdWithPassword, list, departmentExists, insert, update, logAction };
+module.exports = {
+  findById, findByRfid, findByRfidExcept, findByIdWithPassword, list, departmentExists, insert, removePending, activeAdminIds, update, logAction,
+};

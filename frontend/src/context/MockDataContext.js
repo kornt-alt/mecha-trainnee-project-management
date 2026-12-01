@@ -13,6 +13,7 @@ import { findCurrentEmployee, setCurrentEmployees } from '../data/employeeStore'
 import { isApiMode, DATA_SOURCE } from '../utils/dataSource';
 import { api } from '../utils/api';
 import { createSyncQueue, loadSnapshot, projectUpdateRequest, taskUpdateRequest } from './apiSync';
+import { applyOrgSave, orgDeleteBlocker, validateOrgItem } from '../utils/orgRules';
 
 export const MockDataContext = createContext(null);
 
@@ -91,6 +92,9 @@ export function MockDataProvider({ children }) {
   // บัญชีผู้ใช้ (จัดการที่ /admin/users) — shape ตรงกับ GET /users
   const [employeesState, setEmployeesState] = useState(() => seed(MOCK_EMPLOYEES.map((employee) => ({ ...employee }))));
   setCurrentEmployees(employeesState);
+  // คำขอสมัครใช้งานที่รอ ADMIN อนุมัติ (โหมด api — แยกจาก employees) · mock ไม่มี (ไม่มีหน้าสมัคร)
+  const [pendingUsersState, setPendingUsersState] = useState([]);
+  const pendingUsersRef = useRef(pendingUsersState);
   const session = useLoginSession();
   const [tasksState, setTasksState] = useState(() => seed(initialTasks()));
   const [deliverablesState, setDeliverablesState] = useState(() => seed(MOCK_DELIVERABLES.map((item) => ({ ...item }))));
@@ -722,6 +726,42 @@ export function MockDataProvider({ children }) {
   const stableCreateUser = useCallback((values) => createUserRef.current(values), []);
   const stableUpdateUser = useCallback((userId, values) => updateUserRef.current(userId, values), []);
 
+  // ── โครงองค์กร (ADMIN · หน้า /admin/org) — kind = 'divisions' | 'sections' | 'teams' · คืน { ok, id } หรือ { error } ──
+  // โหมด api: server ตัดสิน (backend/routes/org.js) แล้วคืนโครงทั้งก้อนมาแทนที่ · mock: กฎเดียวกันใน utils/orgRules.js
+  const applyOrg = useCallback((next) => {
+    Object.assign(stateRef.current, { divisions: next.divisions, sections: next.sections, teams: next.teams });
+    setDivisionsState(next.divisions); setSectionsState(next.sections); setTeamsState(next.teams);
+  }, []);
+  const currentOrg = () => ({ divisions: stateRef.current.divisions, sections: stateRef.current.sections, teams: stateRef.current.teams });
+  const saveOrgItem = useCallback(async (kind, values) => {
+    if (isApiMode) {
+      try {
+        const result = values.id ? await api.patch(`/org/${kind}/${values.id}`, values) : await api.post(`/org/${kind}`, values);
+        applyOrg(result);
+        return { ok: true, id: result.id };
+      } catch (err) { return { error: err.message }; }
+    }
+    if (!isAdminActor()) return { error: 'เฉพาะผู้ดูแลระบบเท่านั้น' };
+    const problem = validateOrgItem(kind, values, currentOrg(), Boolean(values.id));
+    if (problem) return { error: problem };
+    const { org: next, id } = applyOrgSave(kind, values, currentOrg());
+    applyOrg(next);
+    return { ok: true, id };
+  }, [applyOrg]); // eslint-disable-line react-hooks/exhaustive-deps -- อ่าน state ผ่าน stateRef
+  const deleteOrgItem = useCallback(async (kind, id) => {
+    if (isApiMode) {
+      try {
+        applyOrg(await api.del(`/org/${kind}/${id}`));
+        return { ok: true };
+      } catch (err) { return { error: err.message }; }
+    }
+    if (!isAdminActor()) return { error: 'เฉพาะผู้ดูแลระบบเท่านั้น' };
+    const blocker = orgDeleteBlocker(kind, id, { org: currentOrg(), employees: stateRef.current.employees, projects: stateRef.current.projects });
+    if (blocker) return { error: blocker };
+    applyOrg({ ...currentOrg(), [kind]: currentOrg()[kind].filter((item) => String(item.id) !== String(id)) });
+    return { ok: true };
+  }, [applyOrg]); // eslint-disable-line react-hooks/exhaustive-deps -- อ่าน state ผ่าน stateRef
+
   const createLabel = useCallback((values) => {
     const name = String(values.name || '').trim();
     if (!name) return null;
@@ -804,6 +844,8 @@ export function MockDataProvider({ children }) {
     setProjectsState(snap.projects); setTasksState(snap.tasks); setDeliverablesState(snap.deliverables); setLabelsState(snap.labels);
     setActivityState(snap.activity); setNotificationsState(snap.notifications); setEmployeesState(snap.employees); setTeamsState(snap.teams);
     setDivisionsState(snap.divisions); setSectionsState(snap.sections); setTaskWorkState(snap.taskWork); setProjectCostsState(snap.projectCosts);
+    pendingUsersRef.current = snap.pendingUsers || [];
+    setPendingUsersState(pendingUsersRef.current);
   }, []);
   const scheduleRefresh = useCallback((delay = 800) => {
     clearTimeout(refreshTimerRef.current);
@@ -934,7 +976,9 @@ export function MockDataProvider({ children }) {
 
   // การสร้าง — โหมด api รอ server (ได้ id จริง) แล้วใส่ state · ผิดกฎ = null / { error } + ข้อความจาก server
   const creators = useMemo(() => {
-    if (!isApiMode) return { createTask, createDeliverable, createLabel, createUser: stableCreateUser, updateUser: stableUpdateUser };
+    // mock ไม่มีคำขอสมัคร — rejectUser ตอบข้อความเดียวกับ server
+    const rejectUserMock = () => ({ error: 'ลบได้เฉพาะคำขอที่รออนุมัติ — บัญชีที่ใช้งานแล้วให้ปิดบัญชีแทน' });
+    if (!isApiMode) return { createTask, createDeliverable, createLabel, createUser: stableCreateUser, updateUser: stableUpdateUser, rejectUser: rejectUserMock };
     const after = () => { mutationRef.current += 1; scheduleRefresh(800); };
     return {
       createTask: async (values) => {
@@ -981,11 +1025,32 @@ export function MockDataProvider({ children }) {
       updateUser: async (userId, values) => {
         try {
           const user = await api.patch(`/users/${userId}`, values);
-          stateRef.current.employees = stateRef.current.employees.map((employee) => (String(employee.id) === String(userId) ? { ...employee, ...user } : employee));
+          const wasPending = pendingUsersRef.current.some((person) => String(person.id) === String(userId));
+          if (wasPending && !user.pendingApproval) {
+            // อนุมัติแล้ว → ย้ายจากคำขอไปเป็นผู้ใช้ปกติ
+            pendingUsersRef.current = pendingUsersRef.current.filter((person) => String(person.id) !== String(userId));
+            setPendingUsersState(pendingUsersRef.current);
+            stateRef.current.employees = [...stateRef.current.employees, user];
+          } else if (wasPending) {
+            pendingUsersRef.current = pendingUsersRef.current.map((person) => (String(person.id) === String(userId) ? { ...person, ...user } : person));
+            setPendingUsersState(pendingUsersRef.current);
+          } else {
+            stateRef.current.employees = stateRef.current.employees.map((employee) => (String(employee.id) === String(userId) ? { ...employee, ...user } : employee));
+          }
           setCurrentEmployees(stateRef.current.employees);
           setEmployeesState(stateRef.current.employees);
           after();
           return { ok: true, user };
+        } catch (err) { return { error: err.message }; }
+      },
+      // ปฏิเสธคำขอสมัคร = ลบบัญชีที่รออนุมัติ (server ลบได้เฉพาะ pending)
+      rejectUser: async (userId) => {
+        try {
+          await api.del(`/users/${userId}`);
+          pendingUsersRef.current = pendingUsersRef.current.filter((person) => String(person.id) !== String(userId));
+          setPendingUsersState(pendingUsersRef.current);
+          after();
+          return { ok: true };
         } catch (err) { return { error: err.message }; }
       },
     };
@@ -995,6 +1060,10 @@ export function MockDataProvider({ children }) {
     employees: employeesState, departments: sectionsState, divisions: divisionsState, org,
     viewer: viewerId ? employeesState.find((employee) => String(employee.id) === String(viewerId)) || null : null,
     createUser: creators.createUser, updateUser: creators.updateUser, access,
+    // คำขอสมัครที่รออนุมัติ (ADMIN · โหมด api) — อนุมัติ = updateUser(id, { ...สังกัด, isActive: true }) · ปฏิเสธ = rejectUser(id)
+    pendingUsers: pendingUsersState, rejectUser: creators.rejectUser,
+    // โครงองค์กร (ADMIN · /admin/org)
+    saveOrgItem, deleteOrgItem,
     // โหมดข้อมูล + สถานะซิงก์ (โหมด api) — components/common/DataSyncBanner.js
     dataSource: DATA_SOURCE, sync: syncState, refreshFromServer, dismissSyncNotice,
     // คนที่ผู้ใช้ปัจจุบันเห็นภาระงาน (Workload / หน้าหลัก / รายงาน) — employees ยังเป็นรายชื่อเต็มไว้ให้เลือกคนเข้าโปรเจกต์
@@ -1009,7 +1078,7 @@ export function MockDataProvider({ children }) {
     taskWork: visible.taskWork, addTaskWorkEntry: mirrored.addTaskWorkEntry,
     projectCosts: visible.projectCosts, setProjectMonthlyCost: mirrored.setProjectMonthlyCost,
     actorId, setActorId,
-  }), [access, peopleInViewList, employeesState, sectionsState, divisionsState, org, viewerId, creators, mirrored, syncState, refreshFromServer, dismissSyncNotice,
+  }), [access, peopleInViewList, employeesState, pendingUsersState, saveOrgItem, deleteOrgItem, sectionsState, divisionsState, org, viewerId, creators, mirrored, syncState, refreshFromServer, dismissSyncNotice,
     visibleProjects, visible, teamsState, setProjects, updateTasksAndSyncProjects, labelsState, recordActivity, addNotification, actorId, setActorId]);
 
   return <MockDataContext.Provider value={value}>{children}</MockDataContext.Provider>;
