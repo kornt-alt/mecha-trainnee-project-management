@@ -91,6 +91,7 @@ export default function Projects() {
   const [deleting, setDeleting] = useState(null); // โปรเจกต์ที่รอยืนยันการลบ
   const [deleteError, setDeleteError] = useState(''); // Policy B / ลบไม่สำเร็จ — แสดงใน modal เอง (คง popup เปิดไว้ให้ผู้ใช้เห็นบริบท)
   const [actionError, setActionError] = useState('');
+  const [saveError, setSaveError] = useState(''); // บันทึกไม่สำเร็จ (สิทธิ์/ข้อมูล) — คงฟอร์มเปิดไว้และแสดง error
   // เปิดฟอร์มแก้ไขมาจากหน้า workspace → ปิด / บันทึกแล้วพากลับไปที่เดิม (เดิมค้างอยู่หน้ารายการ)
   const [returnTo, setReturnTo] = useState(null);
   // state นี้เป็น "ใช้ครั้งเดียว": หลังบันทึก mock state เปลี่ยน → effect นี้รันซ้ำด้วย location เดิม
@@ -99,7 +100,12 @@ export default function Projects() {
   const consumedEditKeyRef = useRef(null);
 
   // Mock Mode ใช้ชุดข้อมูลกลางจาก MockDataContext (แชร์ข้ามหน้า กับ Tasks) — ไม่มี local copy อีกต่อไป
-  const { projects, setProjects, tasks, deliverables, actorId } = useMockData();
+  const { projects, setProjects, tasks, deliverables, actorId, access } = useMockData();
+  // ซ่อนปุ่มแก้ไข/ลบตาม baseline (mutation layer ตรวจซ้ำอยู่แล้ว — UI เป็นเพียงชั้นแรก)
+  const canEditProject = (project) => access.canManage(project);
+  const canDeleteProject = (project) => access.canDeleteProject(project);
+  // สร้างโปรเจกต์: ADMIN หรือ MANAGEMENT (USER / guest ปฏิเสธ)
+  const canCreateProject = access.canCreateProject;
 
   useEffect(() => {
     const requestedId = location.state?.editProjectId;
@@ -108,7 +114,7 @@ export default function Projects() {
     if (consumedEditKeyRef.current === locationKey) return; // history entry นี้ถูกประมวลผลไปแล้ว
     consumedEditKeyRef.current = locationKey;
     const target = projects.find((project) => String(project.id) === String(requestedId));
-    if (target) setEditing(target);
+    if (target) { setSaveError(''); setEditing(target); }
     setReturnTo(location.state?.returnTo || null);
     navigate(location.pathname, { replace: true, state: null });
   }, [location.pathname, location.state, location.key, navigate, projects]);
@@ -160,8 +166,13 @@ export default function Projects() {
         setDeleteError('ไม่สามารถลบโปรเจกต์ได้ เนื่องจากยังมีงานหรือสิ่งที่ส่งมอบผูกอยู่ — กรุณาจัดการข้อมูลที่เกี่ยวข้องก่อนลบโปรเจกต์');
         return;
       }
-      // โหมดตัวอย่าง: ลบจาก shared mock state โดยตรง (ไม่ยิง API) — immutable update; ลบสำเร็จจึงปิด popup
-      setProjects((prev) => prev.filter((item) => item.id !== p.id));
+      // โหมดตัวอย่าง: ลบจาก shared mock state โดยตรง (ไม่ยิง API) — immutable update
+      // ชั้น mutation ตรวจสิทธิ์/Policy B ซ้ำและคืน { error } เมื่อถูกปฏิเสธ — ถ้าถูกปฏิเสธให้คง popup เปิดไว้
+      const result = setProjects((prev) => prev.filter((item) => item.id !== p.id));
+      if (result && result.error) {
+        setDeleteError(result.error);
+        return;
+      }
       setDeleting(null);
       return;
     }
@@ -187,10 +198,12 @@ export default function Projects() {
           <h1 className="page-title mb-1">โปรเจกต์</h1>
           <p className="text-muted small mb-0">ระบบบริหารและติดตามสถานะโปรเจกต์ทั้งหมดในองค์กร</p>
         </div>
-        <Button onClick={() => setEditing({ ...EMPTY })} className="d-inline-flex align-items-center gap-1">
-          <Plus size={16} />
-          <span>เพิ่มโปรเจกต์</span>
-        </Button>
+        {canCreateProject && (
+          <Button onClick={() => { setSaveError(''); setEditing({ ...EMPTY }); }} className="d-inline-flex align-items-center gap-1">
+            <Plus size={16} />
+            <span>เพิ่มโปรเจกต์</span>
+          </Button>
+        )}
       </div>
 
       {!isApiConnected && error && (
@@ -208,10 +221,12 @@ export default function Projects() {
             </div>
             <div className="fw-medium mb-1">ยังไม่มีโปรเจกต์ในระบบ</div>
             <p className="text-muted small mb-3">สร้างโปรเจกต์แรกของคุณเพื่อเริ่มบันทึกงานและความคืบหน้า</p>
-            <Button onClick={() => setEditing({ ...EMPTY })} className="d-inline-flex align-items-center gap-1">
-              <Plus size={16} />
-              <span>เพิ่มโปรเจกต์</span>
-            </Button>
+            {canCreateProject && (
+              <Button onClick={() => { setSaveError(''); setEditing({ ...EMPTY }); }} className="d-inline-flex align-items-center gap-1">
+                <Plus size={16} />
+                <span>เพิ่มโปรเจกต์</span>
+              </Button>
+            )}
           </Card.Body>
         </Card>
       ) : (
@@ -310,15 +325,21 @@ export default function Projects() {
                     <Col key={p.id} xs={12} md={6} lg={4}>
                       <ProjectCard
                         project={p}
-                        onEdit={(proj) => setEditing(proj)}
-                        onDelete={(proj) => setDeleting(proj)}
+                        onEdit={canEditProject(p) ? (proj) => { setSaveError(''); setEditing(proj); } : undefined}
+                        onDelete={canDeleteProject(p) ? (proj) => setDeleting(proj) : undefined}
                       />
                     </Col>
                   ))}
                 </Row>
               )
             ) : (
-              <ProjectsTrackingTable projects={sortedProjects} onEdit={(proj) => setEditing(proj)} onDelete={(proj) => setDeleting(proj)} />
+              <ProjectsTrackingTable
+                projects={sortedProjects}
+                canEdit={canEditProject}
+                canDelete={canDeleteProject}
+                onEdit={(proj) => { setSaveError(''); setEditing(proj); }}
+                onDelete={(proj) => setDeleting(proj)}
+              />
             )
           )}
         </>
@@ -329,27 +350,36 @@ export default function Projects() {
         <ProjectForm
           initial={editing}
           actorId={actorId}
+          saveError={saveError}
           onClose={() => {
             setEditing(null);
+            setSaveError('');
             if (returnTo) navigate(returnTo);
           }}
           mockMode={!isApiConnected}
           onSaved={(savedProject) => {
+            if (isApiConnected) {
+              setEditing(null);
+              if (returnTo) navigate(returnTo);
+              reload();
+              return;
+            }
+            // โหมดตัวอย่าง: ชั้น mutation (setProjects) ตรวจสิทธิ์และคืน { error } เมื่อถูกปฏิเสธ
+            // ถ้าถูกปฏิเสธ → คงฟอร์มเปิดไว้ แสดง error และไม่นำทางราวกับบันทึกสำเร็จ
+            const result = setProjects((prev) => {
+              if (savedProject.id) {
+                return prev.map((item) => (item.id === savedProject.id ? { ...item, ...savedProject } : item));
+              }
+              // create: id ใหม่ต่อจากตัวใหญ่สุดของชุดปัจจุบัน (เทคนิคเดิม)
+              const newId = Math.max(0, ...prev.map((m) => m.id)) + 1;
+              return [...prev, { ...savedProject, id: newId, totalTasks: 0, completedTasks: 0, unfinishedTasks: 0, progress: 0 }];
+            });
+            if (result && result.error) {
+              setSaveError(result.error);
+              return;
+            }
             setEditing(null);
             if (returnTo) navigate(returnTo);
-            if (isApiConnected) {
-              reload();
-            } else {
-              // อัปเดตใน shared mock state (Context) — immutable update ทุกเส้นทาง
-              setProjects((prev) => {
-                if (savedProject.id) {
-                  return prev.map((item) => (item.id === savedProject.id ? { ...item, ...savedProject } : item));
-                }
-                // create: id ใหม่ต่อจากตัวใหญ่สุดของชุดปัจจุบัน (เทคนิคเดิม)
-                const newId = Math.max(0, ...prev.map((m) => m.id)) + 1;
-                return [...prev, { ...savedProject, id: newId, totalTasks: 0, completedTasks: 0, unfinishedTasks: 0, progress: 0 }];
-              });
-            }
           }}
         />
       )}
@@ -398,7 +428,7 @@ export default function Projects() {
 // mockMode = ยังไม่ต่อ backend → บันทึกในหน่วยความจำผ่าน onSaved() โดยตรง (parent อัปเดต mock state ที่แชร์เอง)
 // ปกติ (API mode): ยิง POST/PATCH จริง — ล้มเหลวแสดง error และค้างฟอร์มไว้แก้/ลองใหม่
 
-function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
+function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false, saveError = '' }) {
   const isEditing = Boolean(initial.id);
 
   const initialManagerId = (() => {
@@ -788,7 +818,7 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
           <>
             {/* Stepper Body Container */}
             <div className="flex-grow-1 overflow-y-auto px-4 px-md-5 py-4 custom-scrollbar" style={{ maxHeight: 'calc(85vh - 160px)' }}>
-              {error && <Alert variant="danger" className="mb-4">{error}</Alert>}
+              {(error || saveError) && <Alert variant="danger" role="alert" className="mb-4">{saveError || error}</Alert>}
 
               {/* STEP 1: Basic Information */}
               {(

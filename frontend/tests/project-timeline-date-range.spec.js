@@ -21,7 +21,7 @@ test.beforeEach(async ({ page }) => {
     }
   });
   await page.goto(PROJECT_URL);
-  await expect(page.getByRole('button', { name: /เพิ่มโปรเจกต์/ }).first()).toBeVisible();
+  // emp-001 (USER) เห็นโปรเจกต์ public 3 อัน — ใช้เป็นสัญญาณว่าหน้าโหลดเสร็จ (USER สร้างโปรเจกต์ไม่ได้ตาม baseline)
   await expect(page.locator('.project-card-item')).toHaveCount(3);
 });
 

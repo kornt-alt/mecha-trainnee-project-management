@@ -18,15 +18,15 @@ test.beforeEach(async ({ page }) => {
 
   await page.goto(PROJECT_URL);
 
-  await expect(
-    page.getByRole('button', { name: /เพิ่มโปรเจกต์/ }).first()
-  ).toBeVisible();
-  // emp-001 (USER) เห็นเฉพาะโปรเจกต์ public 3 อัน — private 6–7 ไม่ใช่ของเขา (utils/access.js)
+  // emp-001 (USER) เห็นเฉพาะโปรเจกต์ public 3 อัน — ใช้เป็นสัญญาณว่าหน้าโหลดเสร็จ
+  // (USER สร้างโปรเจกต์ไม่ได้ตาม baseline → เทสต์ที่สร้างโปรเจกต์ต้องสลับไปใช้ ADMIN)
   await expect(page.locator('.project-card-item')).toHaveCount(3);
 });
 
 // Helper: เปิด Modal เพิ่มโปรเจกต์ (ฟอร์มหน้าเดียว)
+// ตาม baseline แล้ว USER สร้างโปรเจกต์ไม่ได้ → สลับไปใช้ ADMIN (emp-008) ก่อนเปิดฟอร์ม
 async function openAddModal(page) {
+  await switchUser(page, 'emp-008');
   await page
     .getByRole('button', { name: /เพิ่มโปรเจกต์/ })
     .first()
@@ -178,7 +178,7 @@ test('Project form: ชื่อว่างแจ้งเตือน แล�
   const card = page.locator('.project-card-item').filter({ hasText: projectName });
   await expect(card).toBeVisible();
   await expect(card.locator('.tracking-pill-status.status-planning')).toBeVisible();
-  await expect(card.locator('.project-card-owner-name')).toHaveText('Kittipat Samran');
+  await expect(card.locator('.project-card-owner-name')).toHaveText('Supachai Meesuk');
 });
 
 // Test 4: Project Owner selection stays synchronized with the Project Team.
@@ -188,9 +188,9 @@ test('Project form: Project Owner can be changed and stays in the Project Team',
 
   const ownerSelect = dialog.getByLabel('เลือก Project Owner');
   await expect(ownerSelect).toBeVisible();
-  await expect(ownerSelect).toHaveValue('emp-001');
+  await expect(ownerSelect).toHaveValue('emp-008');
   await expect(ownerSelect).toBeEnabled();
-  const originalOwnerCheckbox = dialog.locator('#project-team-emp-001');
+  const originalOwnerCheckbox = dialog.locator('#project-team-emp-008');
   await expect(originalOwnerCheckbox).toBeChecked();
   await expect(originalOwnerCheckbox).toBeDisabled();
   await dialog.locator('#project-team-emp-003').check();
@@ -205,8 +205,8 @@ test('Project form: Project Owner can be changed and stays in the Project Team',
   await expect(dialog.getByText(/สมาชิกที่เลือก:/)).toContainText('2 คน');
 
   await ownerSelect.selectOption('emp-001');
-  await expect(originalOwnerCheckbox).toBeChecked();
-  await expect(originalOwnerCheckbox).toBeDisabled();
+  await expect(dialog.locator('#project-team-emp-001')).toBeChecked();
+  await expect(dialog.locator('#project-team-emp-001')).toBeDisabled();
   await expect(dialog.locator('#project-team-emp-002')).not.toBeChecked();
   await expect(dialog.locator('#project-team-emp-003')).toBeChecked();
   await expect(dialog.getByText(/สมาชิกที่เลือก:/)).toContainText('2 คน');
@@ -270,6 +270,8 @@ test('Project form: Team Lead is chosen from team members and shown in the works
 });
 
 test('Dual-View: สลับระหว่างมุมมอง Table และ Card ค้นหา กรอง และเรียกใช้ Action ได้อย่างถูกต้อง', async ({ page }) => {
+  // การแก้ไข/ลบโปรเจกต์ต้องทำโดยเจ้าของหรือ ADMIN (baseline) — ใช้ ADMIN emp-008
+  await switchUser(page, 'emp-008');
   // ตรวจสอบค่าเริ่มต้นเป็น Card View
   const tableToggle = page.getByRole('button', { name: /มุมมองตาราง/ });
   const cardToggle = page.getByRole('button', { name: /มุมมองการ์ด/ });
@@ -339,6 +341,8 @@ test('Dual-View: สลับระหว่างมุมมอง Table แ�
 });
 
 test('Card View: แสดงข้อมูล Priority, Status, และ Milestone Progress สอดคล้องกับ Table View', async ({ page }) => {
+  // ปุ่มแก้ไข/ลบโปรเจกต์ต้องทำโดยเจ้าของหรือ ADMIN (baseline) — ใช้ ADMIN emp-008
+  await switchUser(page, 'emp-008');
   // สลับไปยัง Card View
   const cardToggle = page.getByRole('button', { name: /มุมมองการ์ด/ });
   await cardToggle.click();
@@ -499,6 +503,8 @@ test('Project Workspace: Overview ใช้งานได้บนหน้า�
 });
 
 test('Project Workspace: ใช้ข้อมูลจริงใน Header และเปิด Project Edit modal เดิม', async ({ page }) => {
+  // โปรเจกต์ 5 เป็นเจ้าของโดย emp-008 — การแก้ไขต้องทำโดยเจ้าของหรือ ADMIN (baseline)
+  await switchUser(page, 'emp-008');
   await openWorkspaceProject(page, 5);
 
   const header = page.locator('.project-detail-header');

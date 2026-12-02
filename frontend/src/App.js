@@ -118,10 +118,12 @@ function RoutedApplication() {
             <Route
               path="settings"
               element={
-                <PlaceholderPage
-                  title="ตั้งค่าระบบ"
-                  description="การตั้งค่าโปรไฟล์ผู้ใช้งาน การแจ้งเตือน และการเชื่อมต่อฐานข้อมูล"
-                />
+                <RequireAdmin>
+                  <PlaceholderPage
+                    title="ตั้งค่าระบบ"
+                    description="การตั้งค่าระบบและการเชื่อมต่อฐานข้อมูล"
+                  />
+                </RequireAdmin>
               }
             />
             <Route path="about" element={<About />} />
