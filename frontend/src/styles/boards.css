@@ -17,7 +17,17 @@
 .boards-section-count { font-size: 0.85rem; color: var(--muted); }
 
 .boards-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(250px, 1fr)); gap: 0.75rem; }
-.board-card { display: block; border: 1px solid #E2E8F0; border-radius: 10px; padding: 0.75rem; background: #fff; cursor: pointer; text-decoration: none; transition: box-shadow 0.15s, border-color 0.15s; }
+/* The open button and the owner-only Delete button are siblings; without this wrapper the delete
+   control would have to be nested inside a button (invalid HTML and unreliable click handling). */
+.board-card-wrap { position: relative; display: flex; min-width: 0; }
+.board-card-wrap-invalid { cursor: not-allowed; }
+.board-card { flex: 1 1 auto; min-width: 0; display: block; border: 1px solid #E2E8F0; border-radius: 10px; padding: 0.75rem; background: #fff; cursor: pointer; text-decoration: none; transition: box-shadow 0.15s, border-color 0.15s; }
+.board-card-delete { position: absolute; top: 0.6rem; right: 0.6rem; z-index: 2; width: 28px; height: 28px; display: inline-flex; align-items: center; justify-content: center; background: rgba(255,255,255,0.94); color: #94A3B8; border: 1px solid #E2E8F0; border-radius: 8px; cursor: pointer; opacity: 0.75; transition: opacity 0.12s, background 0.12s, color 0.12s, border-color 0.12s; }
+/* Always reachable (touch devices have no hover); emphasis rises on hover/focus. */
+.board-card-wrap:hover .board-card-delete,
+.board-card-delete:focus-visible { opacity: 1; color: var(--red); border-color: #FECACA; }
+.board-card-delete:hover { background: #FEF2F2; border-color: var(--red); color: var(--red); }
+.boards-modal-text { color: var(--muted); line-height: 1.6; }
 .board-card:hover { border-color: var(--blue); box-shadow: 0 4px 12px rgba(27,79,160,0.08); }
 .board-card-preview { height: 110px; border-radius: 8px; background: #F1F5F9; display: flex; align-items: center; justify-content: center; margin-bottom: 0.6rem; }
 .board-card-preview-icon { width: 30px; height: 30px; color: #64748B; }
@@ -29,6 +39,9 @@
 .board-card-project { color: var(--muted); }
 .board-card-project-none { color: #94A3B8; font-style: italic; }
 .board-card-updated { font-size: 0.75rem; color: #94A3B8; }
+/* บอร์ดที่ id ในหน่วยความจำใช้เปิดไม่ได้ — แสดงได้แต่กดเข้าไม่ได้ (ห้ามสร้างลิงก์ /boards/undefined) */
+.board-card-invalid { opacity: 0.6; cursor: not-allowed; }
+.board-card-invalid:hover { border-color: #E2E8F0; box-shadow: none; }
 
 .boards-empty { display: flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 2rem; color: #94A3B8; }
 .boards-empty-icon { width: 40px; height: 40px; color: #94A3B8; opacity: 0.6; }
@@ -49,7 +62,60 @@
 .board-canvas-mode .app-menu-toggle { display: none !important; }
 
 /* ── แคนวาสเต็มจอ ─────────────────────────────────────────────── */
-.board-canvas-shell { width: 100vw; height: 100vh; min-height: 100vh; background: #FAFAFA; overflow: hidden; position: relative; z-index: 200; }
+/* `100vw` กว้างกว่าพื้นที่ใช้งานจริงเพราะไม่นับ scrollbar ของหน้า — ทำให้เกิด scroll แนวนอน
+   ใช้ 100% ของพื้นที่ที่มีแล้วชดเชย padding ของ .app-main ด้วย margin ติดลบ (แบบเดียวกับ .project-detail)
+   เพื่อให้ขอบแคนวาสชิดขอบจอพอดีทั้ง 1280 / 768 / 390 */
+.board-canvas-shell { width: auto; height: 100vh; min-height: 100vh; background: #FAFAFA; overflow: hidden; position: relative; z-index: 200; }
+.app-main > .board-canvas-shell { margin: -24px -28px; }
+@media (max-width: 991px) {
+  .app-main > .board-canvas-shell { margin: -16px; }
+}
+/* แคนวาสไม่ให้หน้าเลื่อนได้เลย — กัน scrollbar ที่ทำให้เกิดช่องว่าง/ล้นแนวนอน */
+html.board-canvas-mode.board-no-scroll { overflow: hidden; }
+html.board-canvas-mode.board-no-scroll,
+html.board-canvas-mode.board-no-scroll body { height: 100%; overflow: hidden; }
+
+/* ปุ่มออกจากบอร์ด — มองเห็นชัด บอกปลายทางใน title */
+.board-exit-btn { display: inline-flex; align-items: center; gap: 0.25rem; background: #F4F4F5; border: 1px solid #E4E4E7; color: #27272A; font-size: 0.75rem; font-weight: 700; padding: 0.3rem 0.55rem; border-radius: 10px; cursor: pointer; white-space: nowrap; }
+.board-exit-btn:hover { background: #FAFAFA; border-color: var(--blue); color: var(--blue); }
+.board-exit-btn:focus-visible { outline: 2px solid var(--blue); outline-offset: 2px; }
+.board-exit-label { line-height: 1; }
+@media (max-width: 600px) {
+  .board-exit-label { display: none; }
+}
+
+/* ── สถานะไม่พบบอร์ด ──────────────────────────────────────────── */
+.board-not-found-shell { display: flex; align-items: center; justify-content: center; padding: 1.5rem; }
+.board-not-found-card { background: #fff; border: 1px solid #E4E4E7; border-radius: 20px; padding: 2rem; max-width: 420px; width: 100%; text-align: center; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.08), 0 4px 6px -4px rgba(0,0,0,0.08); }
+.board-not-found-icon { width: 52px; height: 52px; border-radius: 16px; background: var(--blue-tint); color: var(--blue); display: inline-flex; align-items: center; justify-content: center; margin-bottom: 0.75rem; }
+.board-not-found-title { font-size: 1.1rem; font-weight: 700; color: #18181B; margin: 0 0 0.35rem; }
+.board-not-found-text { font-size: 0.85rem; color: #71717A; margin: 0 0 0.35rem; line-height: 1.5; }
+.board-not-found-id { font-size: 0.72rem; color: #A1A1AA; margin: 0 0 1rem; font-family: monospace; word-break: break-all; }
+.board-not-found-actions { display: flex; flex-direction: column; gap: 0.5rem; margin-top: 1rem; }
+.board-not-found-primary { display: inline-flex; align-items: center; justify-content: center; gap: 0.3rem; background: var(--blue); border: 1px solid var(--blue); color: #fff; font-size: 0.8rem; font-weight: 700; padding: 0.55rem 1rem; border-radius: 10px; cursor: pointer; }
+.board-not-found-primary:hover { background: var(--blue-hover); }
+.board-not-found-secondary { background: transparent; border: 1px solid #E4E4E7; color: #52525B; font-size: 0.8rem; font-weight: 600; padding: 0.5rem 1rem; border-radius: 10px; cursor: pointer; }
+.board-not-found-secondary:hover { background: #FAFAFA; border-color: #D4D4D8; }
+
+/* เคอร์เซอร์ตามเครื่องมือ — ทำให้เห็นชัดว่ากำลังวาดอยู่ */
+.board-viewport-tool-draw { cursor: crosshair; }
+/*
+ * Hand cursors as SVG data URIs. Native `grab`/`grabbing` render differently on every OS and the
+ * fallback pointer icon pointed the wrong way, so the app ships its own: a conventional pointing hand
+ * (fingers stacked, index extended to the left) for select, an open palm for the hand tool / Space,
+ * and a closed fist while panning. Each rule keeps a keyword fallback for browsers that reject SVG
+ * cursors, and the hotspot sits on the fingertip so the click lands where the user expects.
+ */
+.board-viewport.board-viewport-tool-select { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M11 3c1.1 0 2 .9 2 2v7h1V5c0-1.1.9-2 2-2s2 .9 2 2v7h1V7c0-1.1.9-2 2-2s2 .9 2 2v6h1v-2c0-1.1.9-2 2-2s2 .9 2 2v9c0 4.4-3.6 8-8 8h-4c-2.6 0-5-1.3-6.4-3.5L6 17.4c-.6-1-.3-2.3.7-2.9s2.3-.3 2.9.7L11 17V5c0-1.1.9-2 2-2z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 11 3, default; }
+.board-viewport.board-viewport-tool-pan { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M9 14V9a2.2 2.2 0 0 1 4.4 0V6a2.2 2.2 0 0 1 4.4 0v2a2.2 2.2 0 0 1 4.4 0v3a2.2 2.2 0 0 1 4.4 0v7c0 5-4 9-9 9h-2.4c-2.7 0-5.2-1.3-6.8-3.5L4.9 19a2.2 2.2 0 0 1 3.4-2.8L9 17.5V14z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 8, grab; }
+/* While Space is held the whole surface behaves as the hand tool, including object hit areas. */
+.board-viewport.board-viewport-space-pan { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M9 14V9a2.2 2.2 0 0 1 4.4 0V6a2.2 2.2 0 0 1 4.4 0v2a2.2 2.2 0 0 1 4.4 0v3a2.2 2.2 0 0 1 4.4 0v7c0 5-4 9-9 9h-2.4c-2.7 0-5.2-1.3-6.8-3.5L4.9 19a2.2 2.2 0 0 1 3.4-2.8L9 17.5V14z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 8, grab; }
+.board-viewport.board-viewport-space-pan * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M9 14V9a2.2 2.2 0 0 1 4.4 0V6a2.2 2.2 0 0 1 4.4 0v2a2.2 2.2 0 0 1 4.4 0v3a2.2 2.2 0 0 1 4.4 0v7c0 5-4 9-9 9h-2.4c-2.7 0-5.2-1.3-6.8-3.5L4.9 19a2.2 2.2 0 0 1 3.4-2.8L9 17.5V14z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 8, grab !important; }
+/* Applied inline while a Space-pan drag is in progress: closed fist, and never left stuck after a
+   release outside the window because pointerup/blur always clear it. */
+.board-viewport.board-viewport-space-pan.is-grabbing { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M8 15v-3a2.2 2.2 0 0 1 4.4 0v1.5-2.5a2.2 2.2 0 0 1 4.4 0v2-3.5a2.2 2.2 0 0 1 4.4 0v3-1.5a2.2 2.2 0 0 1 4.4 0v7.5c0 4.5-3.6 8-8 8h-3.2c-2.6 0-5-1.2-6.6-3.3L5.1 19a2.2 2.2 0 0 1 3.4-2.8L10 18v-3z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 12, grabbing !important; }
+.board-viewport.board-viewport-space-pan.is-grabbing * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M8 15v-3a2.2 2.2 0 0 1 4.4 0v1.5-2.5a2.2 2.2 0 0 1 4.4 0v2-3.5a2.2 2.2 0 0 1 4.4 0v3-1.5a2.2 2.2 0 0 1 4.4 0v7.5c0 4.5-3.6 8-8 8h-3.2c-2.6 0-5-1.2-6.6-3.3L5.1 19a2.2 2.2 0 0 1 3.4-2.8L10 18v-3z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 12, grabbing !important; }
+.board-viewport.is-panning, .board-viewport.is-panning * { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M8 15v-3a2.2 2.2 0 0 1 4.4 0v1.5-2.5a2.2 2.2 0 0 1 4.4 0v2-3.5a2.2 2.2 0 0 1 4.4 0v3-1.5a2.2 2.2 0 0 1 4.4 0v7.5c0 4.5-3.6 8-8 8h-3.2c-2.6 0-5-1.2-6.6-3.3L5.1 19a2.2 2.2 0 0 1 3.4-2.8L10 18v-3z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 12, grabbing !important; }
 
 /* ซ่อนแถบของ Layout ที่มากับหน้าเมื่อเปิดบอร์ดเต็มจอ (rule ของ .app-shell อยู่ด้านบน) */
 
@@ -79,7 +145,7 @@
 .board-badge { font-size: 0.68rem; padding: 0.1rem 0.45rem; border-radius: 999px; background: #F1F5F9; color: #64748B; margin-left: auto; }
 .board-badge-active { background: var(--blue-tint); color: var(--blue); font-weight: 700; }
 .board-sep { width: 1px; background: #E4E4E7; height: 18px; margin: 0 0.35rem; }
-.board-sep-v { width: 1px; background: #CBD5E1; height: 16px; }
+.board-sep-v { width: 1px; background: #E5E7EB; height: 16px; }
 
 .board-project-pill { font-size: 0.8rem; font-weight: 600; color: var(--blue); padding: 0.2rem 0.55rem; border: 1px solid rgba(27,79,160,0.35); border-radius: 6px; background: var(--blue-tint); white-space: nowrap; }
 
@@ -98,13 +164,12 @@
 .board-dock-btn-active { background: #2563EB; color: #fff; }
 .board-dock-btn-delete { color: #FCA5A5; }
 .board-dock-btn-delete:hover { background: #FEE2E2; color: var(--red); }
-.board-tool-flyout { position: absolute; left: 70px; top: 80px; width: 240px; background: #fff; border: 1px solid #E4E4E7; border-radius: 16px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); z-index: 45; overflow-y: auto; padding: 0.875rem; }
+.board-tool-flyout { pointer-events: none; position: fixed; left: 84px; top: 160px; width: 240px; max-height: calc(100vh - 180px); background: #fff; border: 1px solid #E4E4E7; border-radius: 16px; box-shadow: 0 25px 50px -12px rgba(0,0,0,0.25); z-index: 45; overflow-y: auto; padding: 0.875rem; }
 .board-flyout-panel { display: flex; flex-direction: column; gap: 0.6rem; }
-.board-flyout-header { display: flex; justify-content: space-between; align-items: center; padding-bottom: 0.4rem; border-bottom: 1px solid #F1F5F9; }
-.board-flyout-title { font-size: 0.85rem; font-weight: 700; color: #334155; }
-.board-flyout-caption { font-size: 0.75rem; color: #64748B; }
-.board-flyout-done { background: transparent; border: 1px solid #CBD5E1; color: #475569; padding: 0.18rem 0.5rem; border-radius: 4px; font-size: 0.8rem; cursor: pointer; }
-.board-flyout-done:hover { background: #F8FAFC; color: var(--blue); }
+.board-flyout-header { display: flex; justify-content: space-between; align-items: flex-start; gap: 0.5rem; padding-bottom: 0.5rem; border-bottom: 1px solid #F1F5F9; }
+.board-flyout-header > div { display: flex; flex-direction: column; gap: 0.1rem; min-width: 0; }
+.board-flyout-title { display: block; font-size: 0.85rem; font-weight: 700; color: #334155; }
+.board-flyout-caption { display: block; font-size: 0.7rem; line-height: 1.35; color: #64748B; }
 
 .board-sticky-color-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.4rem; }
 .board-sticky-color-btn { width: 100%; aspect-ratio: 1; border-radius: 8px; border: none; cursor: pointer; box-shadow: 0 1px 1px rgba(0,0,0,0.06); }
@@ -115,40 +180,73 @@
 .board-flyout-item:hover { background: #F1F5F9; border-color: var(--blue); }
 .board-flyout-item-head { margin: 0 0 0.15rem 0; font-size: 0.85rem; }
 .board-flyout-item-sub { font-size: 0.7rem; color: #64748B; margin: 0; }
-.board-shape-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 0.4rem; }
-.board-shape-btn { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0.5rem; cursor: pointer; text-align: left; font-size: 0.8rem; color: #334155; }
-.board-shape-btn:hover { background: #F1F5F9; border-color: var(--blue); }
-.board-shape-preview { width: 32px; height: 32px; border: 2px solid #334155; border-radius: 6px; margin-bottom: 0.25rem; display: inline-block; }
-.board-shape-rect { border-radius: 6px; }
-.board-shape-rounded { border-radius: 12px; }
+.board-shape-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+/* Shape text lives on the shape item. The app does not load Tailwind, so centring is done here rather
+   than with utility classes; an explicit double-click swaps the label for an input.
+   These `board-shape-body-*` names are deliberately distinct from the `.board-shape-*` picker icons so
+   canvas geometry can never leak into the flyout previews (or the other way round). */
+.board-canvas-item.board-shape-body { display: flex; align-items: center; justify-content: center; padding: 0.75rem; background: #fff; border: 2px solid #27272A; box-shadow: 0 1px 2px rgba(24,24,27,0.06); border-radius: 4px; }
+.board-canvas-item.board-shape-body-rounded { border-radius: 1rem; }
+.board-canvas-item.board-shape-body-circle { border-radius: 50%; }
+/* Diamond: the box is clipped to a diamond, and a pseudo-element draws the outline that the clip
+   would otherwise cut away. Text stays centred in the original box. */
+.board-canvas-item.board-shape-body-diamond { border: none; background: #fff; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.board-canvas-item.board-shape-body-diamond::before { content: ''; position: absolute; inset: 0; border: 2px solid #27272A; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); pointer-events: none; }
+.board-shape-label { display: block; max-width: 100%; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; pointer-events: none; }
+.board-shape-input { width: 100%; max-width: 100%; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); background: transparent; border: none; outline: none; padding: 0; }
+/* Icon-only: accessible names/tooltips live on the button, so no visible caption is needed. */
+.board-shape-btn { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0.5rem; cursor: pointer; display: flex; align-items: center; justify-content: center; min-height: 44px; color: #334155; }
+.board-shape-btn:hover, .board-shape-btn:focus-visible { background: #F1F5F9; border-color: var(--blue); }
+.board-shape-preview { width: 28px; height: 28px; border: 2px solid #334155; border-radius: 6px; display: inline-block; flex-shrink: 0; }
+.board-shape-rect { border-radius: 4px; }
+/* A card is a wide rounded rectangle, a circle is equal-sided — they must not read as the same icon. */
+.board-shape-rounded { width: 30px; height: 22px; border-radius: 8px; }
 .board-shape-circle { border-radius: 50%; }
-.board-shape-diamond { width: 0; height: 0; border-style: solid; border-width: 16px 16px 0 16px; border-color: #334155 transparent transparent transparent; margin-bottom: 0.25rem; }
-.board-shape-connector { width: 100%; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 8px; padding: 0.5rem 0.75rem; cursor: pointer; font-size: 0.8rem; color: #334155; display: flex; align-items: center; gap: 0.5rem; margin-top: 0.2rem; }
+.board-shape-diamond { width: 24px; height: 24px; border: none; background: #334155; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
+.board-shape-connector { width: 100%; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 8px; padding: 0.5rem 0.75rem; cursor: pointer; font-size: 0.8rem; color: #334155; display: flex; align-items: center; justify-content: center; gap: 0.4rem; margin-top: 0.3rem; white-space: nowrap; }
+.board-shape-connector-icon { width: 16px; height: 16px; flex-shrink: 0; }
 .board-shape-connector:hover { background: #F1F5F9; border-style: solid; }
 .board-sticker-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
 .board-sticker-btn { width: 100%; aspect-ratio: 1; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-direction: column; font-size: 0.7rem; color: #475569; gap: 0.2rem; }
 .board-sticker-btn:hover { background: #F1F5F9; border-color: var(--blue); }
 .board-sticker-svg, .board-sticker-icon { width: 20px; height: 20px; }
-.board-pen-colors, .board-pen-widths { display: flex; gap: 0.35rem; flex-wrap: wrap; }
-.board-pen-color { width: 24px; height: 24px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.1); }
-.board-pen-color-active { transform: scale(1.12); box-shadow: 0 0 0 3px var(--blue); }
-.board-pen-width { background: #F8FAFC; border: 1px solid #CBD5E1; color: #475569; font-size: 0.75rem; padding: 0.2rem 0.45rem; border-radius: 4px; cursor: pointer; }
-.board-pen-width-active { background: var(--blue); color: #fff; border-color: var(--blue); }
+.board-pen-section { display: flex; flex-direction: column; gap: 0.3rem; }
+.board-pen-label { font-size: 0.7rem; font-weight: 700; color: #71717A; text-transform: uppercase; letter-spacing: 0.04em; }
+.board-pen-colors, .board-pen-widths, .board-pen-styles { display: flex; gap: 0.35rem; flex-wrap: wrap; }
+.board-pen-color-picker { width: 40px; height: 40px; padding: 2px; border: 1px solid #E4E4E7; border-radius: 8px; background: #fff; cursor: pointer; }
+.board-pen-color-value { font-size: 0.72rem; font-weight: 700; font-family: ui-monospace, monospace; color: #52525B; letter-spacing: 0.03em; }
+.board-pen-style { display: inline-flex; flex-direction: column; align-items: center; gap: 0.1rem; background: #F8FAFC; border: 1px solid #E4E4E7; border-radius: 8px; padding: 0.25rem 0.3rem; color: #52525B; cursor: pointer; font-size: 0.65rem; font-weight: 600; min-width: 52px; }
+.board-pen-style:hover { background: #F4F4F5; border-color: #D4D4D8; }
+.board-pen-style-active { background: var(--blue-tint); border-color: var(--blue); color: var(--blue); }
+.board-pen-style-preview { width: 40px; height: 10px; }
+.board-pen-width-row { display: flex; align-items: center; gap: 0.4rem; }
+.board-pen-step { width: 28px; height: 28px; flex-shrink: 0; display: inline-flex; align-items: center; justify-content: center; background: #F8FAFC; border: 1px solid #E4E4E7; border-radius: 8px; cursor: pointer; color: #475569; }
+.board-pen-step:hover { background: #F1F5F9; border-color: var(--blue); color: var(--blue); }
+.board-pen-step-icon { width: 16px; height: 16px; stroke: currentColor; stroke-width: 2.4; stroke-linecap: round; }
+.board-pen-width-input { width: 72px; padding: 0.28rem 0.4rem; border: 1px solid #E4E4E7; border-radius: 8px; font-size: 0.82rem; font-weight: 700; color: #334155; }
+.board-pen-width-input:focus { outline: none; border-color: var(--blue); box-shadow: 0 0 0 2px var(--blue-tint); }
+.board-pen-width-range { font-size: 0.65rem; color: #A1A1AA; }
+.board-pen-preview { border-top: 1px solid #F1F5F9; padding-top: 0.4rem; display: flex; flex-direction: column; gap: 0.1rem; }
+.board-pen-preview-svg { width: 100%; height: 24px; overflow: visible; }
+.board-pen-preview-caption { font-size: 0.65rem; color: #A1A1AA; text-align: center; }
 
 /* แถบเครื่องมือเมื่อเลือก - ตรงกลางด้านบนตามอ้างอิง */
-.board-selection-bar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; border-radius: 12px; padding: 0.375rem 0.75rem; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); z-index: 55; display: inline-flex; align-items: center; gap: 0.5rem; }
-.board-selection-count { font-size: 0.8rem; font-weight: 700; color: var(--ink); }
+.board-selection-bar { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; border-radius: 16px; padding: 0.375rem 0.75rem; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); z-index: 40; display: inline-flex; align-items: center; gap: 0.5rem; }
+.board-selection-count { font-size: 0.75rem; font-weight: 700; color: #3F3F46; }
 .board-selection-colors { display: flex; gap: 0.25rem; }
-.board-selection-color { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.08); }
-.board-selection-action { background: transparent; border: none; cursor: pointer; padding: 0.25rem 0.5rem; border-radius: 6px; font-size: 0.75rem; font-weight: 600; color: #475569; white-space: nowrap; }
-.board-selection-action:hover { background: #F1F5F9; color: var(--blue); }
-.board-selection-action-delete { color: #EF4444; }
-.board-selection-action-delete:hover { background: #FEF2F2; color: #DC2626; }
+.board-selection-color { width: 20px; height: 20px; border-radius: 50%; border: 2px solid #fff; cursor: pointer; box-shadow: 0 1px 2px rgba(0,0,0,0.08); transition: transform 0.12s ease; }
+.board-selection-color:hover { transform: scale(1.1); }
+.board-selection-action { padding: 0.5rem 0.25rem; border-radius: 6px; font-size: 0.75rem; font-weight: 600; color: #3F3F46; white-space: nowrap; cursor: pointer; }
+.board-selection-action:hover { background: #F3F4F6; color: #18181B; }
+.board-selection-action-delete { color: #C42032; }
+.board-selection-action-delete:hover { background: #FCE7F3; color: #C42032; }
+.board-selection-action-group { color: #2563EB; }
+.board-selection-action-group:hover { background: #EFF6FF; color: #2563EB; }
 
 /* Banner โหมดเชื่อมลูกศร - ตรงกลางด้านบน bg blue ตามอ้างอิง */
-.board-connector-banner { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: #2563EB; color: #fff; border-radius: 12px; padding: 0.5rem 1rem; font-size: 0.85rem; z-index: 60; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1); display: inline-flex; align-items: center; gap: 0.7rem; }
-.board-connector-cancel { background: transparent; border: 1px solid rgba(255,255,255,0.4); color: #fff; padding: 0.15rem 0.5rem; border-radius: 4px; font-size: 0.8rem; cursor: pointer; }
-.board-connector-cancel:hover { background: rgba(255,255,255,0.1); }
+.board-connector-banner { position: fixed; top: 64px; left: 50%; transform: translateX(-50%); background: #2563EB; color: #fff; border-radius: 16px; padding: 1rem 0.5rem; font-size: 0.75rem; font-weight: 600; z-index: 40; box-shadow: 0 10px 15px -3px rgba(0,0,0,0.1), 0 4px 6px -4px rgba(0,0,0,0.1); display: inline-flex; align-items: center; gap: 0.75rem; }
+.board-connector-cancel { background: rgba(255,255,255,0.2); border: none; color: #fff; padding: 0.125rem 0.5rem; border-radius: 8px; font-size: 11px; cursor: pointer; }
+.board-connector-cancel:hover { background: rgba(255,255,255,0.3); }
 
 /* ── แคนวาส ────────────────────────────────────────────────────── */
 .board-viewport { position: absolute; inset: 0; width: 100%; height: 100%; overflow: hidden; background-color: #FAFAFA; background-image: radial-gradient(#D4D4D8 1.35px, transparent 1.35px); background-size: 24px 24px; cursor: default; touch-action: none; }
@@ -157,7 +255,7 @@
 
 .board-groups-layer, .board-items-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 .board-canvas-item { position: absolute; pointer-events: auto; user-select: none; touch-action: none; }
-.board-canvas-item.selected { outline: 2px solid var(--blue); outline-offset: 2px; box-shadow: 0 0 0 3px rgba(27,79,160,0.18); z-index: 100; }
+.board-canvas-item.selected { outline: 2px solid var(--blue); outline-offset: 2px; box-shadow: 0 0 0 3px rgba(27,79,160,0.18); }
 
 .board-group { background: rgba(244,244,245,0.72); border: 2px dashed #A1A1AA; border-radius: 14px; }
 .board-group.selected { border-style: solid; border-color: #2563EB; background: rgba(239,246,255,0.55); }
@@ -175,7 +273,7 @@
 .board-sticky.note-lavender { background: #E9D5FF; border-color: rgba(168,85,247,0.32); }
 .board-sticky.note-peach { background: #FED7AA; border-color: rgba(249,115,22,0.35); }
 .board-sticky-header { display: flex; align-items: center; justify-content: space-between; padding: 0.25rem 0.5rem; border-radius: 3px 3px 0 0; background: rgba(255,255,255,0.28); border-bottom: 1px solid rgba(0,0,0,0.04); }
-.board-sticky-line { flex: 1; height: 1px; background: rgba(0,0,0,0.12); margin-right: 0.5rem; opacity: 0.6; }
+.board-sticky-line { flex: 1; height: 1px; background: rgba(0,0,0,0.12); margin-right: 0.5rem; opacity: 0.6; pointer-events: none; }
 .board-sticky-delete { background: transparent; border: none; color: #64748B; cursor: pointer; font-size: 0.85rem; line-height: 1; padding: 0.1rem; border-radius: 3px; }
 .board-sticky-delete:hover { color: #EF4444; background: #FEF2F2; }
 .board-sticky-textarea { width: 100%; height: calc(100% - 30px); border: none; outline: none; resize: none; font-size: 0.85rem; color: #1E293B; font-family: inherit; background: transparent; padding: 0.4rem 0.5rem 0.45rem 0.5rem; line-height: 1.35; }
@@ -207,47 +305,50 @@
 #marqueeBox.hidden { display: none; }
 
 /* Bottom-right zoom + minimap - ตามอ้างอิง */
-.board-bottom-right { position: fixed; right: 14px; bottom: 14px; display: flex; align-items: flex-end; gap: 0.5rem; z-index: 55; pointer-events: none; }
+.board-bottom-right { position: fixed; right: 14px; bottom: 14px; display: flex; align-items: flex-end; gap: 0.5rem; z-index: 40; pointer-events: none; }
 .board-bottom-right * { pointer-events: auto; }
-.board-minimap-panel { background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; border-radius: 12px; width: 192px; height: 128px; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); overflow: hidden; position: relative; cursor: crosshair; padding: 0.5rem; }
+.board-minimap-panel { background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; border-radius: 16px; width: 192px; height: 128px; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); overflow: hidden; position: relative; cursor: crosshair; padding: 0.5rem; }
 .board-minimap-panel.hidden { display: none; }
-.board-minimap-header { position: absolute; top: 6px; left: 8px; right: 8px; display: flex; justify-content: space-between; font-size: 10px; font-weight: 700; color: #71717A; text-transform: uppercase; letter-spacing: 0.05em; pointer-events: none; z-index: 10; }
-.board-minimap-count { font-weight: 500; color: #71717A; font-size: 10px; text-transform: none; }
-.board-minimap-body { position: relative; width: 100%; height: 100%; background: rgba(244,244,245,0.8); border-radius: 8px; border: 1px solid rgba(228,228,231,0.7); overflow: hidden; }
+.board-minimap-header { display: flex; justify-content: space-between; font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #A1A1AA; margin-bottom: 0.25rem; }
+.board-minimap-label { font-size: 9px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #A1A1AA; }
+.board-minimap-count { font-weight: 700; color: #A1A1AA; font-size: 9px; text-transform: uppercase; }
+.board-minimap-body { position: relative; width: 100%; height: 96px; background: rgba(244,244,245,0.8); border-radius: 8px; border: 1px solid rgba(228,228,231,0.7); overflow: hidden; }
 .board-minimap-objects { position: absolute; top: 0; left: 0; width: 100%; height: 100%; }
 .board-minimap-object { position: absolute; border-radius: 2px; opacity: 0.7; pointer-events: none; }
 .board-minimap-viewport-rect { position: absolute; border: 2px solid #2563EB; background: rgba(59,130,246,0.1); border-radius: 2px; box-sizing: border-box; pointer-events: none; }
-.board-fit-btn { width: 40px; height: 40px; border-radius: 12px; background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; color: #3F3F46; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); }
+.board-fit-btn { width: 40px; height: 40px; border-radius: 16px; background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; color: #3F3F46; cursor: pointer; display: inline-flex; align-items: center; justify-content: center; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); }
 .board-fit-btn:hover { background: #FAFAFA; color: #18181B; }
-.board-zoom-pill { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 12px; border: 1px solid #E4E4E7; background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); padding: 0.375rem 0.5rem; height: 40px; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); }
-.board-zoom-pill .board-icon-btn { width: 28px; height: 28px; border-radius: 6px; background: transparent; border: none; color: #52525B; cursor: pointer; font-size: 0.85rem; display: inline-flex; align-items: center; justify-content: center; }
+.board-zoom-pill { display: inline-flex; align-items: center; gap: 0.25rem; border-radius: 16px; border: 1px solid #E4E4E7; background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); padding: 0.375rem 0.5rem; height: 40px; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); }
+.board-zoom-pill .board-icon-btn { width: 28px; height: 28px; border-radius: 8px; background: transparent; border: none; color: #52525B; cursor: pointer; font-size: 0.85rem; display: inline-flex; align-items: center; justify-content: center; padding: 0.375rem; }
 .board-zoom-pill .board-icon-btn:hover { background: #F4F4F5; color: #18181B; }
-.board-zoom-label { width: 56px; height: 28px; background: transparent; border: none; color: #3F3F46; font-size: 0.75rem; font-weight: 700; text-align: center; border-radius: 6px; cursor: pointer; }
+.board-zoom-label { min-width: 44px; height: 28px; padding: 0.25rem 0.375rem; background: transparent; border: none; color: #27272A; font-size: 0.75rem; font-weight: 700; font-variant-numeric: tabular-nums; text-align: center; border-radius: 8px; cursor: pointer; }
+.board-zoom-label:hover { background: #F4F4F5; }
 
 /* Right drawer - แคบ โค้ง มีระยะขอบ ตามอ้างอิง */
-.board-right-drawer { position: fixed; top: 64px; right: 14px; bottom: 64px; width: 320px; background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; border-radius: 12px; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); z-index: 50; display: flex; flex-direction: column; transform: translateX(100%); transition: transform 0.25s ease; overflow: hidden; }
+.board-right-drawer { position: fixed; top: 64px; right: 14px; bottom: 64px; width: 320px; background: rgba(255,255,255,0.96); backdrop-filter: blur(8px); border: 1px solid #E4E4E7; border-radius: 16px; box-shadow: 0 4px 16px -2px rgba(24,24,27,0.08), 0 1px 3px rgba(24,24,27,0.04); z-index: 40; display: flex; flex-direction: column; transform: translateX(100%); transition: transform 0.25s ease; overflow: hidden; }
 .board-right-drawer:not(.hidden) { transform: translateX(0); }
-.board-drawer-header { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; border-bottom: 1px solid #E2E8F0; background: #F8FAFC; flex-shrink: 0; }
-.board-drawer-title { font-size: 0.95rem; font-weight: 700; color: var(--ink); margin: 0; }
-.board-drawer-close { background: transparent; border: none; cursor: pointer; color: #64748B; padding: 0.2rem; border-radius: 4px; }
-.board-drawer-close:hover { background: #F1F5F9; color: var(--red); }
-.board-drawer-body { overflow-y: auto; flex: 1; padding: 0.9rem 1rem; }
-.board-outline-body { display: flex; flex-direction: column; gap: 0.35rem; }
-.board-outline-empty { font-size: 0.85rem; color: #94A3B8; text-align: center; padding-top: 1rem; }
-.board-outline-list { display: flex; flex-direction: column; gap: 0.25rem; }
-.board-outline-entry { width: 100%; text-align: left; background: transparent; border: none; cursor: pointer; padding: 0.45rem 0.6rem; border-radius: 6px; font-size: 0.85rem; color: #334155; display: flex; justify-content: space-between; align-items: center; }
-.board-outline-entry:hover { background: #F8FAFC; color: var(--blue); }
-.board-outline-tag { font-size: 0.68rem; font-weight: 700; padding: 0.08rem 0.4rem; border-radius: 4px; background: #E2E8F0; color: #475569; text-transform: uppercase; letter-spacing: 0.05em; }
-.board-comments-list { display: flex; flex-direction: column; gap: 0.55rem; margin-bottom: 1rem; max-height: 42vh; overflow-y: auto; padding-right: 0.3rem; }
-.board-comment-entry { padding: 0.5rem; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; }
-.board-comment-meta { display: flex; justify-content: space-between; font-size: 0.7rem; color: #64748B; margin-bottom: 0.2rem; }
-.board-comment-author { font-weight: 700; color: var(--ink); }
-.board-comment-text { font-size: 0.85rem; color: #334155; margin: 0; line-height: 1.4; }
-.board-comment-form { display: flex; gap: 0.45rem; margin-top: 0.4rem; flex-shrink: 0; }
-.board-comment-input { flex: 1; padding: 0.45rem 0.65rem; border: 1px solid #CBD5E1; border-radius: 8px; font-size: 0.85rem; outline: none; }
-.board-comment-input:focus { border-color: var(--blue); }
-.board-comment-post { background: var(--blue); border: none; color: #fff; padding: 0.45rem 0.9rem; border-radius: 8px; font-weight: 600; font-size: 0.85rem; cursor: pointer; }
-.board-comment-post:hover { background: var(--blue-hover); }
+.board-drawer-header { display: flex; justify-content: space-between; align-items: center; padding: 0.75rem 1rem; border-bottom: 1px solid rgba(228,228,231,0.8); background: transparent; flex-shrink: 0; }
+.board-drawer-title { font-size: 0.75rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; color: #27272A; margin: 0; }
+.board-drawer-close { background: transparent; border: none; cursor: pointer; color: #A1A1AA; padding: 0.25rem; border-radius: 8px; display: inline-flex; align-items: center; justify-content: center; }
+.board-drawer-close:hover { background: #F4F4F5; color: #27272A; }
+.board-drawer-body { overflow-y: auto; flex: 1; padding: 0.75rem; display: flex; flex-direction: column; min-height: 0; }
+.board-outline-body { display: flex; flex-direction: column; gap: 0.375rem; overflow-y: auto; padding: 0.75rem; flex: 1; min-height: 0; }
+.board-outline-empty { font-size: 0.75rem; color: #A1A1AA; text-align: center; padding: 2rem 0; }
+.board-outline-list { display: flex; flex-direction: column; gap: 0.375rem; }
+.board-outline-entry { width: 100%; text-align: left; background: transparent; border: none; cursor: pointer; padding: 0.625rem; border-radius: 12px; font-size: 0.75rem; color: #27272A; display: flex; justify-content: space-between; align-items: center; gap: 0.5rem; transition: background-color 0.15s; }
+.board-outline-entry:hover { background: #F4F4F5; }
+.board-outline-label { font-weight: 600; color: #27272A; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.board-outline-tag { font-size: 10px; font-weight: 700; text-transform: uppercase; padding: 0.125rem 0.375rem; border-radius: 4px; background: rgba(228,228,231,0.7); color: #52525B; flex-shrink: 0; }
+.board-comments-list { display: flex; flex-direction: column; gap: 0.625rem; flex: 1; overflow-y: auto; padding: 0.75rem; min-height: 0; }
+.board-comment-entry { padding: 0.625rem; background: #FAFAFA; border: 1px solid rgba(228,228,231,0.8); border-radius: 12px; }
+.board-comment-meta { display: flex; justify-content: space-between; font-size: 10px; color: #A1A1AA; margin-bottom: 0.25rem; }
+.board-comment-author { font-weight: 700; color: #27272A; }
+.board-comment-text { font-size: 0.75rem; color: #3F3F46; margin: 0; line-height: 1.4; }
+.board-comment-form { display: flex; gap: 0.375rem; flex-shrink: 0; padding: 0.75rem; border-top: 1px solid rgba(228,228,231,0.8); background: rgba(250,250,250,0.6); }
+.board-comment-input { flex: 1; padding: 0.375rem 0.75rem; border: 1px solid #E4E4E7; border-radius: 12px; font-size: 0.75rem; background: #fff; outline: none; }
+.board-comment-input:focus { border-color: #2563EB; }
+.board-comment-post { background: #18181B; border: none; color: #fff; padding: 0.375rem 0.75rem; border-radius: 12px; font-weight: 600; font-size: 0.75rem; cursor: pointer; }
+.board-comment-post:hover { background: #27272A; }
 
 /* Modals inside canvas */
 .board-modal-overlay { position: fixed; inset: 0; background: rgba(15,23,42,0.4); display: flex; align-items: center; justify-content: center; z-index: 200; backdrop-filter: blur(2px); }
@@ -261,6 +362,10 @@
 .board-modal-cancel:hover { background: #F8FAFC; }
 .board-modal-save { background: var(--blue); border: none; color: #fff; padding: 0.45rem 1rem; border-radius: 6px; font-weight: 600; font-size: 0.9rem; cursor: pointer; }
 .board-modal-save:hover { background: var(--blue-hover); }
+/* ปุ่มลบต้องต่างจากปุ่มปกติชัดเจน — เป็นการกระทำที่ย้อนกลับไม่ได้ */
+.board-modal-danger { background: var(--red); }
+.board-modal-danger:hover { background: #B01B2E; }
+.board-delete-text { font-size: 0.85rem; color: #52525B; line-height: 1.55; margin: 0; }
 .board-modal-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 1rem; }
 .board-modal-close { background: transparent; border: none; cursor: pointer; font-size: 1.2rem; color: #64748B; line-height: 1; padding: 0; }
 .board-modal-close:hover { color: var(--red); }
@@ -283,3 +388,34 @@
 .hidden { display: none !important; }
 
 .project-detail-link-btn { color: var(--blue); text-decoration: underline; font-size: 0.85rem; display: inline-flex; align-items: center; gap: 0.3rem; }
+
+/* ── จอแคบ (มือถือ ~390px / แท็บเล็ตแนวตั้ง) ─────────────────────────────────
+   เดิมแถบค้นหา + ตัวกรองโปรเจกต์มี min-width รวมกัน ~480px และไม่ตัดบรรทัด ทำให้หน้า
+   หน้ารวมบอร์ดกว้างเกินจอ (390 → 540px) และปุ่มเชื่อมโยงโปรเจกต์บนแคนวาสหลุดออกนอกจอ
+   (อยู่ที่ x=441) · กติกาทั้งหมดอยู่ใน media query จึงไม่กระทบเลย์เอาต์เดสก์ท็อปที่อนุมัติแล้ว */
+@media (max-width: 640px) {
+  .boards-page { padding: 1rem; }
+  .boards-toolbar { flex-wrap: wrap; }
+  .boards-search,
+  .boards-project-filter { min-width: 0; max-width: none; flex: 1 1 100%; }
+
+  .board-top-left { right: 14px; }
+  .board-pill { max-width: 100%; flex-wrap: wrap; }
+  .board-project-pill { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+}
+
+/* ── แท็บเล็ต / จอوسط: แถบซ้ายต้องไม่ล้ำเข้าไปใต้แถบขวา ──────────────────────
+   .board-top-left เป็น fixed ที่กว้างตามเนื้อหา (ชื่อบอร์ด + ปุ่มโปรเจกต์) จึงเคยยาวไปถึง
+   x≈765 ขณะที่ .board-top-right เริ่มที่ x≈505 บนจอ 768px ทำให้ปุ่มโปรเจกต์ถูกบังและกดไม่ได้
+   จำกัดความกว้างเฉพาะช่วงที่ชนกัน และปล่อยให้ชื่อบอร์ดย่อได้แทนการดันแถบขวา
+   (>640px ยังคงเป็นแถวเดียว, >1100px มีที่ว่างพอจึงไม่ต้องจำกัด) */
+@media (min-width: 641px) and (max-width: 1100px) {
+  .board-top-left { max-width: calc(100vw - 300px); }
+  .board-pill-brand { min-width: 0; }
+  .board-title-wrap { min-width: 0; flex: 1 1 auto; }
+  .board-title-input { min-width: 0; width: 100%; }
+}
+
+/* Only interactive controls take pointer events; the panel background passes presses through to the
+   canvas so an open settings panel cannot swallow the first stroke. */
+.board-tool-flyout button, .board-tool-flyout input, .board-tool-flyout select, .board-tool-flyout textarea, .board-tool-flyout label { pointer-events: auto; }

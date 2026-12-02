@@ -124,14 +124,14 @@ test.describe('Boards canvas tools', () => {
     await page.waitForTimeout(300);
     await page.getByRole('button', { name: /สี่เหลี่ยมผืนผ้า/ }).click();
     await page.waitForTimeout(500);
-    await expect(page.locator('.board-canvas-item[class*="rounded-sm"]').first()).toBeVisible();
+    await expect(page.locator('.board-canvas-item.board-shape-body').first()).toBeVisible();
 
     // Add circle (reopen flyout)
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
     await page.getByRole('button', { name: /วงกลม/ }).click();
     await page.waitForTimeout(500);
-    await expect(page.locator('.board-canvas-item.rounded-full')).toHaveCount(1);
+    await expect(page.locator('.board-canvas-item.board-shape-body-circle')).toHaveCount(1);
 
     console.log('SHAPES TOOL PASS. Errors:', JSON.stringify(errors));
   });
@@ -904,6 +904,10 @@ test.describe('Boards canvas tools', () => {
     await page.mouse.up();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-sticky')).toHaveCount(1);
+    // Deselect so the floating selection bar doesn't cover dock color buttons
+    await page.mouse.click(700, 400);
+    await page.waitForTimeout(200);
+    await expect(page.locator('.board-selection-bar')).not.toBeVisible();
     // Place a second sticky at the canvas centre.
     await page.getByTitle('โพสต์อิท (S)').first().click();
     await page.getByTitle('Mint').first().click();

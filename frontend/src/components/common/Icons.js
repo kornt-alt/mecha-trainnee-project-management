@@ -478,3 +478,30 @@ export const List = createIcon(
   'List'
 );
 
+// 41. MapOutline (มินิแมป / แผนที่ — ชื่อ Map ชนกับ global built-in จึงเติมต่อท้าย)
+export const MapOutline = createIcon(
+  <>
+    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+    <line x1="9" y1="3" x2="9" y2="18" />
+    <line x1="15" y1="6" x2="15" y2="21" />
+  </>,
+  'MapOutline'
+);
+
+// 42. Maximize (ขยาย / พอดีจอ)
+export const Maximize = createIcon(
+  <>
+    <path d="M15 3h6v6" />
+    <path d="M9 21H3v-6" />
+    <path d="M21 3l-7 7" />
+    <path d="M3 21l7-7" />
+  </>,
+  'Maximize'
+);
+
+// 43. Minus (ลบ / ย่อ)
+export const Minus = createIcon(
+  <line x1="5" y1="12" x2="19" y2="12" />,
+  'Minus'
+);
+

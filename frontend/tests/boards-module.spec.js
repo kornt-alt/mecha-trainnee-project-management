@@ -51,9 +51,11 @@ test.describe('Boards module', () => {
     await page.getByTestId('boards-create-submit').click();
     await expect(page.getByTestId('board-canvas')).toBeVisible({ timeout: 10000 });
     await page.getByTitle(/เชื่อมโยงโปรเจกต์|Link Project/).first().click();
-    await page.getByPlaceholder(/รหัสโปรเจกต์/).fill('Rigid-FPCA-Layer1');
+    // Project relationships are chosen from the visible Projects list, not typed as a free-text id.
+    await page.getByTestId('board-link-project').selectOption('1');
     await page.getByRole('button', { name: /บันทึกลิงก์/ }).click();
     await expect(page.getByTestId('board-canvas')).toBeVisible();
+    await expect(page.getByTestId('board-project-pill')).toHaveAttribute('data-project-state', 'linked');
   });
 
   test('zoom controls present and undo/redo disabled initially', async ({ page }) => {
