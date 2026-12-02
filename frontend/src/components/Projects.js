@@ -1,6 +1,6 @@
 // frontend/src/components/Projects.js — รายการโปรเจกต์: ค้นหา + กรองสถานะ, เพิ่ม/แก้ไข (Modal), เปลี่ยนสถานะ (ผ่านเมนูแถว), ลบ
 // รองรับทั้งข้อมูลจริงจาก API และ Mock Data กลางที่เชื่อมโยงกับ Tasks เมื่อยังไม่ต่อ backend
-import { useState, useMemo, useEffect } from 'react';
+import { useState, useMemo, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import {
   Alert,
@@ -93,6 +93,10 @@ export default function Projects() {
   const [actionError, setActionError] = useState('');
   // เปิดฟอร์มแก้ไขมาจากหน้า workspace → ปิด / บันทึกแล้วพากลับไปที่เดิม (เดิมค้างอยู่หน้ารายการ)
   const [returnTo, setReturnTo] = useState(null);
+  // state นี้เป็น "ใช้ครั้งเดียว": หลังบันทึก mock state เปลี่ยน → effect นี้รันซ้ำด้วย location เดิม
+  // แล้ว replace URL ด้วย pathname เก่า ทับการนำทางกลับ workspace ที่ onSaved เพิ่งทำ
+  // จึงจำ key ของ history entry ที่ใช้ไปแล้ว (key ใหม่ทุกครั้งที่กดแก้ไข) แล้วไม่ประมวลผลซ้ำ
+  const consumedEditKeyRef = useRef(null);
 
   // Mock Mode ใช้ชุดข้อมูลกลางจาก MockDataContext (แชร์ข้ามหน้า กับ Tasks) — ไม่มี local copy อีกต่อไป
   const { projects, setProjects, tasks, deliverables, actorId } = useMockData();
@@ -100,11 +104,14 @@ export default function Projects() {
   useEffect(() => {
     const requestedId = location.state?.editProjectId;
     if (requestedId === undefined || requestedId === null) return;
+    const locationKey = location.key;
+    if (consumedEditKeyRef.current === locationKey) return; // history entry นี้ถูกประมวลผลไปแล้ว
+    consumedEditKeyRef.current = locationKey;
     const target = projects.find((project) => String(project.id) === String(requestedId));
     if (target) setEditing(target);
     setReturnTo(location.state?.returnTo || null);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, navigate, projects]);
+  }, [location.pathname, location.state, location.key, navigate, projects]);
 
   // Empty API responses do not replace the existing mock records in frontend-only mode.
   // A non-empty array is the only API result that can become the current project source.

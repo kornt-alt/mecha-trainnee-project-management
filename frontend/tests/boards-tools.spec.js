@@ -904,6 +904,10 @@ test.describe('Boards canvas tools', () => {
     await page.mouse.up();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-sticky')).toHaveCount(1);
+    // Selection bar (z-index 55) can cover the sticky flyout (z-index 45) after the sticky is dragged left.
+    // Clear selection through the real UI (click empty canvas) before the second create, then assert it is gone.
+    await page.locator('.board-viewport').click({ position: { x: 700, y: 600 } });
+    await expect(page.locator('.board-selection-bar')).toHaveCount(0);
     // Place a second sticky at the canvas centre.
     await page.getByTitle('โพสต์อิท (S)').first().click();
     await page.getByTitle('Mint').first().click();
