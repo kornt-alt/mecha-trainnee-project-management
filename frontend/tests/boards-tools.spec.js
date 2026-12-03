@@ -122,16 +122,16 @@ test.describe('Boards canvas tools', () => {
     // Open shapes flyout, add rectangle
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /สี่เหลี่ยมผืนผ้า/ }).click();
+    await page.getByTestId('shape-rect').click();
     await page.waitForTimeout(500);
-    await expect(page.locator('.board-canvas-item[class*="rounded-sm"]').first()).toBeVisible();
+    await expect(page.locator('.board-canvas-item.board-shape-body[data-shape-type="rect"]').first()).toBeVisible();
 
     // Add circle (reopen flyout)
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /วงกลม/ }).click();
+    await page.getByTestId('shape-circle').click();
     await page.waitForTimeout(500);
-    await expect(page.locator('.board-canvas-item.rounded-full')).toHaveCount(1);
+    await expect(page.locator('.board-canvas-item.board-shape-body[data-shape-type="circle"]')).toHaveCount(1);
 
     console.log('SHAPES TOOL PASS. Errors:', JSON.stringify(errors));
   });
@@ -160,7 +160,7 @@ test.describe('Boards canvas tools', () => {
     // Connector mode: open shapes flyout, then click connector button inside it
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /วาดตัวเชื่อมลูกศร/ }).click();
+    await page.getByTestId('connector-arrow').click();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-connector-banner')).toBeVisible();
 
@@ -169,7 +169,7 @@ test.describe('Boards canvas tools', () => {
     await page.waitForTimeout(300);
     await page.locator('.board-sticky').nth(1).click({ position: { x: 15, y: 15 } });
     await page.waitForTimeout(500);
-    await expect(page.locator('#connectorsLayer line')).toHaveCount(1);
+    await expect(page.locator('#connectorsLayer .board-connector')).toHaveCount(1);
 
     console.log('CONNECTORS TOOL PASS. Errors:', JSON.stringify(errors));
   });
@@ -902,10 +902,10 @@ test.describe('Boards canvas tools', () => {
     await page.mouse.up();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-sticky')).toHaveCount(1);
-    // Selection bar (z-index 55) can cover the sticky flyout (z-index 45) after the sticky is dragged left.
-    // Clear selection through the real UI (click empty canvas) before the second create, then assert it is gone.
-    await page.locator('.board-viewport').click({ position: { x: 700, y: 600 } });
-    await expect(page.locator('.board-selection-bar')).toHaveCount(0);
+    // Deselect so the floating selection bar doesn't cover dock color buttons
+    await page.mouse.click(700, 400);
+    await page.waitForTimeout(200);
+    await expect(page.locator('.board-selection-bar')).not.toBeVisible();
     // Place a second sticky at the canvas centre.
     await page.getByTitle('โพสต์อิท (S)').first().click();
     await page.getByTitle('Mint').first().click();

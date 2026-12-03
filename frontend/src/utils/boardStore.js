@@ -6,8 +6,17 @@
 // - "Shared With Me" / "Public Boards" / collaborator roles are local UI metadata only;
 //   they do NOT enforce real access control or sharing.
 // - Clearing browser storage removes boards.
+//
+// Project linking: a board keeps a single optional `projectId` string that references a real
+// Project id. resolveBoardProject() classifies it as none / linked / unavailable against an
+// already access-filtered project list. The stored value is never rewritten or dropped here —
+// resolution is derived at render time so legacy or orphaned links survive untouched.
 
-const STORAGE_KEY = 'mecha.boards.v1';
+// Exported so surfaces that listen for cross-tab updates (ProjectBoardsPanel) match the same
+// key instead of duplicating the literal.
+export const BOARD_STORAGE_KEY = 'mecha.boards.v1';
+
+const STORAGE_KEY = BOARD_STORAGE_KEY;
 
 function safeParse(raw) {
   try {
@@ -18,9 +27,17 @@ function safeParse(raw) {
   }
 }
 
+// A stored array can be corrupted by hand-editing, a legacy shape, or another tool writing the key.
+// Anything that is not a plain object cannot be a board and would throw during render (`null.projectId`),
+// so it is dropped from the in-memory list. The stored payload itself is left untouched until the user
+// saves, so no data is silently rewritten just by opening a page.
+function isBoardLike(value) {
+  return !!value && typeof value === 'object' && !Array.isArray(value);
+}
+
 export function loadBoards() {
   if (typeof window === 'undefined') return [];
-  return safeParse(window.localStorage.getItem(STORAGE_KEY));
+  return safeParse(window.localStorage.getItem(STORAGE_KEY)).filter(isBoardLike);
 }
 
 export function saveBoards(boards) {
@@ -34,6 +51,62 @@ export function saveBoards(boards) {
 
 export function createBoardId() {
   return `board-${Date.now()}-${Math.random().toString(36).slice(2, 9)}`;
+}
+
+// ── Board ids ────────────────────────────────────────────────────────────────
+// A board id is used verbatim in `/boards/:boardId`. Anything that cannot be a real stored id
+// (missing, blank, the literal strings "undefined"/"null", or a non-string/number shape) must never
+// reach a URL — otherwise the app links to `/boards/undefined` and shows a canvas for a board that
+// does not exist. Validation happens here so every surface (overview, workspace panel, canvas route)
+// applies the same rule; ids themselves are never rewritten.
+const BOARD_ID_PATTERN = /^[A-Za-z0-9._:~-]{1,120}$/;
+
+export function normalizeBoardId(value) {
+  if (typeof value !== 'string' && typeof value !== 'number') return '';
+  const id = String(value).trim();
+  if (!id) return '';
+  if (id === 'undefined' || id === 'null') return '';
+  return BOARD_ID_PATTERN.test(id) ? id : '';
+}
+
+export function isValidBoardId(value) {
+  return normalizeBoardId(value) !== '';
+}
+
+// → '/boards/<id>' for a usable id, otherwise the overview. Never '/boards/undefined'.
+export function boardPath(boardId) {
+  const id = normalizeBoardId(boardId);
+  return id ? `/boards/${encodeURIComponent(id)}` : '/boards';
+}
+
+// Removes exactly one board from a list and leaves every other entry (and the stored shape) untouched.
+// Returns `removed: false` when the id does not match, so a stale route can never delete a different board.
+export function deleteBoardById(boards, boardId) {
+  const list = Array.isArray(boards) ? boards : [];
+  const id = normalizeBoardId(boardId);
+  if (!id) return { removed: false, boards: list };
+  const next = list.filter((board) => normalizeBoardId(board && board.id) !== id);
+  return { removed: next.length !== list.length, boards: next };
+}
+
+// ── Local UI ownership ───────────────────────────────────────────────────────
+// Boards are stored in this browser only. `ownerId` matches the current actor id; this is UI gating
+// for a local mock, NOT server-side authorisation — there is no backend session or permission check.
+// A board with no owner metadata is not treated as owned, so an unknown actor cannot delete it.
+export function isOwnedByActor(board, actorId) {
+  if (!board || typeof board !== 'object') return false;
+  const owner = String(board.ownerId || '').trim();
+  const actor = String(actorId || '').trim();
+  return owner !== '' && owner === actor;
+}
+
+// Ownership-aware variant of deleteBoardById: an unowned/mismatched board is left in the list untouched.
+export function deleteBoardByIdForActor(boards, boardId, actorId) {
+  const list = Array.isArray(boards) ? boards : [];
+  const id = normalizeBoardId(boardId);
+  const target = list.find((board) => normalizeBoardId(board && board.id) === id);
+  if (!target || !isOwnedByActor(target, actorId)) return { removed: false, boards: list };
+  return deleteBoardById(list, id);
 }
 
 export function createObjectId(prefix = 'obj') {
@@ -66,4 +139,50 @@ export function touchBoard(board) {
 export function boardMatchesProject(board, project) {
   if (!board || !project) return false;
   return String(board.projectId || '') === String(project.id);
+}
+
+// ── Project integration ──────────────────────────────────────────────────────
+// Board→Project resolution is derived, never stored: these helpers classify an existing
+// projectId against a project list and must not mutate the board or the list.
+
+// Board projectIds are strings while Project ids in the app are numbers, so normalise one
+// side before comparing — callers should not have to know which type they hold.
+// Only null/undefined/blank collapse to ''; `0` is a real id and must survive.
+export function normalizeProjectId(value) {
+  if (value === null || value === undefined) return '';
+  const normalized = String(value).trim();
+  return normalized === '' ? '' : normalized;
+}
+
+// → { state: 'none',        project: null }  board is standalone
+// → { state: 'linked',      project }        projectId matches a project in the supplied list
+// → { state: 'unavailable', project: null }  projectId is set but the project is absent from
+//                                            the list — deleted, or private and out of the
+//                                            viewer's scope. Those two cases are deliberately
+//                                            not distinguished: this layer only ever receives
+//                                            the projects the viewer may see, so it cannot tell
+//                                            them apart without guessing.
+export function resolveBoardProject(projectId, projects) {
+  const normalized = normalizeProjectId(projectId);
+  if (!normalized) return { state: 'none', project: null };
+  const list = Array.isArray(projects) ? projects : [];
+  const project = list.find((candidate) => boardMatchesProject({ projectId: normalized }, candidate)) || null;
+  return project ? { state: 'linked', project } : { state: 'unavailable', project: null };
+}
+
+// Boards belonging to one project, most recently updated first. Falls back to createdAt when
+// updatedAt is missing or unparseable so legacy boards do not all sink to the bottom.
+export function boardsOfProject(boards, projectId) {
+  const normalized = normalizeProjectId(projectId);
+  if (!normalized) return [];
+  const list = Array.isArray(boards) ? boards : [];
+  const timeOf = (board) => {
+    const updated = Date.parse((board && board.updatedAt) || '');
+    if (!Number.isNaN(updated)) return updated;
+    const created = Date.parse((board && board.createdAt) || '');
+    return Number.isNaN(created) ? 0 : created;
+  };
+  return list
+    .filter((board) => boardMatchesProject(board, { id: normalized }))
+    .sort((a, b) => timeOf(b) - timeOf(a));
 }

@@ -431,7 +431,17 @@ export const CheckSquare = createIcon(
   'CheckSquare'
 );
 
-// 38. FileText
+// 38. LayoutDashboard (บอร์ด / แดชบอร์ด — เส้นตัดกลางแบ่งพื้นที่ออกเป็นสี่ส่วน)
+export const LayoutDashboard = createIcon(
+  <>
+    <rect x="3" y="3" width="18" height="18" rx="2" ry="2" />
+    <path d="M3 9h18" />
+    <path d="M9 3v18" />
+  </>,
+  'LayoutDashboard'
+);
+
+// 39. FileText
 export const FileText = createIcon(
   <>
     <path d="M15 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V7Z" />
@@ -466,5 +476,32 @@ export const List = createIcon(
     <line x1="3" x2="3.01" y1="18" y2="18" />
   </>,
   'List'
+);
+
+// 41. MapOutline (มินิแมป / แผนที่ — ชื่อ Map ชนกับ global built-in จึงเติมต่อท้าย)
+export const MapOutline = createIcon(
+  <>
+    <polygon points="3 6 9 3 15 6 21 3 21 18 15 21 9 18 3 21" />
+    <line x1="9" y1="3" x2="9" y2="18" />
+    <line x1="15" y1="6" x2="15" y2="21" />
+  </>,
+  'MapOutline'
+);
+
+// 42. Maximize (ขยาย / พอดีจอ)
+export const Maximize = createIcon(
+  <>
+    <path d="M15 3h6v6" />
+    <path d="M9 21H3v-6" />
+    <path d="M21 3l-7 7" />
+    <path d="M3 21l7-7" />
+  </>,
+  'Maximize'
+);
+
+// 43. Minus (ลบ / ย่อ)
+export const Minus = createIcon(
+  <line x1="5" y1="12" x2="19" y2="12" />,
+  'Minus'
 );
 

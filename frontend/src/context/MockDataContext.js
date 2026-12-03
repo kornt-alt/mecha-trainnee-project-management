@@ -1,6 +1,7 @@
 // frontend/src/context/MockDataContext.js — Shared in-memory Project Workspace records.
 import { createContext, useCallback, useContext, useMemo, useRef, useState } from 'react';
 import { CURRENT_USER, MOCK_ACTIVITIES, MOCK_DEPARTMENTS, MOCK_DELIVERABLES, MOCK_DIVISIONS, MOCK_EMPLOYEES, MOCK_TASKS, MOCK_PROJECTS_FALLBACK, MOCK_TEAMS, NOTIFICATIONS, applyTaskSync } from '../data/mockData';
+import { resolveChecklistGroups } from '../utils/checklistGroups';
 import { checklistProgressPercent } from '../utils/projectTrackingUtils';
 import { taskStatusLabel } from '../utils/labels';
 import { MOCK_PROJECT_COST_ITEMS } from '../data/mockProjectCosts';
@@ -338,7 +339,8 @@ export function MockDataProvider({ children }) {
     if (new Set((values.collaborators || []).map(String)).size !== (values.collaborators || []).length) return null;
     if ((values.startDate && !isValidDate(values.startDate)) || (values.startDate && values.dueDate < values.startDate)) return null;
     const checklist = Array.isArray(values.checklist) ? values.checklist : [];
-    if (checklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
+    const groupedChecklist = resolveChecklistGroups(values.checklistGroups, checklist);
+    if (!groupedChecklist || checklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
     if ((values.labelIds || []).some((id) => !stateRef.current.labels.some((label) => String(label.id) === String(id)))) return null;
     const task = {
       ...values,
@@ -347,7 +349,7 @@ export function MockDataProvider({ children }) {
       status: values.status || 'not_started',
       progress: Number.isFinite(values.progress) ? values.progress : 0,
       collaborators: [...new Set((values.collaborators || []).map(String).filter((id) => String(id) !== String(values.assigneeId)))],
-      checklist, assignmentHistory: [], reviewHistory: [],
+      ...groupedChecklist, assignmentHistory: [], reviewHistory: [],
       // ประวัติสถานะ (ระบบบันทึกเอง) → statusDurations() ใน utils/executiveMetrics.js
       statusHistory: [{ status: values.status || 'not_started', at: now(), by: String(stateRef.current.actorId) }],
       createdBy: stateRef.current.actorId, createdAt: now(),
@@ -367,6 +369,16 @@ export function MockDataProvider({ children }) {
     // งานรอตรวจถูกล็อก — แก้ได้เฉพาะการอนุมัติ / ส่งกลับ / ถอน (รวมแบบที่ Owner / Team Lead ทำแทนผู้ตรวจ — เดิมลืมใส่ ลากอนุมัติบนบอร์ดจึงพัง)
     if (current.status === 'pending_review' && !['task_review_approved', 'task_review_approved_by_project_lead', 'task_changes_requested', 'task_review_withdrawn'].includes(eventType)) return null;
     const nextTask = { ...current, ...patch };
+    const changesGroups = Object.prototype.hasOwnProperty.call(patch, 'checklistGroups');
+    if (changesGroups || Object.prototype.hasOwnProperty.call(patch, 'checklist')) {
+      if (changesGroups && !Array.isArray(patch.checklistGroups)) return null;
+      const groupedChecklist = resolveChecklistGroups(
+        nextTask.checklistGroups, Array.isArray(nextTask.checklist) ? nextTask.checklist : [], current,
+      );
+      if (!groupedChecklist) return null;
+      Object.assign(nextTask, groupedChecklist);
+    }
+
     let checklistStatusEvent = null;
     if (!Object.prototype.hasOwnProperty.call(patch, 'status')) {
       const currentProgress = checklistProgressPercent(current.checklist);
@@ -405,6 +417,7 @@ export function MockDataProvider({ children }) {
     const previousChecklist = new Map((current.checklist || []).map((item) => [String(item.id), item]));
     const nextChecklist = Array.isArray(nextTask.checklist) ? nextTask.checklist : [];
     const isOwner = String(stateRef.current.actorId) === String(project.managerId) || ownsByScope(stateRef.current, project);
+    if (changesGroups && (!isOwner || current.status === 'completed')) return null;
     if (nextChecklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
     for (const previousItem of current.checklist || []) {
       const nextItem = nextChecklist.find((item) => String(item.id) === String(previousItem.id));
@@ -422,7 +435,7 @@ export function MockDataProvider({ children }) {
     const isProjectParticipant = projectMembers.has(actor) || isProjectOwner || actor === String(current.assigneeId)
       || actor === String(current.reviewerId) || (current.collaborators || []).some((id) => String(id) === actor);
     const checklistEvent = eventType.startsWith('checklist_');
-    if (checklistEvent && (!isProjectParticipant || Object.keys(patch).some((key) => key !== 'checklist'))) return null;
+    if (checklistEvent && (!isProjectParticipant || Object.keys(patch).some((key) => key !== 'checklist' && key !== 'checklistGroups'))) return null;
     if (eventType === 'workspace_task_details_updated'
       && (['pending_review', 'completed'].includes(current.status)
         || (!isProjectOwner && !isTeamLeader && actor !== String(current.assigneeId)))) return null;
