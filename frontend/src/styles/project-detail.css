@@ -3114,3 +3114,31 @@
 .project-detail .workspace-task-history-panel > summary h2 { margin:0; font-size:15px; font-weight:700; }
 .project-detail .workspace-task-history-panel[open] > summary { margin-bottom:10px; }
 .project-detail .workspace-task-detail .workspace-task-comment-form { display:flex; flex-direction:column; gap:8px; }
+
+.workspace-checklist-group { display: grid; gap: 8px; margin-block: 10px; min-width: 0; }
+.workspace-checklist-group-heading { padding: 8px 10px; background: var(--blue-light, #eef4ff); border-radius: 8px; }
+.workspace-checklist-group-heading h3 { font-size: 0.95rem; margin: 0; overflow-wrap: anywhere; }
+.workspace-checklist-group-heading .workspace-checklist-group-controls { margin-top: 6px; }
+.workspace-checklist-group-controls { display: flex; flex-wrap: wrap; gap: 6px; }
+.workspace-checklist-group-controls > .form-control,
+.workspace-checklist-group-controls > .form-select { flex: 1 1 9rem; min-width: 0; }
+.workspace-checklist > li > .form-select,
+.workspace-checklist-builder-row > .form-select { flex: 0 1 auto; width: auto; max-width: 100%; }
+.workspace-checklist-builder-row { flex-wrap: wrap; }
+
+.workspace-checklist-toggle {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  width: 100%;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  text-align: start;
+  padding: 4px 0;
+}
+.workspace-checklist-toggle span:nth-child(2) { flex: 1; min-width: 0; overflow-wrap: anywhere; }
+.workspace-checklist-toggle span:last-child { flex-shrink: 0; }
+.workspace-checklist-group > div { min-width: 0; }
+.workspace-checklist-actions { flex-wrap: wrap; max-width: 100%; }
+.workspace-checklist-builder-row .workspace-task-checklist-item-title { overflow-wrap: anywhere; min-width: 0; }

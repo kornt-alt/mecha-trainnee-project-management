@@ -45,7 +45,7 @@ async function createTask(page, { title, assigneeId = ACTOR, reviewerId = REVIEW
   await dialog.locator('#workspace-task-assignee').selectOption(assigneeId);
   await dialog.locator('#workspace-task-reviewer').selectOption(reviewerId);
   if (collaborators.length) await dialog.locator('#workspace-task-collaborators').selectOption(collaborators);
-  if (startDate) await dialog.locator('#workspace-task-start').fill(startDate);
+  await dialog.locator('#workspace-task-start').fill(startDate);
   await dialog.locator('#workspace-task-due').fill(dueDate);
   if (size) await dialog.getByRole('group', { name: 'ขนาดงาน' }).getByRole('button', { name: new RegExp(`^${size}`) }).click();
   if (checklistTemplate) await dialog.locator('.workspace-checklist-template-actions').getByRole('button', { name: checklistTemplate }).click();
@@ -222,4 +222,168 @@ test('Task Points and Workload: size drives points and workload has no hour conc
   await expect(page.getByText('Planned Workload')).toHaveCount(0);
   await expect(page.getByText('Team Utilization')).toHaveCount(0);
   await expect(page.locator('.workload-compact-hours')).toHaveCount(0);
+});
+
+test.describe('Task start date defaults', () => {
+  test.use({ timezoneId: 'Asia/Bangkok' });
+
+  for (const entry of ['Workspace', 'Main Tasks']) {
+    test(`${entry} defaults to the local date on each open`, async ({ page }) => {
+      await page.clock.setFixedTime(new Date('2026-12-02T18:00:00Z'));
+      const workspace = entry === 'Workspace';
+      if (workspace) {
+        await openProject(page, 1);
+        await openTab(page, 'งาน');
+      } else {
+        await page.goto('/PROJECT-MANAGEMENT/tasks');
+      }
+      const open = page.getByRole('button', { name: workspace ? 'เพิ่มงาน' : 'เพิ่มงานใหม่', exact: true });
+      const dialog = page.getByRole('dialog');
+      const start = dialog.locator('#workspace-task-start');
+      await open.click();
+      await expect(start).toHaveValue('2026-12-03');
+      await start.fill('2026-12-01');
+      await expect(start).toHaveValue('2026-12-01');
+      await dialog.getByRole('button', { name: 'ยกเลิก', exact: true }).click();
+      await expect(dialog).toBeHidden();
+
+      await page.clock.setFixedTime(new Date('2026-12-03T18:00:00Z'));
+      await open.click();
+      await expect(start).toHaveValue('2026-12-04');
+    });
+  }
+
+  test('editing preserves the saved start date, including a cleared date', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-02T18:00:00Z'));
+    await openProject(page, 1);
+    await addMember(page, REVIEWER);
+    const title = 'Start date edit regression';
+    await createTask(page, { title, startDate: '2026-11-20' });
+    await editTask(page, title, async (dialog) => {
+      const start = dialog.locator('#workspace-task-start');
+      await expect(start).toHaveValue('2026-11-20');
+      await start.fill('');
+    });
+    await editTask(page, title, async (dialog) => {
+      await expect(dialog.locator('#workspace-task-start')).toHaveValue('');
+    });
+  });
+});
+
+test('grouped checklist works across the task form and detail', async ({ page }) => {
+  await page.clock.setFixedTime(new Date('2026-12-03T04:00:00Z'));
+  await openProject(page, 1);
+  await addMember(page, REVIEWER);
+  await openTab(page, 'งาน');
+  await page.getByRole('button', { name: 'เพิ่มงาน', exact: true }).click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.locator('#workspace-task-title').fill('Grouped checklist workflow');
+  await dialog.locator('#workspace-task-reviewer').selectOption(REVIEWER);
+  const addGroup = async (scope, name) => {
+    await scope.getByLabel('ชื่อกลุ่มเช็กลิสต์ใหม่').fill(name);
+    await scope.getByRole('button', { name: 'เพิ่มกลุ่ม', exact: true }).click();
+  };
+  await addGroup(dialog, 'Development');
+  await addGroup(dialog, 'Testing');
+  await expect(dialog.getByRole('region', { name: 'Testing' })).toContainText('ยังไม่มีรายการในกลุ่ม');
+  await dialog.getByLabel('กลุ่มสำหรับรายการใหม่').selectOption({ label: 'Development' });
+  await dialog.getByLabel('รายการ Checklist ใหม่').fill('Implement feature');
+  await dialog.getByLabel('รายการ Checklist ใหม่').press('Enter');
+  await dialog.getByRole('button', { name: '+ ทดสอบ', exact: true }).click();
+  await expect(dialog.getByRole('region', { name: 'เช็กลิสต์ทั่วไป' })).toContainText('วางแผนการทดสอบ');
+  await dialog.getByRole('button', { name: 'สร้างงาน' }).click();
+
+  const detail = await openTaskDetail(page, 'Grouped checklist workflow');
+  const development = detail.getByRole('region', { name: 'Development' });
+  const emptyGroup = detail.getByRole('region', { name: 'Testing' });
+  await expect(emptyGroup.getByRole('button', { name: 'Testing 0/0' })).toBeVisible();
+  await expect(development.getByRole('button', { name: 'เลื่อน กลุ่ม Development ขึ้น' })).toBeDisabled();
+  await expect(emptyGroup.getByRole('button', { name: 'เลื่อน กลุ่ม Testing ลง' })).toBeDisabled();
+  await development.getByRole('button', { name: 'Development 0/1' }).click();
+  await expect(development.getByRole('checkbox')).toHaveCount(0);
+  await expect(emptyGroup.getByText('ยังไม่มีรายการในกลุ่ม')).toBeVisible();
+  await emptyGroup.getByRole('button', { name: 'Testing 0/0' }).click();
+  await development.getByRole('button', { name: 'Development 0/1' }).click();
+  await expect(emptyGroup.getByRole('button', { name: 'Testing 0/0' })).toHaveAttribute('aria-expanded', 'false');
+  await expect(development.getByRole('checkbox', { name: 'Implement feature' })).not.toBeChecked();
+  await emptyGroup.getByRole('button', { name: 'เลื่อน กลุ่ม Testing ขึ้น' }).click();
+  await expect(detail.locator('.workspace-checklist-group h3')).toHaveText([/Testing/, /Development/, /เช็กลิสต์ทั่วไป/]);
+  const generalSection = detail.getByRole('region', { name: 'เช็กลิสต์ทั่วไป' });
+  await generalSection.getByRole('button', { name: 'เลื่อน วางแผนการทดสอบ ลง' }).click();
+  await expect(generalSection.getByRole('checkbox').first()).toHaveAccessibleName('ทดสอบตามแผน');
+
+  await development.getByRole('checkbox', { name: 'Implement feature' }).check();
+  await expect(detail.locator('.workspace-task-work-panel-heading').filter({ hasText: 'เช็กลิสต์' })).toContainText('1/5');
+  await expect(development.getByRole('button', { name: 'Development 1/1' })).toBeVisible();
+  const testing = detail.getByRole('region', { name: 'Testing' });
+  await testing.getByLabel('ชื่อกลุ่ม Testing').fill('Verification');
+  await testing.getByRole('button', { name: 'เปลี่ยนชื่อ' }).click();
+  await development.getByLabel('ย้ายรายการ Implement feature').selectOption({ label: 'Verification' });
+  const verification = detail.getByRole('region', { name: 'Verification' });
+  await verification.getByRole('button', { name: 'Verification 1/1' }).click();
+  await expect(verification.getByRole('checkbox', { name: 'Implement feature' })).toBeChecked();
+  await verification.getByRole('button', { name: 'ลบกลุ่ม' }).click();
+  const general = detail.getByRole('region', { name: 'เช็กลิสต์ทั่วไป' });
+  await expect(general.getByRole('checkbox', { name: 'Implement feature' })).toBeChecked();
+  await general.getByLabel('ย้ายรายการ Implement feature').selectOption({ label: 'Development' });
+  await development.getByLabel('ย้ายรายการ Implement feature').selectOption('');
+  await expect(general.getByRole('checkbox', { name: 'Implement feature' })).toBeChecked();
+
+  await addGroup(detail, 'Review');
+  await expect(detail.getByRole('region', { name: 'Review' })).toContainText('ยังไม่มีรายการในกลุ่ม');
+  await editTask(page, 'Grouped checklist workflow', async (edit) => {
+    const review = edit.getByRole('region', { name: 'Review' });
+    await review.getByLabel('ชื่อกลุ่ม Review').fill('Final review');
+    await review.getByRole('button', { name: 'เปลี่ยนชื่อ' }).click();
+  });
+  await expect(detail.getByRole('region', { name: 'Final review' })).toBeVisible();
+
+  const checkbox = general.getByRole('checkbox', { name: 'Implement feature' });
+  const itemId = await checkbox.getAttribute('id');
+  await general.getByLabel('ย้ายรายการ Implement feature').selectOption({ label: 'Development' });
+  await detail.getByLabel('กลุ่มสำหรับรายการใหม่').selectOption({ label: 'Development' });
+  await detail.getByLabel('เพิ่มรายการ Checklist', { exact: true }).fill('Review implementation');
+  await detail.getByRole('button', { name: 'เพิ่ม Checklist', exact: true }).click();
+  await development.getByRole('button', { name: 'เลื่อน Review implementation ขึ้น' }).click();
+  await expect(development.getByRole('checkbox').first()).toHaveAccessibleName('Review implementation');
+  await expect(development.getByRole('checkbox', { name: 'Implement feature' })).toHaveAttribute('id', itemId);
+  await expect(development.getByRole('checkbox', { name: 'Implement feature' })).toBeChecked();
+  await development.getByLabel('ย้ายรายการ Implement feature').selectOption('');
+
+  await switchUser(page, 'emp-002');
+  await openTaskDetail(page, 'Grouped checklist workflow');
+  await expect(detail.getByRole('button', { name: 'เพิ่มกลุ่ม', exact: true })).toHaveCount(0);
+  await expect(general.getByRole('checkbox', { name: 'Implement feature' })).toBeDisabled();
+  await expect(general.getByLabel('ย้ายรายการ Implement feature')).toHaveCount(0);
+});
+
+test('grouped checklist controls fit a 390px viewport', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date('2026-12-03T04:00:00Z'));
+  await openProject(page, 1);
+  await addMember(page, REVIEWER);
+  await openTab(page, 'งาน');
+  await page.getByRole('button', { name: 'เพิ่มงาน', exact: true }).click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.locator('#workspace-task-title').fill('Narrow grouped checklist');
+  await dialog.locator('#workspace-task-reviewer').selectOption(REVIEWER);
+  await dialog.getByLabel('ชื่อกลุ่มเช็กลิสต์ใหม่').fill('RepeatedLongChecklistGroupNameWithNoSpaces');
+  await dialog.getByRole('button', { name: 'เพิ่มกลุ่ม', exact: true }).click();
+  await dialog.getByLabel('กลุ่มสำหรับรายการใหม่').selectOption({ label: 'RepeatedLongChecklistGroupNameWithNoSpaces' });
+  await dialog.getByLabel('รายการ Checklist ใหม่').fill('RepeatedLongChecklistItemNameWithNoSpaces');
+  await dialog.getByLabel('รายการ Checklist ใหม่').press('Enter');
+  const group = dialog.getByRole('region', { name: 'RepeatedLongChecklistGroupNameWithNoSpaces' });
+  await expect(group.getByLabel('ย้ายรายการ RepeatedLongChecklistItemNameWithNoSpaces')).toBeVisible();
+  expect(await group.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+  await dialog.getByRole('button', { name: 'สร้างงาน' }).click();
+  await expect(dialog).toBeHidden();
+  const detail = await openTaskDetail(page, 'Narrow grouped checklist');
+  const detailGroup = detail.getByRole('region', { name: 'RepeatedLongChecklistGroupNameWithNoSpaces' });
+  await expect(detailGroup.getByRole('button', { name: 'ลบกลุ่ม' })).toBeVisible();
+  await expect(detailGroup.getByRole('button', { name: 'แก้ไข', exact: true })).toBeVisible();
+  await expect(detailGroup.getByLabel('ย้ายรายการ RepeatedLongChecklistItemNameWithNoSpaces')).toBeVisible();
+  expect(await detailGroup.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  expect(await detail.evaluate((element) => element.scrollWidth <= element.clientWidth + 1)).toBe(true);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
 });
