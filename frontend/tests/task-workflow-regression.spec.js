@@ -238,8 +238,8 @@ test('Reopen Completed: only owner / lead can reopen a completed task, editing c
   await expect(getWorkspaceTaskDetail(page).getByRole('button', { name: 'เปิดงานใหม่' })).toHaveCount(0);
 });
 
-// 6b. CHECKLIST OWNER / DUE DATE — item owner + due date show on the timeline and split workload points.
-test('Checklist items: owner and due date appear on the timeline and split workload points', async ({ page }) => {
+// 6b. CHECKLIST OWNER — ticked items show on the timeline at the tick date; owners split workload points.
+test('Checklist items: ticked items appear on the timeline and owners split workload points', async ({ page }) => {
   const title = `Checklist split ${Date.now()}`;
   const HELPER = 'emp-001';
   await openProject(page, 1);
@@ -256,19 +256,19 @@ test('Checklist items: owner and due date appear on the timeline and split workl
     await dialog.getByRole('button', { name: '+ เพิ่ม' }).click();
   }
   await dialog.getByLabel('เจ้าของรายการ ข้อของผู้ช่วย').selectOption(HELPER);
-  await dialog.getByLabel('กำหนดเสร็จ ข้อของผู้ช่วย').fill('2026-12-10');
+  await expect(dialog.locator('input[type="date"][aria-label^="กำหนดเสร็จ"]')).toHaveCount(0); // ไม่ต้องกรอกวันรายข้อ
   await dialog.getByRole('button', { name: 'สร้างงาน' }).click();
   await expect(taskRow(page, title)).toBeVisible();
 
-  // รายละเอียดงาน: ข้อของคนอื่นขึ้นชื่อเจ้าของ + กำหนดเสร็จ
+  // รายละเอียดงาน: ข้อของคนอื่นขึ้นชื่อเจ้าของ · ติ๊กข้อของผู้รับผิดชอบเสร็จ
   const detail = await openTaskDetail(page, title);
-  await expect(detail.locator('.workspace-checklist li').filter({ hasText: 'ข้อของผู้ช่วย' }).getByTestId('checklist-tag')).toContainText('กำหนด 10/12/2026');
+  await expect(detail.locator('.workspace-checklist li').filter({ hasText: 'ข้อของผู้ช่วย' }).getByTestId('checklist-tag')).toContainText('Kittipat');
+  await detail.locator('.workspace-checklist li').filter({ hasText: 'ข้อของผู้รับผิดชอบ' }).getByRole('checkbox').check();
 
-  // ไทม์ไลน์: แถวย่อยของทั้งสองข้อ — ข้อที่มีวัน = จุด · ไม่มีวัน = แถบช่วงงาน
+  // ไทม์ไลน์: ข้อที่ติ๊กแล้ว = จุดเขียววันที่ติ๊ก · ข้อที่ยังไม่เสร็จ = แถบจางเท่าช่วงงาน
   await openTab(page, 'ไทม์ไลน์');
-  const helperRow = page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้ช่วย' });
-  await expect(helperRow.locator('.timeline-checklist-dot')).toHaveCount(1);
-  await expect(page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้รับผิดชอบ' }).locator('.timeline-checklist-span')).toHaveCount(1);
+  await expect(page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้รับผิดชอบ' }).locator('.timeline-checklist-dot.is-done')).toHaveCount(1);
+  await expect(page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้ช่วย' }).locator('.timeline-checklist-span')).toHaveCount(1);
 
   // Workload: งานกลาง 3 แต้ม 2 ข้อ → ผู้ช่วยถือ 1 ข้อ = 1.5 แต้ม (เดิมไม่ได้อะไรเลย)
   await page.getByRole('link', { name: 'Workload' }).click();

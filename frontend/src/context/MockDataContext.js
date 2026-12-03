@@ -308,8 +308,8 @@ export function MockDataProvider({ children }) {
     if ((values.startDate && !isValidDate(values.startDate)) || (values.startDate && values.dueDate < values.startDate)) return null;
     const checklist = Array.isArray(values.checklist) ? values.checklist : [];
     if (checklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
-    // เจ้าของรายการต้องเป็นสมาชิก (หรือผู้กระทำเอง) · กำหนดเสร็จว่างหรือเป็นวันที่ — กฎเดียวกับ backend checklistDiff / taskRules.create
-    if (checklist.some((item) => !checklistOwnerAllowed(item.ownerId || item.createdBy, projectMembers, stateRef.current.actorId) || (item.dueDate && !isValidDate(item.dueDate)))) return null;
+    // เจ้าของรายการต้องเป็นสมาชิก (หรือผู้กระทำเอง) — กฎเดียวกับ backend checklistDiff / taskRules.create
+    if (checklist.some((item) => !checklistOwnerAllowed(item.ownerId || item.createdBy, projectMembers, stateRef.current.actorId))) return null;
     if ((values.labelIds || []).some((id) => !stateRef.current.labels.some((label) => String(label.id) === String(id)))) return null;
     const task = {
       ...values,
@@ -399,7 +399,6 @@ export function MockDataProvider({ children }) {
     }
     for (const item of nextChecklist) {
       if (!previousChecklist.has(String(item.id)) && String(item.createdBy) !== String(stateRef.current.actorId)) return null;
-      if (item.dueDate && !isValidDate(item.dueDate)) return null;
       const previousOwner = previousChecklist.get(String(item.id))?.ownerId;
       if (String(item.ownerId || '') !== String(previousOwner || '') && !checklistOwnerAllowed(item.ownerId || item.createdBy, projectMembers, stateRef.current.actorId)) return null;
     }
@@ -1015,7 +1014,7 @@ export function MockDataProvider({ children }) {
             title: values.title, description: values.description, category: values.category, priority: values.priority, size: values.size,
             assigneeId: values.assigneeId, reviewerId: values.reviewerId, collaborators: values.collaborators || [],
             startDate: values.startDate || null, dueDate: values.dueDate, labelIds: values.labelIds || [], attachments: values.attachments || [],
-            checklist: (values.checklist || []).map((item) => ({ title: item.title, ownerId: item.ownerId || item.createdBy, dueDate: item.dueDate || null })),
+            checklist: (values.checklist || []).map((item) => ({ title: item.title, ownerId: item.ownerId || item.createdBy })),
           });
           stateRef.current.tasks = [task, ...stateRef.current.tasks];
           setTasksState(stateRef.current.tasks);

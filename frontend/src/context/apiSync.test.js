@@ -28,7 +28,7 @@ test('โอนงาน / แจ้งติดปัญหา / เช็ก�
     .toEqual({ method: 'post', url: '/tasks/7/reassign', body: { assigneeId: 'emp-2', reason: 'ลา' } });
   expect(taskUpdateRequest(7, {}, { type: 'task_unblocked' }, getTask)(identity)).toEqual({ method: 'del', url: '/tasks/7/block' });
   const checklist = taskUpdateRequest(7, { checklist: [] }, { type: 'checklist_updated' }, getTask)((id) => (id === 'tmp-1' ? 55 : id));
-  expect(checklist).toEqual({ method: 'put', url: '/tasks/7/checklist', body: { items: [{ id: 55, title: 'A', completed: true, ownerId: 'emp-1', dueDate: null }] } });
+  expect(checklist).toEqual({ method: 'put', url: '/tasks/7/checklist', body: { items: [{ id: 55, title: 'A', completed: true, ownerId: 'emp-1' }] } });
   const details = taskUpdateRequest(7, { title: 'x', priority: 'none', size: 'large', assigneeId: 'emp-1' }, { type: 'task_updated' }, getTask)(identity);
   expect(details).toEqual({ method: 'patch', url: '/tasks/7', body: { title: 'งาน', priority: null, size: 'large' } });
 });

@@ -1,5 +1,5 @@
 // Task timeline rendered from project dates and shared task records.
-// ใต้แถวงานมีแถวย่อยของรายการเช็กลิสต์: มีกำหนดเสร็จ = จุดที่วันนั้น (เขียว เสร็จ / แดง เลยกำหนด / น้ำเงิน ยังไม่ถึง) · ไม่มี = แถบจางเท่าช่วงงาน
+// ใต้แถวงานมีแถวย่อยของรายการเช็กลิสต์: ติ๊กเสร็จแล้ว = จุดเขียวที่วันที่ติ๊ก (completedAt — ระบบบันทึกเอง ไม่ต้องกรอก) · ยังไม่เสร็จ = แถบจางเท่าช่วงงาน
 import { Fragment, useMemo } from 'react';
 import { Card } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
@@ -12,6 +12,12 @@ const parseDay = (value) => {
 };
 const monthStart = (timestamp) => Date.UTC(new Date(timestamp).getUTCFullYear(), new Date(timestamp).getUTCMonth(), 1);
 const monthLabel = (timestamp) => new Intl.DateTimeFormat('th-TH-u-ca-gregory', { month: 'short', year: 'numeric' }).format(new Date(timestamp));
+// completedAt (ISO เวลาเต็ม) → YYYY-MM-DD ตามเวลาเครื่อง
+const localDay = (value) => {
+  const date = value ? new Date(value) : null;
+  if (!date || Number.isNaN(date.getTime())) return null;
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+};
 const statusColor = {
   not_started: '#94A3B8',
   in_progress: '#2F5BD0',
@@ -57,7 +63,7 @@ export default function ProjectTimeline({ projectId, onOpenTask }) {
             <span><i className="timeline-status-in_progress" />กำลังทำ</span>
             <span><i className="timeline-status-pending_review" />รอตรวจ</span>
             <span><i className="timeline-status-completed" />เสร็จแล้ว</span>
-            <span><i className="timeline-checklist-key" />รายการเช็กลิสต์</span>
+            <span><i className="timeline-checklist-key" />เช็กลิสต์เสร็จ</span>
             <span><i className="timeline-today-key" />วันนี้</span>
           </div>
         </div>
@@ -87,17 +93,15 @@ export default function ProjectTimeline({ projectId, onOpenTask }) {
               </div>
               {items.map((item) => {
                 const owner = personName(item.ownerId || item.createdBy || task.assigneeId);
-                const due = parseDay(item.dueDate) !== null ? item.dueDate : null;
-                const itemOverdue = Boolean(due && !item.completed && due < currentDay);
-                const dotLeft = due ? Math.max(0, Math.min(100, position(due))) : 0;
-                const state = item.completed ? 'เสร็จแล้ว' : itemOverdue ? 'เลยกำหนด' : 'ยังไม่เสร็จ';
-                const tip = `${item.title} · ${owner} · ${due ? `กำหนด ${ymd(due)}` : 'ไม่มีกำหนดเสร็จ'} · ${state}`;
+                const doneDay = item.completed ? localDay(item.completedAt) : null;
+                const dotLeft = doneDay ? Math.max(0, Math.min(100, position(doneDay))) : 0;
+                const tip = `${item.title} · ${owner} · ${item.completed ? `เสร็จ${doneDay ? ` ${ymd(doneDay)}` : 'แล้ว'}` : 'ยังไม่เสร็จ'}`;
                 return <div className="workspace-reference-timeline-row is-checklist" key={`${task.id}-${item.id}`} data-testid="timeline-checklist-row">
                   <button type="button" className={item.completed ? 'is-done' : ''} onClick={() => onOpenTask?.(task)} title={tip}>└ {item.title}</button>
                   <div className="workspace-reference-timeline-track">
                     {currentPosition !== null && <i className="workspace-reference-today" style={{ left: `${currentPosition}%` }} aria-hidden="true" />}
-                    {due
-                      ? <span className={`timeline-checklist-dot${item.completed ? ' is-done' : ''}${itemOverdue ? ' is-overdue' : ''}`} style={{ left: `${dotLeft}%` }} title={tip} aria-label={tip} role="img" />
+                    {doneDay
+                      ? <span className="timeline-checklist-dot is-done" style={{ left: `${dotLeft}%` }} title={tip} aria-label={tip} role="img" />
                       : <span className="timeline-checklist-span" style={{ left: `${left}%`, width: `${width}%` }} title={tip} />}
                   </div>
                 </div>;
@@ -106,7 +110,7 @@ export default function ProjectTimeline({ projectId, onOpenTask }) {
             })}
           </div>
         </div>
-        <span className="workspace-timeline-caption">แถบสีแดงเข้มที่ขอบหมายถึงเลยกำหนด · จุดใต้งาน = กำหนดเสร็จของรายการเช็กลิสต์ (เขียว เสร็จ / แดง เลยกำหนด) · กดชื่อเพื่อเปิดรายละเอียด</span>
+        <span className="workspace-timeline-caption">แถบสีแดงเข้มที่ขอบหมายถึงเลยกำหนด · จุดเขียวใต้งาน = วันที่ติ๊กรายการเช็กลิสต์เสร็จ · แถบจาง = ยังไม่เสร็จ · กดชื่อเพื่อเปิดรายละเอียด</span>
       </Card.Body></Card>
     </section>
   </>;

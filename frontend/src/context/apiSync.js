@@ -66,7 +66,6 @@ const DETAIL_FIELDS = ['title', 'description', 'category', 'priority', 'size', '
 // เช็กลิสต์ทั้งชุดจาก state ล่าสุด · id ชั่วคราวที่ server ให้ id จริงแล้วแปลงก่อนส่ง
 const checklistItems = (task, mapId) => (task?.checklist || []).map((item) => ({
   id: mapId(item.id), title: item.title, completed: Boolean(item.completed), ownerId: item.ownerId || item.createdBy || null,
-  dueDate: item.dueDate || null,
 }));
 
 // getTask(id) = งานล่าสุดใน state ตอนถึงคิว · คืน build(mapId) หรือ null (ไม่ต้องส่ง)

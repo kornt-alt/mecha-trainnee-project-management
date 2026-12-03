@@ -199,8 +199,8 @@ const RAW_TASKS = [
     status: 'completed', statusLabel: 'เสร็จแล้ว', assigneeId: 'emp-002', collaborators: [], reviewerId: 'emp-009',
     startDate: '2026-10-01', dueDate: '2026-10-10', priority: 'none', progress: 100,
     checklist: [
-      { id: '1-1', title: 'กำหนดตารางข้อมูล', completed: true, createdBy: 'emp-002', ownerId: 'emp-002', dueDate: '2026-10-04' },
-      { id: '1-2', title: 'ตรวจสอบกับฝ่ายผลิต', completed: true, createdBy: 'emp-002', ownerId: 'emp-002', dueDate: '2026-10-07' },
+      { id: '1-1', title: 'กำหนดตารางข้อมูล', completed: true, createdBy: 'emp-002', ownerId: 'emp-002', completedAt: '2026-10-04T15:00:00+07:00' },
+      { id: '1-2', title: 'ตรวจสอบกับฝ่ายผลิต', completed: true, createdBy: 'emp-002', ownerId: 'emp-002', completedAt: '2026-10-07T11:30:00+07:00' },
       { id: '1-3', title: 'จัดทำเอกสารโครงสร้าง', completed: true, createdBy: 'emp-002', ownerId: 'emp-002' },
     ],
   },
@@ -220,7 +220,7 @@ const RAW_TASKS = [
     status: 'completed', statusLabel: 'เสร็จแล้ว', assigneeId: 'emp-009', collaborators: ['emp-002'], reviewerId: 'emp-008',
     startDate: '2026-10-12', dueDate: '2026-10-30', priority: 'none', progress: 100,
     checklist: [
-      { id: '3-1', title: 'ร่างหน้าจอ', completed: true, createdBy: 'emp-009', ownerId: 'emp-009', dueDate: '2026-10-18' },
+      { id: '3-1', title: 'ร่างหน้าจอ', completed: true, createdBy: 'emp-009', ownerId: 'emp-009', completedAt: '2026-10-18T16:20:00+07:00' },
       { id: '3-2', title: 'รับคอมเมนต์จากผู้ใช้', completed: true, createdBy: 'emp-009', ownerId: 'emp-009' },
       { id: '3-3', title: 'ปรับแก้ตามคอมเมนต์', completed: true, createdBy: 'emp-009', ownerId: 'emp-009' },
     ],
@@ -234,7 +234,7 @@ const RAW_TASKS = [
     reviewSubmittedBy: 'emp-002', reviewSubmittedAt: '2026-11-12T09:40:00+07:00',
     reviewHistory: [{ action: 'submitted', actorId: 'emp-002', reviewerId: 'emp-009', timestamp: '2026-11-12T09:40:00+07:00' }],
     checklist: [
-      { id: '4-1', title: 'หน้ารายงานหลัก', completed: true, createdBy: 'emp-002', ownerId: 'emp-002', dueDate: '2026-11-02' },
+      { id: '4-1', title: 'หน้ารายงานหลัก', completed: true, createdBy: 'emp-002', ownerId: 'emp-002', completedAt: '2026-11-02T10:00:00+07:00' },
       { id: '4-2', title: 'ตัวกรองตามสาย', completed: true, createdBy: 'emp-002', ownerId: 'emp-002' },
       { id: '4-3', title: 'ส่งออกเป็นไฟล์', completed: true, createdBy: 'emp-002', ownerId: 'emp-002' },
       { id: '4-4', title: 'ทดสอบกับข้อมูลจริง', completed: true, createdBy: 'emp-002', ownerId: 'emp-002' },
