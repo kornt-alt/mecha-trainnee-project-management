@@ -288,7 +288,7 @@ test.describe('Shape text — a centred label, edited only on double-click', () 
 
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: 'สี่เหลี่ยมผืนผ้า', exact: true }).click();
+    await page.getByRole('button', { name: 'กระบวนการ (สี่เหลี่ยม)', exact: true }).click();
     await page.waitForTimeout(400);
 
     // One item, a shape, with its own (empty) text — no separate text object was created for it.
@@ -307,6 +307,8 @@ test.describe('Shape text — a centred label, edited only on double-click', () 
     expect(await shape.locator('input').count()).toBe(0);
     // The shape itself centres its content box.
     expect(await shape.evaluate((el) => getComputedStyle(el).alignItems)).toBe('center');
+    // The silhouette is real SVG geometry, not a differently-styled box.
+    await expect(shape.locator('svg.board-shape-svg path')).toHaveCount(1);
 
     // Single click + drag moves the shape and never opens the editor.
     const startX = stored[0].x;
@@ -445,15 +447,15 @@ test.describe('Cursors — pointing hand, open hand on Space, closed fist while 
     return el ? getComputedStyle(el).cursor : 'missing';
   }, selector);
 
-  test('select shows the app pointing hand; Space shows open then grabbing, restoring the tool', async ({ page }) => {
+  test('select shows the normal arrow; Space shows open then grabbing, restoring the tool', async ({ page }) => {
     await seedBoards(page, [makeBoard({ id: 'cur' })]);
     await openBoard(page, 'cur');
 
-    // The pointing hand is a rendered SVG asset, not a keyword fallback.
+    // Select uses the browser's own arrow pointer: no custom asset, and never a hand/grab cursor.
     const selectCursor = await cursorOf(page, '.board-viewport');
-    expect(selectCursor).toContain('url(');
-    expect(selectCursor).toContain('svg+xml');
-    expect(selectCursor).toMatch(/,\s*default$/);
+    expect(selectCursor).not.toContain('url(');
+    expect(selectCursor).not.toContain('grab');
+    expect(['default', 'auto']).toContain(selectCursor);
 
     // Space held, no drag: the open-hand asset.
     await page.keyboard.down(' ');
@@ -482,7 +484,7 @@ test.describe('Cursors — pointing hand, open hand on Space, closed fist while 
     expect(afterRelease).toBe(openCursor);
     await expect(page.locator('.board-viewport')).not.toHaveClass(/is-grabbing/);
 
-    // Releasing Space restores the previously selected tool and its cursor.
+    // Releasing Space restores the previously selected tool and its arrow cursor.
     await page.keyboard.up(' ');
     await page.waitForTimeout(250);
     expect(await cursorOf(page, '.board-viewport')).toBe(selectCursor);

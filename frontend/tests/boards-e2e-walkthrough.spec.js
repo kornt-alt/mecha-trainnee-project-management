@@ -382,16 +382,17 @@ test.describe('Boards end-to-end walkthrough', () => {
     await page.waitForTimeout(300);
     await expect(textArea).toHaveValue('หัวข้อทดสอบ');
 
-    // Shapes: rectangle, card (rounded), circle, diamond — the picker is icon-only now, so each button
-    // is identified by its accessible name/tooltip instead of visible text. Shape text is a centred
-    // label (edited only on double-click), so the shape carries a label span, not a permanent input.
+    // Shapes: the picker is icon-only, so each button is identified by its accessible name/tooltip
+    // instead of visible text. Shape text is a centred label (edited only on double-click), so the
+    // shape carries a label span, not a permanent input. Four representative silhouettes are created;
+    // the full library is covered by tests/boards-flowchart.spec.js.
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await expect(page.locator('.board-shape-btn')).toHaveCount(4);
-    await page.getByRole('button', { name: 'สี่เหลี่ยมผืนผ้า', exact: true }).click();
+    await expect(page.locator('.board-shape-btn')).toHaveCount(18);
+    await page.getByRole('button', { name: 'กระบวนการ (สี่เหลี่ยม)', exact: true }).click();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-shape-label')).toHaveCount(1);
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.getByRole('button', { name: 'การ์ดมุมมน', exact: true }).click();
+    await page.getByRole('button', { name: 'จุดเริ่ม/จุดสิ้นสุด (ปลายมนมน)', exact: true }).click();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-shape-label')).toHaveCount(2);
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
@@ -399,13 +400,13 @@ test.describe('Boards end-to-end walkthrough', () => {
     await page.waitForTimeout(300);
     await expect(page.locator('.board-shape-label')).toHaveCount(3);
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.getByRole('button', { name: 'สี่เหลี่ยมขนมเปียกปูน', exact: true }).click();
+    await page.getByRole('button', { name: 'การตัดสินใจ (ขนมเปียกปูน)', exact: true }).click();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-shape-label')).toHaveCount(4);
 
     // Connector: draw arrow between two items
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.locator('.board-shape-connector').click();
+    await page.getByTestId('connector-arrow').click();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-connector-banner')).toBeVisible();
     const firstSticky = page.locator('.board-sticky').first();
@@ -416,7 +417,7 @@ test.describe('Boards end-to-end walkthrough', () => {
     const secondBox = await secondSticky.boundingBox();
     await page.mouse.click(secondBox.x + 15, secondBox.y + 15);
     await page.waitForTimeout(300);
-    await expect(page.locator('#connectorsLayer line')).toHaveCount(1);
+    await expect(page.locator('#connectorsLayer .board-connector')).toHaveCount(1);
     await expect(page.locator('.board-connector-banner')).toBeHidden();
 
     // Stickers

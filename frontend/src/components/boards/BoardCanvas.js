@@ -16,7 +16,21 @@ import {
 } from '../../utils/boardNavigation';
 import { DEFAULT_PEN_COLOR, DEFAULT_PEN_STYLE, DEFAULT_PEN_WIDTH, MAX_PEN_WIDTH, MIN_PEN_WIDTH, MIN_DRAWING_SIZE, PEN_STYLES, PEN_STYLE_ORDER, PEN_WIDTH_STEP, STICKY_COLORS, STICKY_COLOR_ORDER, clampPenWidth, defaultStickySize, normalizePenColor, penDashArray, penRenderWidth, resolvePenStyle } from './boardTypes';
 import { SMOOTHING_DEFAULT, smoothPoints, toStrokePath } from './strokeSmoothing';
+import {
+  CONNECTOR_KIND_ORDER, CONNECTOR_KINDS, CONNECTOR_LIBRARY_LABEL, SHAPE_LIBRARY_CATEGORIES,
+  connectorDash, connectorPath, connectorPoints, defaultShapeSize, resolveConnectorKind, shapeLabel, shapePath,
+} from './shapeGeometry';
+import { computeSmartGuides, isStraight } from './smartGuides';
 import { X, Trash2, ChevronLeft, ChevronRight, LayoutGrid, MapOutline, Maximize, Plus, Minus } from '../common/Icons';
+
+// The four directional controls around a selected shape (screenshot 1). Clicking one arms Quick
+// Connect: the next shape the user clicks becomes the target and a connector is created between them.
+const QUICK_CONNECT_DIRS = [
+  { dir: 'up', cls: 'board-quick-connect-up', label: 'เชื่อมขึ้น', rotate: 0 },
+  { dir: 'down', cls: 'board-quick-connect-down', label: 'เชื่อมลง', rotate: 180 },
+  { dir: 'left', cls: 'board-quick-connect-left', label: 'เชื่อมซ้าย', rotate: 270 },
+  { dir: 'right', cls: 'board-quick-connect-right', label: 'เชื่อมขวา', rotate: 90 },
+];
 
 function genId(prefix = 'obj') { return createObjectId(prefix); }
 function cloneDeep(value) { return JSON.parse(JSON.stringify(value)); }
@@ -66,6 +80,16 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   const [spaceDragging, setSpaceDragging] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
   const [openFlyout, setOpenFlyout] = useState(null);
+  // Shape-library categories are expanded by default. Collapsing one is only a view preference — it
+  // never changes which tools exist, and it resets when the picker is closed and reopened.
+  const [collapsedLibraryGroups, setCollapsedLibraryGroups] = useState(new Set());
+  const toggleLibraryGroup = useCallback((id) => {
+    setCollapsedLibraryGroups((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id); else next.add(id);
+      return next;
+    });
+  }, []);
   const [penColor, setPenColor] = useState(DEFAULT_PEN_COLOR);
   const [penStyle, setPenStyle] = useState(DEFAULT_PEN_STYLE);
   const [penWidth, setPenWidth] = useState(DEFAULT_PEN_WIDTH);
@@ -76,11 +100,18 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // there is no separate text object, and no always-on input stealing clicks or focus.
   const [editingShapeId, setEditingShapeId] = useState(null);
   const shapeEditRef = useRef(null);
+  // Snapshot taken when a text editor opens; pushed on close so one edit == one undo step.
+  const textEditRef = useRef(null);
   const zCounterRef = useRef(10);
 
   // ── History (undo/redo) state (declared early so effects can reference it) ──
   const [undoStack, setUndoStack] = useState([]);
   const [redoStack, setRedoStack] = useState([]);
+  // Mirror of the two stacks. Keyboard undo fires from a native listener that may run several times
+  // before React re-renders; reading the refs (never the state closure) is what makes successive
+  // Ctrl+Z presses each undo a different action instead of repeating the first one.
+  const undoRef = useRef([]);
+  const redoRef = useRef([]);
 
   const [connectorFromId, setConnectorFromId] = useState(null);
   const [rightDrawerMode, setRightDrawerMode] = useState(null);
@@ -110,6 +141,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   const interaction = useRef(null);
   const textSaveTimer = useRef(null);
+  // Live alignment guides while dragging. Rendered as a temporary overlay inside the world layer and
+  // cleared the instant the drag ends, so nothing permanent is added to the canvas.
+  const [activeGuides, setActiveGuides] = useState([]);
+  const setGuides = useCallback((next) => setActiveGuides(next), []);
   // Text typed into a sticky/text item is saved on a debounce; leaving the board must flush it first
   // or the last keystrokes are lost.
   const pendingTextSaveRef = useRef(null);
@@ -162,6 +197,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setSelectedIds(new Set());
     setUndoStack([]);
     setRedoStack([]);
+    undoRef.current = [];
+    redoRef.current = [];
     // Transient press/history markers must not survive a board change: a stale marker could swallow the
     // first click on the new board, and a pending snapshot would push the wrong board's history.
     lastPressRef.current = null;
@@ -191,19 +228,23 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   const pushHistorySnapshot = useCallback((snap) => {
     if (!snap) return;
-    setUndoStack((prev) => {
-      // Dedupe: recording an unchanged canvas must not create an undo step that does nothing.
-      if (prev.length && prev[prev.length - 1] === snap) return prev;
-      const next = [...prev, snap];
-      if (next.length > 40) next.shift();
-      setRedoStack([]);
-      return next;
-    });
+    undoRef.current = [...undoRef.current, snap].slice(-40);
+    redoRef.current = [];
+    setUndoStack(undoRef.current);
+    setRedoStack([]);
   }, []);
 
   const recordHistory = useCallback(() => {
     pushHistorySnapshot(snapshotBoard(boardStateRef.current));
   }, [pushHistorySnapshot, snapshotBoard]);
+
+  // Sticky/text editors save on a debounce. Ctrl+Z must cancel that pending write, otherwise the
+  // timer fires after the undo and silently re-applies the text that was just undone.
+  const cancelPendingTextSave = useCallback(() => {
+    clearTimeout(textSaveTimer.current);
+    textSaveTimer.current = null;
+    pendingTextSaveRef.current = null;
+  }, []);
   // ── Persistence ─────────────────────────────────────────────────────────────
   // Always persists the latest board state. Accepts an explicit board so callers
   // never rely on a stale `board` closure. Writing the same open board back does
@@ -327,35 +368,45 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   const openDeleteModal = useCallback(() => { if (canDeleteBoard) setDeleteModalOpen(true); }, [canDeleteBoard]);
 
   // ── History (undo / redo) ───────────────────────────────────────────────────
-  const undo = useCallback(() => {
+  // Reads/writes the refs so consecutive keyboard presses always advance one step, and applies the
+  // restored content in a single state update so React never re-saves the pre-undo board.
+  const applySnapshot = useCallback((snapshot) => {
     const b = boardStateRef.current;
-    if (!b || undoStack.length === 0) return;
-    const lastSnap = undoStack[undoStack.length - 1];
+    if (!b) return false;
     let restored;
-    try { restored = JSON.parse(lastSnap); } catch { return; }
+    try { restored = JSON.parse(snapshot); } catch { return false; }
     // History is scoped to the open board: never let a stale snapshot from another board be applied.
-    if (restored.boardId && String(restored.boardId) !== String(b.id)) return;
-    const next = { ...b, groups: restored.groups, items: restored.items, connectors: restored.connectors };
-    setUndoStack((prev) => prev.slice(0, -1));
-    setRedoStack((prev) => [...prev, snapshotBoard(b)]);
+    if (restored.boardId && String(restored.boardId) !== String(b.id)) return false;
+    cancelPendingTextSave();
+    setEditingShapeId(null);
+    const next = touchBoard({ ...b, groups: restored.groups || [], items: restored.items || [], connectors: restored.connectors || [] });
     setBoard(next);
     setSelectedIds(new Set());
     saveCurrentBoard(next);
-  }, [undoStack, saveCurrentBoard, snapshotBoard]);
+    return true;
+  }, [cancelPendingTextSave, saveCurrentBoard]);
+
+  const undo = useCallback(() => {
+    if (undoRef.current.length === 0) return;
+    const snapshot = undoRef.current[undoRef.current.length - 1];
+    const current = snapshotBoard(boardStateRef.current);
+    if (!applySnapshot(snapshot)) return;
+    undoRef.current = undoRef.current.slice(0, -1);
+    if (current) redoRef.current = [...redoRef.current, current];
+    setUndoStack(undoRef.current);
+    setRedoStack(redoRef.current);
+  }, [applySnapshot, snapshotBoard]);
 
   const redo = useCallback(() => {
-    if (!board || redoStack.length === 0) return;
-    const lastSnap = redoStack[redoStack.length - 1];
-    let restored;
-    try { restored = JSON.parse(lastSnap); } catch { return; }
-    if (restored.boardId && String(restored.boardId) !== String(board.id)) return;
-    const next = { ...boardStateRef.current, groups: restored.groups, items: restored.items, connectors: restored.connectors };
-    setRedoStack((prev) => prev.slice(0, -1));
-    setUndoStack((prev) => [...prev, snapshotBoard(boardStateRef.current)]);
-    setBoard(next);
-    setSelectedIds(new Set());
-    saveCurrentBoard(next);
-  }, [board, redoStack, saveCurrentBoard, snapshotBoard]);
+    if (redoRef.current.length === 0) return;
+    const snapshot = redoRef.current[redoRef.current.length - 1];
+    const current = snapshotBoard(boardStateRef.current);
+    if (!applySnapshot(snapshot)) return;
+    redoRef.current = redoRef.current.slice(0, -1);
+    if (current) undoRef.current = [...undoRef.current, current];
+    setRedoStack(redoRef.current);
+    setUndoStack(undoRef.current);
+  }, [applySnapshot, snapshotBoard]);
 
   // ── Object creation helpers ─────────────────────────────────────────────────
   const viewportCenterWorld = useCallback(() => {
@@ -416,9 +467,12 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (!board) return;
     recordHistory();
     const center = viewportCenterWorld();
+    // Flowchart silhouettes carry a natural aspect (a diamond must not be a wide box), so the item is
+    // created at the shape's own proportions instead of one fixed rectangle for everything.
+    const { width, height } = defaultShapeSize(shapeType);
     const item = newItem('shape', {
-      x: Math.round(center.x - 80), y: Math.round(center.y - 60),
-      width: 160, height: shapeType === 'circle' || shapeType === 'diamond' ? 140 : 110, shapeType,
+      x: Math.round(center.x - width / 2), y: Math.round(center.y - height / 2),
+      width, height, shapeType,
       text: '', zIndex: ++zCounterRef.current,
     });
     setBoard((prev) => touchBoard({ ...prev, items: [...prev.items, item] }));
@@ -547,20 +601,18 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   const deleteSelected = useCallback(() => {
     if (!board || selectedIds.size === 0) return;
     recordHistory();
-    setBoard((prev) => touchBoard({
-      ...prev,
-      items: prev.items.filter((i) => !selectedIds.has(i.id)),
-      groups: prev.groups.filter((g) => !selectedIds.has(g.id)),
-      connectors: prev.connectors.filter((c) => !selectedIds.has(c.fromId) && !selectedIds.has(c.toId)),
-    }));
-    setSelectedIds(new Set());
-    commitBoard(touchBoard({
+    const ids = selectedIds;
+    const next = touchBoard({
       ...board,
-      items: board.items.filter((i) => !selectedIds.has(i.id)),
-      groups: board.groups.filter((g) => !selectedIds.has(g.id)),
-      connectors: board.connectors.filter((c) => !selectedIds.has(c.fromId) && !selectedIds.has(c.toId)),
-    }));
-  }, [board, selectedIds, recordHistory, commitBoard]);
+      items: board.items.filter((i) => !ids.has(i.id)),
+      groups: board.groups.filter((g) => !ids.has(g.id)),
+      // A connector is deleted when it is itself selected, or when either end is removed.
+      connectors: (board.connectors || []).filter((c) => !ids.has(c.id) && !ids.has(c.fromId) && !ids.has(c.toId)),
+    });
+    setBoard(next);
+    setSelectedIds(new Set());
+    saveCurrentBoard(next);
+  }, [board, selectedIds, recordHistory, saveCurrentBoard]);
 
   const deleteSingleItem = useCallback((id) => {
     if (!board) return;
@@ -591,18 +643,76 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [board, selectedIds, recordHistory, commitBoard]);
 
   // ── Connector mode ──────────────────────────────────────────────────────────
-  const startConnectorMode = useCallback(() => { setOpenFlyout(null); setCurrentTool('connect'); setConnectorFromId(null); }, [setOpenFlyout]);
-  const cancelConnectorMode = useCallback(() => { setConnectorFromId(null); if (currentTool === 'connect') setCurrentTool('select'); }, [currentTool]);
+  // `connectorFromId` is the shape a connector starts from (toolbar mode). `quickConnect` carries the
+  // direction the user picked on the quick-connect arrow; while it is set, the next shape click is the
+  // target and the connector is created immediately.
+  const [quickConnect, setQuickConnect] = useState(null);
+  const [pendingConnectorKind, setPendingConnectorKind] = useState('arrow');
+
+  const startConnectorMode = useCallback((kind = 'arrow') => {
+    setOpenFlyout(null);
+    setCurrentTool('connect');
+    setConnectorFromId(null);
+    setQuickConnect(null);
+    setPendingConnectorKind(CONNECTOR_KINDS[kind] ? kind : 'arrow');
+  }, []);
+  const cancelConnectorMode = useCallback(() => {
+    setConnectorFromId(null);
+    setQuickConnect(null);
+    if (currentTool === 'connect') setCurrentTool('select');
+  }, [currentTool]);
+
+  // Reusing a pair with an elbow tool updates its route without stacking a second hit area.
+  const createConnectorBetween = useCallback((fromId, toId, kind = 'arrow', direction = null) => {
+    if (!fromId || !toId || fromId === toId) return false;
+    const current = boardStateRef.current;
+    if (!current) return false;
+    const connectors = current.connectors || [];
+    const existing = connectors.find((c) => (
+      (c.fromId === fromId && c.toId === toId) || (c.fromId === toId && c.toId === fromId)
+    ));
+    if (existing && (CONNECTOR_KINDS[kind]?.route !== 'elbow' || existing.kind === kind)) return false;
+
+    recordHistory();
+    const conn = {
+      ...(existing || newConnector()),
+      fromId, toId, kind: CONNECTOR_KINDS[kind] ? kind : 'arrow',
+    };
+    if (direction) conn.direction = direction;
+    const next = touchBoard({
+      ...current,
+      connectors: existing ? connectors.map((c) => c === existing ? conn : c) : [...connectors, conn],
+    });
+    setBoard(next);
+    saveCurrentBoard(next);
+    return true;
+  }, [recordHistory, saveCurrentBoard]);
 
   const handleConnectorObjectClick = useCallback((id) => {
-    if (!connectorFromId) { setConnectorFromId(id); }
-    else if (connectorFromId !== id) {
-      recordHistory();
-      setBoard((prev) => touchBoard({ ...prev, connectors: [...prev.connectors, newConnector({ fromId: connectorFromId, toId: id })] }));
-      setConnectorFromId(null); setCurrentTool('select');
-      commitBoard(touchBoard({ ...boardStateRef.current, connectors: [...boardStateRef.current.connectors, newConnector({ fromId: connectorFromId, toId: id })] }));
+    // Quick Connect: the source is already chosen and the direction arrow was clicked, so this click
+    // only ever picks a target (never starts a drag or opens a text editor).
+    if (quickConnect) {
+      if (id !== quickConnect.fromId) createConnectorBetween(quickConnect.fromId, id, quickConnect.kind, quickConnect.direction);
+      setQuickConnect(null);
+      setConnectorFromId(null);
+      setCurrentTool('select');
+      return;
     }
-  }, [connectorFromId, recordHistory, commitBoard]);
+    if (!connectorFromId) { setConnectorFromId(id); return; }
+    if (connectorFromId !== id) {
+      createConnectorBetween(connectorFromId, id, pendingConnectorKind);
+      setConnectorFromId(null);
+      setCurrentTool('select');
+    }
+  }, [quickConnect, connectorFromId, pendingConnectorKind, createConnectorBetween]);
+
+  // Clicking a quick-connect arrow arms the target step. Selecting the same arrow again cancels.
+  const startQuickConnect = useCallback((fromId, direction, kind = 'arrow') => {
+    setOpenFlyout(null);
+    setCurrentTool('connect');
+    setConnectorFromId(null);
+    setQuickConnect((prev) => (prev && prev.fromId === fromId && prev.direction === direction ? null : { fromId, direction, kind }));
+  }, []);
 
   // ── Viewport / zoom / pan ───────────────────────────────────────────────────
   const applyTransform = useCallback((nextPanX, nextPanY, nextScale) => {
@@ -691,9 +801,14 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       return;
     }
 
-    // If the click landed on a canvas item, let the item's own handler take over
-    // (avoid starting a marquee/drag conflict between native viewport listener and React).
-    if (e.target && e.target.closest && e.target.closest('.board-canvas-item')) return;
+    // If the press landed on a canvas item or a connector, let that object's own handler take over
+    // (avoid starting a marquee — or clearing the selection — from the native viewport listener).
+    if (e.target && e.target.closest && e.target.closest('.board-canvas-item, .board-connector')) return;
+    // An empty-canvas press breaks the pointerdown/mousedown dedupe pair: without this, the first press
+    // on an item at the same coordinates after any empty click is swallowed as a "duplicate".
+    lastPressRef.current = null;
+    // A press on empty canvas while waiting for a connection target cancels the pending connection.
+    if (quickConnect || connectorFromId) { cancelConnectorMode(); return; }
     setOpenFlyout(null); setNavDropdownOpen(false);
 
     if (currentTool === 'pan') {
@@ -715,7 +830,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     interaction.current = { type: 'marquee', sx: e.clientX, sy: e.clientY, wx: wpt.x, wy: wpt.y };
     const box = document.getElementById('marqueeBox');
     if (box) { box.style.left = `${e.clientX - r.left}px`; box.style.top = `${e.clientY - r.top}px`; box.style.width = '0px'; box.style.height = '0px'; box.classList.remove('hidden'); }
-  }, [currentTool, panX, panY, scale, addCommentPin, setRightDrawerMode, spacePan, startDrawStroke]);
+  }, [currentTool, panX, panY, scale, addCommentPin, setRightDrawerMode, spacePan, startDrawStroke, quickConnect, connectorFromId, cancelConnectorMode]);
 
   // Stickies need both pointerdown and mousedown (their textarea stops pointerdown), so one physical
   // press reaches this handler twice — once per event type. The pair is collapsed by remembering the
@@ -789,8 +904,34 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     pendingHistoryRef.current = snapshotBoard(b);
     const vp = boardRef.current; const r = vp ? vp.getBoundingClientRect() : { left: 0, top: 0 };
     const wpt = screenToWorld(panX, panY, scale, r, e.clientX, e.clientY);
-    interaction.current = { type: 'resize', kind, id, wx: wpt.x, wy: wpt.y, sw: obj.width, sh: obj.height };
+    interaction.current = { type: 'resize', kind, id, wx: wpt.x, wy: wpt.y, sw: obj.width, sh: obj.height, isShape: obj.type === 'shape' };
   }, [board, panX, panY, scale, snapshotBoard]);
+
+  const resizeObject = useCallback((dx, dy, lockAspectRatio) => {
+    const { kind, id, sw, sh } = interaction.current;
+    const obj = kind === 'group' ? board.groups.find((g) => g.id === id) : board.items.find((item) => item.id === id);
+    if (!obj) return;
+
+    const minSize = 48;
+    if (lockAspectRatio && obj.type === 'shape' && sw > 0 && sh > 0) {
+      // Project the pointer delta onto the starting diagonal and clamp both dimensions together.
+      const projectedScale = 1 + (dx * sw + dy * sh) / (sw * sw + sh * sh);
+      const resizeScale = Math.max(projectedScale, minSize / Math.min(sw, sh));
+      obj.width = sw * resizeScale;
+      obj.height = sh * resizeScale;
+    } else {
+      obj.width = Math.max(minSize, Math.round(sw + dx));
+      obj.height = Math.max(minSize, Math.round(sh + dy));
+    }
+    setBoard({ ...board });
+  }, [board]);
+
+  const onResizeModifierChange = useCallback((e) => {
+    const resize = interaction.current;
+    if (e.key === 'Shift' && !e.repeat && resize?.type === 'resize' && resize.isShape && resize.delta) {
+      resizeObject(resize.delta.x, resize.delta.y, e.shiftKey);
+    }
+  }, [resizeObject]);
 
   const onWindowPointerMove = useCallback((e) => {
     if (!interaction.current) return;
@@ -824,16 +965,38 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
     if (interaction.current.type === 'dragItems') {
       if (!interaction.current.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) interaction.current.moved = true;
-      interaction.current.starts.forEach((pos, id) => { const item = b.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx); item.y = Math.round(pos.y + dy); } });
+      // Smart Guides: nudge the whole selection so its edges/centres align with nearby objects. The
+      // guide lines are computed from the snapped result and shown only while the drag is in progress.
+      const ids = [...interaction.current.starts.keys()];
+      const moving = ids.length ? b.items.find((i) => i.id === ids[0]) : null;
+      let snapX = 0; let snapY = 0;
+      if (moving) {
+        const first = interaction.current.starts.get(moving.id);
+        const others = b.items.filter((i) => !ids.includes(i.id));
+        const g = computeSmartGuides({ x: Math.round(first.x + dx), y: Math.round(first.y + dy), width: moving.width, height: moving.height }, others);
+        snapX = g.x - Math.round(first.x + dx);
+        snapY = g.y - Math.round(first.y + dy);
+        setGuides(g.guides);
+      }
+      interaction.current.starts.forEach((pos, id) => { const item = b.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx + snapX); item.y = Math.round(pos.y + dy + snapY); } });
       setBoard({ ...b });
     } else if (interaction.current.type === 'dragGroup') {
       if (!interaction.current.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) interaction.current.moved = true;
-      const grp = b.groups.find((g) => g.id === interaction.current.id); if (grp) { grp.x = Math.round(interaction.current.gStart.x + dx); grp.y = Math.round(interaction.current.gStart.y + dy); }
-      interaction.current.childStarts.forEach((pos, id) => { const item = b.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx); item.y = Math.round(pos.y + dy); } });
+      const grp = b.groups.find((g) => g.id === interaction.current.id);
+      let snapX = 0; let snapY = 0;
+      if (grp) {
+        const others = b.groups.filter((x) => x.id !== grp.id);
+        const g = computeSmartGuides({ x: Math.round(interaction.current.gStart.x + dx), y: Math.round(interaction.current.gStart.y + dy), width: grp.width, height: grp.height }, others);
+        snapX = g.x - Math.round(interaction.current.gStart.x + dx);
+        snapY = g.y - Math.round(interaction.current.gStart.y + dy);
+        setGuides(g.guides);
+      }
+      if (grp) { grp.x = Math.round(interaction.current.gStart.x + dx + snapX); grp.y = Math.round(interaction.current.gStart.y + dy + snapY); }
+      interaction.current.childStarts.forEach((pos, id) => { const item = b.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx + snapX); item.y = Math.round(pos.y + dy + snapY); } });
       setBoard({ ...b });
     } else if (interaction.current.type === 'resize') {
-      const obj = interaction.current.kind === 'group' ? b.groups.find((g) => g.id === interaction.current.id) : b.items.find((i) => i.id === interaction.current.id);
-      if (obj) { obj.width = Math.max(48, Math.round(interaction.current.sw + dx)); obj.height = Math.max(48, Math.round(interaction.current.sh + dy)); setBoard({ ...b }); }
+      interaction.current.delta = { x: dx, y: dy };
+      resizeObject(dx, dy, e.shiftKey);
     } else if (interaction.current.type === 'marquee') {
       const box = document.getElementById('marqueeBox');
       if (box) { box.style.left = `${Math.min(interaction.current.sx, e.clientX) - r.left}px`; box.style.top = `${Math.min(interaction.current.sy, e.clientY) - r.top}px`; box.style.width = `${Math.abs(e.clientX - interaction.current.sx)}px`; box.style.height = `${Math.abs(e.clientY - interaction.current.sy)}px`; }
@@ -843,11 +1006,16 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       // A plain marquee always replaces the previous selection; Shift is the only additive gesture.
       setMarqueeSelection(hitIds, Boolean(e.shiftKey));
     }
-  }, [board, panX, panY, scale, applyTransform, setMarqueeSelection]);
+  }, [board, panX, panY, scale, applyTransform, setMarqueeSelection, setGuides, resizeObject]);
 
   const onWindowPointerUp = useCallback(() => {
     setSpaceDragging(false);
     setIsPanning(false);
+    // Guides are strictly a drag-time affordance: they disappear the moment the drag ends.
+    setGuides([]);
+    // The pointerdown/mousedown dedupe marker only lives for the duration of one physical press.
+    // Clearing it on release means a later press on the same object is never swallowed as a duplicate.
+    lastPressRef.current = null;
     if (!interaction.current) return;
     const b = board; if (!b) return;
     // A drag/resize only becomes an undo step if the pointer actually changed the geometry.
@@ -903,7 +1071,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       saveCurrentBoard(next);
     }
     interaction.current = null;
-  }, [board, recordHistory, saveCurrentBoard, snapshotBoard, pushHistorySnapshot]);
+  }, [board, recordHistory, saveCurrentBoard, snapshotBoard, pushHistorySnapshot, setGuides]);
 
   const onViewportWheel = useCallback((e) => {
     e.preventDefault();
@@ -920,10 +1088,37 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     addStickyNoteAt(pt.x - 100, pt.y - 85, activeNoteColor, false);
   }, [panX, panY, scale, addStickyNoteAt, activeNoteColor]);
 
+  // ── Text editing history ────────────────────────────────────────────────────
+  // A text edit is ONE undo step for the whole editing session, not one per keystroke: the snapshot is
+  // taken when the editor opens and pushed when it closes, only if the text actually changed. Without
+  // this, editing a shape/sticky/text label could not be undone at all.
+
+  const beginTextEdit = useCallback((id) => {
+    if (textEditRef.current && textEditRef.current.itemId === id) return;
+    textEditRef.current = { itemId: id, snapshot: snapshotBoard(boardStateRef.current) };
+  }, [snapshotBoard]);
+
+  const endTextEdit = useCallback(() => {
+    const pending = textEditRef.current;
+    textEditRef.current = null;
+    if (!pending || !pending.snapshot) return;
+    const current = boardStateRef.current;
+    if (!current) return;
+    // Compare against the live board: a click that opened and closed the editor changes nothing.
+    if (pending.snapshot === snapshotBoard(current)) return;
+    pushHistorySnapshot(pending.snapshot);
+  }, [pushHistorySnapshot, snapshotBoard]);
+
   // ── Keyboard shortcuts ──────────────────────────────────────────────────────
   // Space is a temporary pan tool, but only while the user is NOT typing. Holding it prevents the
   // browser from scrolling the page; releasing restores the previously selected tool.
   const onKeyDown = useCallback((e) => {
+    // A text edit is one undo step for the whole session; it ends as soon as focus leaves the editor.
+    if (textEditRef.current) {
+      const activeEl = document.activeElement;
+      const stillEditing = activeEl && activeEl.getAttribute && activeEl.getAttribute('data-editor') === textEditRef.current.itemId;
+      if (!stillEditing) endTextEdit();
+    }
     const active = document.activeElement;
     const activeTag = (active && active.tagName) || '';
     const editing = ['INPUT', 'TEXTAREA', 'SELECT'].includes(activeTag) || Boolean(active?.isContentEditable);
@@ -958,7 +1153,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     else if (e.key.toLowerCase() === 't') addTextItem('body');
     else if (e.key.toLowerCase() === 'p') { setOpenFlyout('draw'); setCurrentTool('draw'); }
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
-  }, [activeNoteColor, addStickyNote, addTextItem, createGroupFrame, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode, currentTool, spacePan]);
+  }, [activeNoteColor, addStickyNote, addTextItem, createGroupFrame, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode, currentTool, spacePan, endTextEdit]);
 
   const onKeyUp = useCallback((e) => { if (e.code === 'Space') { setSpacePan(false); setSpaceDragging(false); } }, []);
 
@@ -970,9 +1165,17 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, []);
 
   useEffect(() => {
-    window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp);
-    return () => { window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); };
-  }, [onKeyDown, onKeyUp]);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('keyup', onKeyUp);
+    window.addEventListener('keydown', onResizeModifierChange);
+    window.addEventListener('keyup', onResizeModifierChange);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('keydown', onResizeModifierChange);
+      window.removeEventListener('keyup', onResizeModifierChange);
+    };
+  }, [onKeyDown, onKeyUp, onResizeModifierChange]);
 
   useEffect(() => () => { clearTimeout(textSaveTimer.current); }, []);
 
@@ -1269,32 +1472,91 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                   </>
                 )}
                 {openFlyout === 'shapes' && (
-                  <>
-                    <span className="board-flyout-title">รูปทรงและตัวเชื่อมลูกศร</span>
-                    {/* Icon-only picker: each button keeps an accessible name/tooltip, so the grid stays
-                        compact without losing meaning for screen readers. */}
-                    <div className="board-shape-grid" role="group" aria-label="รูปทรง">
-                      {[
-                        { shape: 'rect', label: 'สี่เหลี่ยมผืนผ้า', preview: 'board-shape-rect' },
-                        { shape: 'rounded', label: 'การ์ดมุมมน', preview: 'board-shape-rounded' },
-                        { shape: 'circle', label: 'วงกลม', preview: 'board-shape-circle' },
-                        { shape: 'diamond', label: 'สี่เหลี่ยมขนมเปียกปูน', preview: 'board-shape-diamond' },
-                      ].map((option) => (
+                  // draw.io-style shape library: dark charcoal panel, collapsible categories and large
+                  // recognisable silhouettes. Every tool keeps its original handler and test id; only
+                  // the presentation changes. The whole panel scrolls so all 18 shapes + 9 connectors
+                  // stay reachable in a short viewport.
+                  <div className="board-library">
+                    <div className="board-library-heading">
+                      <span className="board-flyout-title">Shape Library</span>
+                      <span className="board-library-caption">เลือกเพื่อวางบนแคนวาส</span>
+                    </div>
+                    <div className="board-library-scroll">
+                      {SHAPE_LIBRARY_CATEGORIES.map((category) => {
+                        const collapsed = collapsedLibraryGroups.has(category.id);
+                        return (
+                          <section key={category.id} className="board-library-section" data-category={category.id}>
+                            <button
+                              type="button"
+                              className="board-library-section-toggle"
+                              onClick={() => toggleLibraryGroup(category.id)}
+                              aria-expanded={!collapsed}
+                              aria-controls={`board-library-${category.id}`}
+                              data-testid={`library-category-${category.id}`}
+                            >
+                              <svg className={`board-library-chevron${collapsed ? ' collapsed' : ''}`} viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                              <span className="board-library-section-label board-shape-section-label">{category.label}</span>
+                              <span className="board-library-count">{category.shapeIds.length}</span>
+                            </button>
+                            {!collapsed && (
+                              <div id={`board-library-${category.id}`} className="board-shape-grid board-library-grid" role="group" aria-label={category.label}>
+                                {category.shapeIds.map((id) => (
+                                  <button
+                                    type="button"
+                                    key={id}
+                                    onClick={() => addShapeItem(id)}
+                                    className="board-shape-btn board-library-shape"
+                                    title={shapeLabel(id)}
+                                    aria-label={shapeLabel(id)}
+                                    data-testid={`shape-${id}`}
+                                  >
+                                    <span className="board-shape-preview" aria-hidden="true"><svg viewBox="0 0 100 100" preserveAspectRatio="xMidYMid meet"><path d={shapePath(id)} /></svg></span>
+                                  </button>
+                                ))}
+                              </div>
+                            )}
+                          </section>
+                        );
+                      })}
+                      <section className="board-library-section" data-category="connectors">
                         <button
                           type="button"
-                          key={option.shape}
-                          onClick={() => addShapeItem(option.shape)}
-                          className="board-shape-btn"
-                          title={option.label}
-                          aria-label={option.label}
-                          data-testid={`shape-${option.shape}`}
+                          className="board-library-section-toggle"
+                          onClick={() => toggleLibraryGroup('connectors')}
+                          aria-expanded={!collapsedLibraryGroups.has('connectors')}
+                          aria-controls="board-library-connectors"
+                          data-testid="library-category-connectors"
                         >
-                          <span className={`board-shape-preview ${option.preview}`} aria-hidden="true" />
+                          <svg className={`board-library-chevron${collapsedLibraryGroups.has('connectors') ? ' collapsed' : ''}`} viewBox="0 0 12 12" aria-hidden="true"><path d="M2 4l4 4 4-4" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round" /></svg>
+                          <span className="board-library-section-label board-shape-section-label">{CONNECTOR_LIBRARY_LABEL}</span>
+                          <span className="board-library-count">{CONNECTOR_KIND_ORDER.length}</span>
                         </button>
-                      ))}
+                        {!collapsedLibraryGroups.has('connectors') && (
+                          <div id="board-library-connectors" className="board-connector-grid board-library-grid" role="group" aria-label="Connectors">
+                            {CONNECTOR_KIND_ORDER.map((kind) => (
+                              <button
+                                type="button"
+                                key={kind}
+                                onClick={() => startConnectorMode(kind)}
+                                className="board-connector-btn board-library-connector"
+                                title={CONNECTOR_KINDS[kind].label}
+                                aria-label={CONNECTOR_KINDS[kind].label}
+                                data-testid={`connector-${kind}`}
+                              >
+                                {/* Place each preview arrowhead on the end of its route. */}
+                                <svg viewBox="0 0 40 20" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                                  <path d={kind === 'curved' || kind === 'curvedArrow' ? 'M4 16 Q 20 2 36 14' : kind === 'elbow' || kind === 'elbowArrow' ? 'M4 4 H 20 V 16 H 36' : 'M4 10 H 36'} strokeDasharray={CONNECTOR_KINDS[kind].dashed ? (CONNECTOR_KINDS[kind].dotted ? '1 4' : '6 4') : undefined} />
+                                  {CONNECTOR_KINDS[kind].endArrow && <polyline points={kind === 'curved' || kind === 'curvedArrow' ? '28 8 36 14 30 18' : kind === 'elbowArrow' ? '30 12 36 16 30 20' : '30 6 36 10 30 14'} />}
+                                  {CONNECTOR_KINDS[kind].startArrow && <polyline points={kind === 'curved' || kind === 'curvedArrow' ? '12 10 4 16 10 20' : '10 6 4 10 10 14'} />}
+                                </svg>
+                                <span className="board-connector-btn-label">{CONNECTOR_KINDS[kind].label}</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                      </section>
                     </div>
-                    <button type="button" onClick={startConnectorMode} className="board-shape-connector" title="วาดตัวเชื่อมลูกศร" aria-label="วาดตัวเชื่อมลูกศร"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" className="board-shape-connector-icon" aria-hidden="true"><line x1="5" y1="19" x2="19" y2="5"/><polyline points="9 5 19 5 19 15"/></svg> วาดตัวเชื่อมลูกศร</button>
-                  </>
+                  </div>
                 )}
                 {openFlyout === 'stickers' && (
                   <>
@@ -1455,7 +1717,12 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       {/* The pencil stays armed until another tool is chosen (like selecting a Photoshop tool), so no
           "currently drawing" banner or "finish drawing" button is shown. */}
       {currentTool === 'connect' && (
-        <div className="board-connector-banner"><span>{connectorFromId ? 'คลิกวัตถุเป้าหมายเพื่อเชื่อมลูกศร' : 'คลิกวัตถุต้นทางบนแคนวาส'}</span><button type="button" onClick={cancelConnectorMode} className="board-connector-cancel">ยกเลิก</button></div>
+        <div className="board-connector-banner" data-testid="board-connector-banner">
+          <span>{quickConnect
+            ? `คลิกวัตถุปลายทางเพื่อเชื่อมจาก${quickConnect.direction === 'up' ? 'ด้านบน' : quickConnect.direction === 'down' ? 'ด้านล่าง' : quickConnect.direction === 'left' ? 'ด้านซ้าย' : 'ด้านขวา'}`
+            : connectorFromId ? 'คลิกวัตถุเป้าหมายเพื่อเชื่อมลูกศร' : 'คลิกวัตถุต้นทางบนแคนวาส'}</span>
+          <button type="button" onClick={cancelConnectorMode} className="board-connector-cancel">ยกเลิก</button>
+        </div>
       )}
 
       {/* Spacebar is a temporary hand tool: while held, the viewport pans and the previous tool
@@ -1464,16 +1731,70 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
         <div className="board-world" style={{ transform: `translate(${panX}px, ${panY}px) scale(${scale})` }}>
           <svg id="connectorsLayer" className="board-svg-layer" width="1" height="1">
             <defs>
-              <marker id="arrowhead" markerWidth="10" markerHeight="7" refX="9" refY="3.5" orient="auto"><polygon points="0 0, 10 3.5, 0 7" fill="#3F3F46" /></marker>
+              {/* Diamond markers put the tip on the vertex; other endpoints keep their existing overlap. */}
+              {[false, true].flatMap((active) => (
+                [false, true].flatMap((diamond) => {
+                  const suffix = `${diamond ? '-diamond' : ''}${active ? '-active' : ''}`;
+                  const fill = active ? '#2563EB' : '#3F3F46';
+                  return [
+                    <marker key={`end${suffix}`} id={`conn-arrow${suffix}`} markerWidth="10" markerHeight="8" refX={diamond ? 10 : 9} refY="4" orient="auto" markerUnits="strokeWidth"><polygon points="0 0, 10 4, 0 8" fill={fill} /></marker>,
+                    <marker key={`start${suffix}`} id={`conn-arrow-start${suffix}`} markerWidth="10" markerHeight="8" refX={diamond ? 0 : 1} refY="4" orient="auto" markerUnits="strokeWidth"><polygon points="10 0, 0 4, 10 8" fill={fill} /></marker>,
+                  ];
+                })
+              ))}
             </defs>
-            {board && board.connectors.map((conn) => {
-              const from = board.items.find((i) => i.id === conn.fromId) || board.groups.find((g) => g.id === conn.fromId);
-              const to = board.items.find((i) => i.id === conn.toId) || board.groups.find((g) => g.id === conn.toId);
-              if (!from || !to) return null;
-              const x1 = from.x + from.width / 2, y1 = from.y + from.height / 2;
-              const x2 = to.x + to.width / 2, y2 = to.y + to.height / 2;
-              return <line key={conn.id} x1={x1} y1={y1} x2={x2} y2={y2} stroke="#3F3F46" strokeWidth="2" markerEnd="url(#arrowhead)" />;
+            {board && (board.connectors || []).map((conn) => {
+              // Attached connectors are recomputed from the current shape boxes on every render, so
+              // they stay glued to their shapes through a move or resize.
+              const kind = resolveConnectorKind(conn.kind);
+              const d = connectorPath(conn, board.items);
+              const active = selectedIds.has(conn.id);
+              const stroke = active ? '#2563EB' : '#3F3F46';
+              const marker = (itemId, direction) => {
+                const diamond = board.items.some((item) => item.id === itemId && item.shapeType === 'diamond');
+                return `url(#conn-arrow${direction}${diamond ? '-diamond' : ''}${active ? '-active' : ''})`;
+              };
+              const markerEnd = kind.endArrow ? marker(conn.toId, '') : undefined;
+              const markerStart = kind.startArrow ? marker(conn.fromId, '-start') : undefined;
+              // Straight-connector guidance: when the two endpoints line up (perfectly horizontal or
+              // vertical) the connector is flagged so a subtle "straight" cue can be shown. This never
+              // changes the connector's type or route — elbow connectors use their routed path.
+              const pts = connectorPoints(conn, board.items);
+              const straight = kind.route !== 'elbow' && isStraight({ x: pts.x1, y: pts.y1 }, { x: pts.x2, y: pts.y2 });
+              return (
+                <g key={conn.id} className={`board-connector${active ? ' selected' : ''}${straight ? ' is-straight' : ''}`} data-conn-id={conn.id} data-conn-kind={conn.kind} data-from={conn.fromId || ''} data-to={conn.toId || ''} data-straight={straight ? 'true' : 'false'}>
+                  {/* A wide, transparent hit line sits under the visible stroke: the connector can be
+                      clicked without its hit area stealing clicks meant for a shape. */}
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke="transparent"
+                    strokeWidth={14}
+                    className="board-connector-hit"
+                    onPointerDown={(e) => { e.stopPropagation(); setSelectedIds(new Set([conn.id])); }}
+                  />
+                  <path
+                    d={d}
+                    fill="none"
+                    stroke={stroke}
+                    strokeWidth={active ? 2.6 : 2}
+                    strokeDasharray={connectorDash(conn)}
+                    strokeLinecap="round"
+                    markerEnd={markerEnd}
+                    markerStart={markerStart}
+                    pointerEvents="none"
+                    className="board-connector-line"
+                  />
+                </g>
+              );
             })}
+          </svg>
+          {/* Smart Guides overlay: temporary alignment/spacing lines shown only while dragging. */}
+          <svg id="smartGuidesLayer" className="board-svg-layer board-smart-guides" width="1" height="1" aria-hidden="true">
+            {activeGuides.map((g, i) => (g.axis === 'x'
+              ? <line key={i} className={`board-guide board-guide-${g.kind || 'edge'}`} x1={g.pos} y1={g.start} x2={g.pos} y2={g.end} />
+              : <line key={i} className={`board-guide board-guide-${g.kind || 'edge'}`} x1={g.start} y1={g.pos} x2={g.end} y2={g.pos} />
+            ))}
           </svg>
           <div className="board-groups-layer">
             {board && board.groups.map((g) => (
@@ -1510,7 +1831,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                     className={`board-canvas-item board-sticky note-${item.color} ${selClass}`}
                   >
                     <div className="board-sticky-header px-2 pt-1 pb-1 flex items-center justify-between cursor-grab relative z-10"><span className="board-sticky-line" /><button type="button" onClick={(e) => { e.stopPropagation(); deleteSingleItem(item.id); }} className="board-sticky-delete" title="ลบรายการนี้">✕</button></div>
-                    <textarea data-editor={item.id} onPointerDown={(e) => e.stopPropagation()} onFocus={() => selectOnly(item.id)} onChange={(e) => updateItemText(item.id, e.target.value)} placeholder="เขียนบันทึก..." className="board-sticky-textarea" value={item.text || ''} />
+                    <textarea data-editor={item.id} onPointerDown={(e) => e.stopPropagation()} onFocus={() => { selectOnly(item.id); beginTextEdit(item.id); }} onChange={(e) => updateItemText(item.id, e.target.value)} onBlur={endTextEdit} placeholder="เขียนบันทึก..." className="board-sticky-textarea" value={item.text || ''} />
                     <div className="board-resize-handle" onPointerDown={(e) => onResizePointerDown(e, 'item', item.id)} />
                   </div>
                 );
@@ -1519,33 +1840,39 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                 const textCls = item.variant === 'heading' ? 'text-xl font-extrabold text-zinc-900' : 'text-sm font-medium text-zinc-800';
                 return (
                   <div key={item.id} data-obj-id={item.id} onPointerDown={(e) => onItemPointerDown(e, item.id)} style={{ ...baseStyle }} className={`board-canvas-item board-text rounded-xl hover:bg-white/60 p-2 ${selClass} ${textCls}`}>
-                    <textarea data-editor={item.id} onPointerDown={(e) => e.stopPropagation()} onFocus={() => selectOnly(item.id)} onChange={(e) => updateItemText(item.id, e.target.value)} placeholder={item.variant === 'heading' ? 'หัวข้อ...' : 'พิมพ์ข้อความ...'} className="board-text-textarea" value={item.text || ''} />
+                    <textarea data-editor={item.id} onPointerDown={(e) => e.stopPropagation()} onFocus={() => { selectOnly(item.id); beginTextEdit(item.id); }} onChange={(e) => updateItemText(item.id, e.target.value)} onBlur={endTextEdit} placeholder={item.variant === 'heading' ? 'หัวข้อ...' : 'พิมพ์ข้อความ...'} className="board-text-textarea" value={item.text || ''} />
                     <div className="board-resize-handle" onPointerDown={(e) => onResizePointerDown(e, 'item', item.id)} />
                   </div>
                 );
               }
               if (item.type === 'shape') {
-                // Tailwind utility classes are not compiled in this app, so shape geometry is owned by
-                // the board-shape CSS rules instead of disappearing silently.
-                const shapeCls = item.shapeType === 'rounded' ? 'board-shape-body-rounded' : item.shapeType === 'circle' ? 'board-shape-body-circle' : item.shapeType === 'diamond' ? 'board-shape-body-diamond' : '';
+                // Flowchart silhouettes are real SVG paths inside the item's own box, so every shape
+                // has its own outline rather than a differently-labelled rectangle. The label is a
+                // centred span; only an explicit double-click swaps it for an input.
                 const editing = editingShapeId === item.id;
+                const isSelected = selectedIds.has(item.id);
                 return (
                   <div
                     key={item.id}
                     data-obj-id={item.id}
+                    data-shape-type={item.shapeType || 'rect'}
                     data-editing-shape={editing ? 'true' : undefined}
                     onPointerDown={(e) => onItemPointerDown(e, item.id)}
                     onDoubleClick={(e) => {
-                      // Only a shape's own body opens its text editor. The resize handle and other
-                      // shapes are excluded so a double-click near an edge cannot open two editors.
+                      // Only a shape's own body opens its text editor. The resize handle and the
+                      // quick-connect arrows are excluded so neither can open two editors.
                       e.stopPropagation();
-                      if (e.target.closest && e.target.closest('.board-resize-handle')) return;
+                      if (e.target.closest && e.target.closest('.board-resize-handle, .board-quick-connect')) return;
                       setSelectedIds(new Set([item.id]));
+                      beginTextEdit(item.id);
                       setEditingShapeId(item.id);
                     }}
                     style={{ ...baseStyle }}
-                    className={`board-canvas-item board-shape-body ${shapeCls} ${selClass} cursor-move`}
+                    className={`board-canvas-item board-shape-body ${isSelected ? 'selected' : ''} cursor-move`}
                   >
+                    <svg className="board-shape-svg" viewBox="0 0 100 100" preserveAspectRatio="none" aria-hidden="true">
+                      <path className="board-shape-path" d={shapePath(item.shapeType)} vectorEffect="non-scaling-stroke" />
+                    </svg>
                     {editing ? (
                       <input
                         ref={shapeEditRef}
@@ -1556,11 +1883,11 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => e.stopPropagation()}
                         onChange={(e) => updateItemText(item.id, e.target.value)}
-                        onBlur={() => setEditingShapeId(null)}
+                        onBlur={() => { endTextEdit(); setEditingShapeId(null); }}
                         onKeyDown={(e) => {
                           e.stopPropagation();
                           // Enter and Escape both commit; the text is already saved on every keystroke.
-                          if (e.key === 'Enter' || e.key === 'Escape') { setEditingShapeId(null); }
+                          if (e.key === 'Enter' || e.key === 'Escape') { endTextEdit(); setEditingShapeId(null); }
                         }}
                         placeholder="ป้ายกำกับ"
                         className="board-shape-input"
@@ -1569,6 +1896,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                       <span className="board-shape-label">{item.text || ''}</span>
                     )}
                     <div className="board-resize-handle" onPointerDown={(e) => onResizePointerDown(e, 'item', item.id)} />
+                    {isSelected && !editing && renderQuickConnect(item.id)}
                   </div>
                 );
               }
@@ -1748,6 +2076,33 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     reader.readAsDataURL(file); e.target.value = '';
   }
   function triggerImageUpload() { setOpenFlyout(null); const input = document.getElementById('boardImageFileInput'); if (input) input.click(); }
+
+  // The four directional controls around a selected shape (screenshot 1). Clicking one arms Quick
+  // Connect: the next shape the user clicks becomes the target and a connector is created between them.
+  function renderQuickConnect(itemId) {
+    const armed = quickConnect && quickConnect.fromId === itemId ? quickConnect.direction : null;
+    return (
+      <div className="board-quick-connect" data-quick-connect={itemId}>
+        {QUICK_CONNECT_DIRS.map((d) => (
+          <button
+            key={d.dir}
+            type="button"
+            className={`board-quick-connect-btn ${d.cls}${armed === d.dir ? ' board-quick-connect-active' : ''}`}
+            title={d.label}
+            aria-label={d.label}
+            data-quick-dir={d.dir}
+            onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
+            onClick={(e) => { e.stopPropagation(); startQuickConnect(itemId, d.dir, quickConnect?.kind ?? (currentTool === 'connect' ? pendingConnectorKind : 'arrow')); }}
+          >
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: `rotate(${d.dir === 'up' ? 0 : d.dir === 'right' ? 90 : d.dir === 'down' ? 180 : 270}deg)` }}>
+              <line x1="12" y1="19" x2="12" y2="5" />
+              <polyline points="6 11 12 5 18 11" />
+            </svg>
+          </button>
+        ))}
+      </div>
+    );
+  }
 
   function renderShareMembers() {
     if (!board) return null;

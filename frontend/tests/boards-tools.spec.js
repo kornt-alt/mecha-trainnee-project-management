@@ -122,16 +122,16 @@ test.describe('Boards canvas tools', () => {
     // Open shapes flyout, add rectangle
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /สี่เหลี่ยมผืนผ้า/ }).click();
+    await page.getByTestId('shape-rect').click();
     await page.waitForTimeout(500);
-    await expect(page.locator('.board-canvas-item.board-shape-body').first()).toBeVisible();
+    await expect(page.locator('.board-canvas-item.board-shape-body[data-shape-type="rect"]').first()).toBeVisible();
 
     // Add circle (reopen flyout)
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /วงกลม/ }).click();
+    await page.getByTestId('shape-circle').click();
     await page.waitForTimeout(500);
-    await expect(page.locator('.board-canvas-item.board-shape-body-circle')).toHaveCount(1);
+    await expect(page.locator('.board-canvas-item.board-shape-body[data-shape-type="circle"]')).toHaveCount(1);
 
     console.log('SHAPES TOOL PASS. Errors:', JSON.stringify(errors));
   });
@@ -160,7 +160,7 @@ test.describe('Boards canvas tools', () => {
     // Connector mode: open shapes flyout, then click connector button inside it
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await page.getByRole('button', { name: /วาดตัวเชื่อมลูกศร/ }).click();
+    await page.getByTestId('connector-arrow').click();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-connector-banner')).toBeVisible();
 
@@ -169,7 +169,7 @@ test.describe('Boards canvas tools', () => {
     await page.waitForTimeout(300);
     await page.locator('.board-sticky').nth(1).click({ position: { x: 15, y: 15 } });
     await page.waitForTimeout(500);
-    await expect(page.locator('#connectorsLayer line')).toHaveCount(1);
+    await expect(page.locator('#connectorsLayer .board-connector')).toHaveCount(1);
 
     console.log('CONNECTORS TOOL PASS. Errors:', JSON.stringify(errors));
   });

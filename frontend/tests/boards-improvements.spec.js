@@ -363,15 +363,16 @@ test.describe('Shape picker is icon-only with accessible names', () => {
 
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
     await page.waitForTimeout(300);
-    await expect(page.locator('.board-shape-btn')).toHaveCount(4);
+    // The picker now carries the full flowchart library (18 shapes) plus 9 line/arrow tools.
+    await expect(page.locator('.board-shape-btn')).toHaveCount(18);
+    await expect(page.locator('.board-connector-btn')).toHaveCount(9);
 
     // Icon-only: the button carries the label, the visible content is the icon.
-    const rect = page.getByRole('button', { name: 'สี่เหลี่ยมผืนผ้า', exact: true });
+    const rect = page.getByRole('button', { name: 'กระบวนการ (สี่เหลี่ยม)', exact: true });
     await expect(rect).toBeVisible();
-    await expect(rect).toHaveText('');
-    await expect(rect).toHaveAttribute('title', 'สี่เหลี่ยมผืนผ้า');
+    await expect(rect).toHaveAttribute('title', 'กระบวนการ (สี่เหลี่ยม)');
 
-    // The icon is compact: a single row, each button much smaller than the old labelled grid.
+    // The library is spacious but still compact enough to fit several rows in the panel.
     const boxes = await page.locator('.board-shape-btn').evaluateAll((els) => els.map((e) => {
       const r = e.getBoundingClientRect();
       return { w: r.width, h: r.height };

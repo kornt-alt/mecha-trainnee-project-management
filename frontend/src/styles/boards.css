@@ -100,13 +100,13 @@ html.board-canvas-mode.board-no-scroll body { height: 100%; overflow: hidden; }
 /* เคอร์เซอร์ตามเครื่องมือ — ทำให้เห็นชัดว่ากำลังวาดอยู่ */
 .board-viewport-tool-draw { cursor: crosshair; }
 /*
- * Hand cursors as SVG data URIs. Native `grab`/`grabbing` render differently on every OS and the
- * fallback pointer icon pointed the wrong way, so the app ships its own: a conventional pointing hand
- * (fingers stacked, index extended to the left) for select, an open palm for the hand tool / Space,
- * and a closed fist while panning. Each rule keeps a keyword fallback for browsers that reject SVG
- * cursors, and the hotspot sits on the fingertip so the click lands where the user expects.
+ * Cursors. The normal Select tool uses the browser's own arrow pointer — that is what "select" means
+ * everywhere else, and a hand here read as "pan" to users. The hand belongs to the Hand tool and to the
+ * temporary Space-pan only: an open palm while Space is held, a closed fist while actually dragging.
+ * Native `grab`/`grabbing` are deliberately avoided as the primary image (they differ per OS); the
+ * keyword stays as the fallback for browsers that reject SVG cursors.
  */
-.board-viewport.board-viewport-tool-select { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M11 3c1.1 0 2 .9 2 2v7h1V5c0-1.1.9-2 2-2s2 .9 2 2v7h1V7c0-1.1.9-2 2-2s2 .9 2 2v6h1v-2c0-1.1.9-2 2-2s2 .9 2 2v9c0 4.4-3.6 8-8 8h-4c-2.6 0-5-1.3-6.4-3.5L6 17.4c-.6-1-.3-2.3.7-2.9s2.3-.3 2.9.7L11 17V5c0-1.1.9-2 2-2z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 11 3, default; }
+.board-viewport { cursor: default; }
 .board-viewport.board-viewport-tool-pan { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M9 14V9a2.2 2.2 0 0 1 4.4 0V6a2.2 2.2 0 0 1 4.4 0v2a2.2 2.2 0 0 1 4.4 0v3a2.2 2.2 0 0 1 4.4 0v7c0 5-4 9-9 9h-2.4c-2.7 0-5.2-1.3-6.8-3.5L4.9 19a2.2 2.2 0 0 1 3.4-2.8L9 17.5V14z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 8, grab; }
 /* While Space is held the whole surface behaves as the hand tool, including object hit areas. */
 .board-viewport.board-viewport-space-pan { cursor: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='32' height='32' viewBox='0 0 32 32'%3E%3Cpath d='M9 14V9a2.2 2.2 0 0 1 4.4 0V6a2.2 2.2 0 0 1 4.4 0v2a2.2 2.2 0 0 1 4.4 0v3a2.2 2.2 0 0 1 4.4 0v7c0 5-4 9-9 9h-2.4c-2.7 0-5.2-1.3-6.8-3.5L4.9 19a2.2 2.2 0 0 1 3.4-2.8L9 17.5V14z' fill='%23fff' stroke='%231f2937' stroke-width='1.6' stroke-linejoin='round'/%3E%3C/svg%3E") 16 8, grab; }
@@ -181,31 +181,86 @@ html.board-canvas-mode.board-no-scroll body { height: 100%; overflow: hidden; }
 .board-flyout-item-head { margin: 0 0 0.15rem 0; font-size: 0.85rem; }
 .board-flyout-item-sub { font-size: 0.7rem; color: #64748B; margin: 0; }
 .board-shape-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
+.board-shape-section-label { font-size: 0.68rem; font-weight: 700; color: #71717A; text-transform: uppercase; letter-spacing: 0.05em; margin-top: 0.15rem; }
 /* Shape text lives on the shape item. The app does not load Tailwind, so centring is done here rather
    than with utility classes; an explicit double-click swaps the label for an input.
    These `board-shape-body-*` names are deliberately distinct from the `.board-shape-*` picker icons so
    canvas geometry can never leak into the flyout previews (or the other way round). */
-.board-canvas-item.board-shape-body { display: flex; align-items: center; justify-content: center; padding: 0.75rem; background: #fff; border: 2px solid #27272A; box-shadow: 0 1px 2px rgba(24,24,27,0.06); border-radius: 4px; }
-.board-canvas-item.board-shape-body-rounded { border-radius: 1rem; }
-.board-canvas-item.board-shape-body-circle { border-radius: 50%; }
-/* Diamond: the box is clipped to a diamond, and a pseudo-element draws the outline that the clip
-   would otherwise cut away. Text stays centred in the original box. */
-.board-canvas-item.board-shape-body-diamond { border: none; background: #fff; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
-.board-canvas-item.board-shape-body-diamond::before { content: ''; position: absolute; inset: 0; border: 2px solid #27272A; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); pointer-events: none; }
-.board-shape-label { display: block; max-width: 100%; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; pointer-events: none; }
-.board-shape-input { width: 100%; max-width: 100%; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); background: transparent; border: none; outline: none; padding: 0; }
+.board-canvas-item.board-shape-body { display: flex; align-items: center; justify-content: center; padding: 0.75rem; background: transparent; box-shadow: none; border: none; border-radius: 0; }
+/* The silhouette is an SVG path stretched over the item box; the item itself stays a plain box so the
+   label is centred and the resize handle sits on the bounding box corner. */
+.board-shape-svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; pointer-events: none; }
+.board-shape-path { fill: #fff; stroke: #27272A; stroke-width: 2; }
+.board-canvas-item.board-shape-body.selected .board-shape-path { stroke: #2563EB; }
+.board-shape-label { display: block; position: relative; max-width: 100%; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); overflow-wrap: anywhere; pointer-events: none; }
+.board-shape-input { position: relative; width: 100%; max-width: 100%; text-align: center; font-size: 0.85rem; font-weight: 600; color: var(--ink); background: transparent; border: none; outline: none; padding: 0; }
+/* ── Quick Connect (directional arrows around a selected shape) ─────────────── */
+.board-quick-connect { position: absolute; inset: 0; pointer-events: none; z-index: 35; }
+.board-quick-connect-btn { position: absolute; width: 24px; height: 24px; padding: 0; border-radius: 50%; background: #fff; border: 1.5px solid #2563EB; color: #2563EB; box-shadow: 0 1px 4px rgba(37,99,235,0.35); display: inline-flex; align-items: center; justify-content: center; cursor: pointer; pointer-events: auto; }
+.board-quick-connect-btn svg { width: 14px; height: 14px; }
+.board-quick-connect-btn:hover, .board-quick-connect-btn.board-quick-connect-active { background: #2563EB; color: #fff; }
+.board-quick-connect-up { top: -34px; left: calc(50% - 12px); }
+.board-quick-connect-down { bottom: -34px; left: calc(50% - 12px); }
+.board-quick-connect-left { left: -34px; top: calc(50% - 12px); }
+.board-quick-connect-right { right: -34px; top: calc(50% - 12px); }
 /* Icon-only: accessible names/tooltips live on the button, so no visible caption is needed. */
-.board-shape-btn { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0.5rem; cursor: pointer; display: flex; align-items: center; justify-content: center; min-height: 44px; color: #334155; }
+.board-shape-btn { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0.4rem; cursor: pointer; display: flex; align-items: center; justify-content: center; min-height: 44px; color: #334155; }
 .board-shape-btn:hover, .board-shape-btn:focus-visible { background: #F1F5F9; border-color: var(--blue); }
-.board-shape-preview { width: 28px; height: 28px; border: 2px solid #334155; border-radius: 6px; display: inline-block; flex-shrink: 0; }
-.board-shape-rect { border-radius: 4px; }
-/* A card is a wide rounded rectangle, a circle is equal-sided — they must not read as the same icon. */
-.board-shape-rounded { width: 30px; height: 22px; border-radius: 8px; }
-.board-shape-circle { border-radius: 50%; }
-.board-shape-diamond { width: 24px; height: 24px; border: none; background: #334155; clip-path: polygon(50% 0, 100% 50%, 50% 100%, 0 50%); }
-.board-shape-connector { width: 100%; background: #F8FAFC; border: 1px dashed #CBD5E1; border-radius: 8px; padding: 0.5rem 0.75rem; cursor: pointer; font-size: 0.8rem; color: #334155; display: flex; align-items: center; justify-content: center; gap: 0.4rem; margin-top: 0.3rem; white-space: nowrap; }
-.board-shape-connector-icon { width: 16px; height: 16px; flex-shrink: 0; }
-.board-shape-connector:hover { background: #F1F5F9; border-style: solid; }
+.board-shape-preview { width: 26px; height: 22px; display: inline-flex; }
+.board-shape-preview svg { width: 100%; height: 100%; }
+.board-shape-preview path { fill: none; stroke: currentColor; stroke-width: 7; }
+/* ── Connector / line picker ───────────────────────────────────────────────── */
+.board-connector-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.35rem; }
+.board-connector-btn { background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; padding: 0.35rem 0.25rem; cursor: pointer; display: flex; flex-direction: column; align-items: center; gap: 0.15rem; color: #334155; }
+.board-connector-btn:hover, .board-connector-btn:focus-visible { background: #F1F5F9; border-color: var(--blue); }
+.board-connector-btn svg { width: 38px; height: 18px; }
+.board-connector-btn-label { font-size: 0.58rem; line-height: 1.1; text-align: center; color: #52525B; }
+/* ── Shape Library (draw.io-style, dark charcoal) ──────────────────────────── */
+/* Only the shapes flyout is dark: the panel itself is widened and recoloured when it hosts the
+   library, so the sticky/text/pen flyouts keep their existing light appearance. */
+.board-tool-flyout:has(.board-library) { width: 300px; background: #2B2F33; border-color: #3A3F45; padding: 0.75rem; }
+.board-library { display: flex; flex-direction: column; gap: 0.5rem; }
+.board-library-heading { display: flex; flex-direction: column; gap: 0.1rem; padding: 0 0.15rem 0.5rem; border-bottom: 1px solid #3A3F45; }
+.board-library .board-flyout-title { color: #F4F4F5; font-size: 0.9rem; letter-spacing: 0.01em; }
+.board-library-caption { font-size: 0.68rem; color: #9CA3AF; }
+/* The scroll container owns the height limit so the heading stays put while the categories scroll. */
+.board-library-scroll { max-height: calc(100vh - 260px); overflow-y: auto; display: flex; flex-direction: column; gap: 0.6rem; padding-right: 0.2rem; }
+.board-library-scroll::-webkit-scrollbar { width: 8px; }
+.board-library-scroll::-webkit-scrollbar-thumb { background: #4B5563; border-radius: 4px; }
+.board-library-scroll::-webkit-scrollbar-track { background: transparent; }
+.board-library-section { display: flex; flex-direction: column; gap: 0.4rem; }
+.board-library-section-toggle { display: flex; align-items: center; gap: 0.4rem; width: 100%; background: transparent; border: none; cursor: pointer; padding: 0.15rem 0.1rem; color: #D4D4D8; }
+.board-library-section-toggle:hover { color: #fff; }
+.board-library-chevron { width: 12px; height: 12px; flex: 0 0 auto; transition: transform 0.15s ease; color: #9CA3AF; }
+.board-library-chevron.collapsed { transform: rotate(-90deg); }
+/* Category labels stay readable and separated from the grid by a divider + spacing. */
+.board-library .board-shape-section-label { flex: 1 1 auto; text-align: left; font-size: 0.7rem; font-weight: 700; color: #E4E4E7; letter-spacing: 0.05em; text-transform: uppercase; }
+.board-library-count { flex: 0 0 auto; font-size: 0.62rem; color: #71717A; background: #3A3F45; border-radius: 8px; padding: 0.02rem 0.35rem; }
+/* Spacious, evenly sized grid of large silhouettes. */
+.board-library-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; padding: 0.15rem 0; border-top: 1px solid #3A3F45; margin-top: 0.1rem; }
+.board-library-shape { background: #23272B; border: 1px solid #3A3F45; border-radius: 8px; color: #FFFFFF; min-height: 52px; padding: 0.5rem; }
+.board-library-shape:hover, .board-library-shape:focus-visible { background: #34393E; border-color: #60A5FA; color: #FFFFFF; }
+.board-library-shape:active { background: #2563EB; border-color: #2563EB; }
+/* Solid white fills read as the shape itself; a consistent white outline keeps every silhouette crisp. */
+.board-library .board-shape-preview { width: 100%; height: 34px; display: inline-flex; align-items: center; justify-content: center; }
+.board-library .board-shape-preview svg { width: 100%; height: 100%; }
+.board-library .board-shape-preview path { fill: rgba(255,255,255,0.1); stroke: #FFFFFF; stroke-width: 4; stroke-linejoin: round; }
+.board-library-connector { background: #23272B; border: 1px solid #3A3F45; border-radius: 8px; color: #FFFFFF; min-height: 54px; padding: 0.45rem 0.25rem; }
+.board-library-connector:hover, .board-library-connector:focus-visible { background: #34393E; border-color: #60A5FA; }
+.board-library-connector:active { background: #2563EB; border-color: #2563EB; }
+.board-library-connector svg { width: 42px; height: 20px; }
+.board-library-connector .board-connector-btn-label { color: #D4D4D8; font-size: 0.6rem; }
+
+.board-connector { cursor: pointer; }
+.board-connector-hit { pointer-events: stroke; }
+/* Straight-connector guidance: a perfectly horizontal/vertical connector gets a soft glow while it is
+   selected, so the user can see it is exactly straight. Purely a cue — the route is untouched. */
+.board-connector.is-straight.selected .board-connector-line { filter: drop-shadow(0 0 3px rgba(37,99,235,0.55)); }
+/* Smart Guides: thin, temporary alignment/spacing lines shown only during a drag. */
+.board-smart-guides { z-index: 25; }
+.board-guide { stroke: #2563EB; stroke-width: 1; stroke-dasharray: 4 4; shape-rendering: crispEdges; }
+.board-guide-center { stroke: #EC4899; }
+.board-guide-spacing { stroke: #10B981; }
 .board-sticker-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 0.4rem; }
 .board-sticker-btn { width: 100%; aspect-ratio: 1; background: #F8FAFC; border: 1px solid #E2E8F0; border-radius: 8px; cursor: pointer; display: flex; align-items: center; justify-content: center; flex-direction: column; font-size: 0.7rem; color: #475569; gap: 0.2rem; }
 .board-sticker-btn:hover { background: #F1F5F9; border-color: var(--blue); }
@@ -255,17 +310,21 @@ html.board-canvas-mode.board-no-scroll body { height: 100%; overflow: hidden; }
 
 .board-groups-layer, .board-items-layer { position: absolute; top: 0; left: 0; width: 100%; height: 100%; pointer-events: none; }
 .board-canvas-item { position: absolute; pointer-events: auto; user-select: none; touch-action: none; }
-.board-canvas-item.selected { outline: 2px solid var(--blue); outline-offset: 2px; box-shadow: 0 0 0 3px rgba(27,79,160,0.18); }
+/* Rectangular items get a rectangular selection frame. Flowchart shapes are excluded: their own SVG
+   outline turns blue instead, so a circle or diamond never shows a misleading box around it. */
+.board-canvas-item.selected:not(.board-shape-body) { outline: 2px solid var(--blue); outline-offset: 2px; box-shadow: 0 0 0 3px rgba(27,79,160,0.18); }
 
 .board-group { background: rgba(244,244,245,0.72); border: 2px dashed #A1A1AA; border-radius: 14px; }
 .board-group.selected { border-style: solid; border-color: #2563EB; background: rgba(239,246,255,0.55); }
 .board-group-header { padding: 0.5rem 0.75rem; border-bottom: 1px solid rgba(148,163,184,0.35); border-radius: 14px 14px 0 0; background: rgba(255,255,255,0.75); }
 .board-group-title-input { background: transparent; border: none; font-weight: 600; color: var(--ink); font-size: 0.85rem; width: 100%; outline: none; padding: 0.1rem 0; text-transform: uppercase; letter-spacing: 0.05em; }
 .board-resize-handle { position: absolute; right: -5px; bottom: -5px; width: 14px; height: 14px; background: #FFFFFF; border: 2px solid #2563EB; border-radius: 3px; cursor: nwse-resize; z-index: 30; pointer-events: auto; opacity: 0; transition: opacity 0.12s ease; }
-.board-canvas-item:hover .resize-handle, .board-canvas-item.selected .resize-handle { opacity: 1; }
+.board-canvas-item:hover .board-resize-handle, .board-canvas-item.selected .board-resize-handle { opacity: 1; }
+/* Shapes resize from their bounding-box corner, but the handle stays small and neutral so it reads as
+   a resize affordance rather than part of the silhouette (no rectangular frame is drawn). */
+.board-canvas-item.board-shape-body .board-resize-handle { width: 12px; height: 12px; border-radius: 50%; }
 
-.board-sticky { border-radius: 3px 3px 14px 3px; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 2px 5px rgba(0,0,0,0.06), 0 10px 20px -5px rgba(0,0,0,0.11); cursor: grab; touch-action: none; }
-.board-sticky:active { cursor: grabbing; }
+.board-sticky { border-radius: 3px 3px 14px 3px; border: 1px solid rgba(0,0,0,0.12); box-shadow: 0 2px 5px rgba(0,0,0,0.06), 0 10px 20px -5px rgba(0,0,0,0.11); cursor: move; touch-action: none; }
 .board-sticky.note-yellow { background: #FEF08A; border-color: rgba(234,179,8,0.35); }
 .board-sticky.note-mint { background: #BBF7D0; border-color: rgba(34,197,94,0.35); }
 .board-sticky.note-sky { background: #BAE6FD; border-color: rgba(14,165,233,0.35); }
@@ -279,20 +338,16 @@ html.board-canvas-mode.board-no-scroll body { height: 100%; overflow: hidden; }
 .board-sticky-textarea { width: 100%; height: calc(100% - 30px); border: none; outline: none; resize: none; font-size: 0.85rem; color: #1E293B; font-family: inherit; background: transparent; padding: 0.4rem 0.5rem 0.45rem 0.5rem; line-height: 1.35; }
 .board-sticky-textarea::placeholder { color: #94A3B8; }
 
-.board-text { background: #fff; border: 1px solid rgba(0,0,0,0.12); border-radius: 12px; cursor: grab; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); touch-action: none; }
-.board-text:active { cursor: grabbing; }
+.board-text { background: #fff; border: 1px solid rgba(0,0,0,0.12); border-radius: 12px; cursor: move; box-shadow: 0 4px 6px -1px rgba(0,0,0,0.1); touch-action: none; }
 .board-text-textarea { width: 100%; height: 100%; border: none; outline: none; resize: none; font-size: inherit; color: inherit; font-family: inherit; background: transparent; padding: 0.35rem; line-height: 1.4; }
 
-.board-image { cursor: grab; touch-action: none; }
-.board-image:active { cursor: grabbing; }
+.board-image { cursor: move; touch-action: none; }
 .board-image-img { width: 100%; height: 100%; object-fit: cover; display: block; }
 
-.board-drawing { touch-action: none; cursor: grab; }
-.board-drawing:active { cursor: grabbing; }
+.board-drawing { touch-action: none; cursor: move; }
 .board-drawing-svg { width: 100%; height: 100%; display: block; }
 
-.board-sticker { cursor: grab; touch-action: none; }
-.board-sticker:active { cursor: grabbing; }
+.board-sticker { cursor: move; touch-action: none; }
 .board-comment-pin { touch-action: none; }
 
 .board-empty-hint { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; z-index: 5; }
