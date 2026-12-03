@@ -8,7 +8,8 @@
 //   (เลิกเก็บชั่วโมงทำงานจริงแล้ว — ผู้ใช้ไม่ต้องกรอก ระยะเวลาแต่ละสถานะได้ข้อมูลที่ผู้บริหารใช้มากกว่า)
 //   pendingDecisions   — รายการที่รอผู้บริหาร / หัวหน้าตัดสินใจ
 
-const localISO = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+import { today as localToday } from './localDate';
+
 const dayNumber = (iso) => Date.parse(`${iso}T00:00:00Z`) / 86400000;
 
 // ระยะเวลาแต่ละสถานะ — statusHistory = [{ status, at }] เรียงตามเวลา (MockDataContext เติมให้ทุกครั้งที่สถานะเปลี่ยน)
@@ -63,7 +64,7 @@ export const HEALTH_ORDER = { late: 0, at_risk: 1, on_track: 2, done: 3 };
 // สุขภาพโปรเจกต์ — ใช้ % งานเสร็จ (นับงาน completed) เทียบ % เวลาที่ผ่านไปของโปรเจกต์
 //   late    : เลยวันส่งแล้วยังไม่ปิด · หรือมีงานความสำคัญสูง/เร่งด่วนเลยกำหนด
 //   at_risk : งานตามหลังเวลาเกิน 15 จุด · มีงานเลยกำหนด · มีงานติดปัญหา · ใช้งบเกิน 90%
-export function projectHealth(project, tasks = [], { today = localISO(new Date()), costs = [] } = {}) {
+export function projectHealth(project, tasks = [], { today = localToday(), costs = [] } = {}) {
   if (!project) return { level: 'on_track', reasons: [] };
   if (['done', 'cancelled'].includes(project.status)) return { level: 'done', reasons: [] };
   const open = tasks.filter((task) => task.status !== 'completed');

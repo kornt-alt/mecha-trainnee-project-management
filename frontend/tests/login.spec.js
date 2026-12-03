@@ -3,10 +3,11 @@ import { test, expect } from '@playwright/test';
 
 const LOGIN_URL = '/PROJECT-MANAGEMENT/';
 // ⚠️ ตรงกับ MOCK_EMPLOYEES ใน frontend/src/data/mockData.js
+// ตำแหน่งและแผนกบนบัตรแสดงเป็นรหัสย่อ (ดู utils/positionAbbreviations.js, utils/departmentAbbreviations.js)
 const EMPLOYEES = [
-  ['emp-001', 'Kittipat Samran', 'Trainee', 'Mechanical Automation & Software'],
-  ['emp-002', 'Napat Chaiyaphon', 'Software Developer', 'Mechanical Automation & Software'],
-  ['emp-008', 'Supachai Meesuk', 'Supervisor', 'Mechanical Automation & Software'],
+  ['emp-001', 'Kittipat Samran', 'TR', 'PE'],
+  ['emp-002', 'Napat Chaiyaphon', 'SD', 'PE'],
+  ['emp-008', 'Supachai Meesuk', 'SUP', 'PE'],
 ];
 const loginDialog = (page) => page.getByRole('dialog', { name: 'เข้าสู่ระบบ' });
 

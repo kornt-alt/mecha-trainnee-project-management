@@ -65,6 +65,8 @@ function RoutedApplication() {
 
   // LayoutEffect รันก่อนเบราว์เซอร์วาดหน้า — ซิงก์ actorId กับเซสชันจำอุปกรณ์
   // ถ้าจำอุปกรณ์ไม่ถูกต้อง (พนักงานหาย / ปิดบัญชี / หมดอายุ) → ล้างเซสชันจำอุปกรณ์
+  // clearRememberedSession เป็นค่าคงที่ระดับโมดูล ไม่เปลี่ยนตลอดอายุแอป — ใส่ใน deps แล้ว ESLint
+  // (react-hooks/exhaustive-deps) ถือเป็น outer scope value และ strict build ล้ม จึงไม่ใส่ by design
   useLayoutEffect(() => {
     if (session?.employeeId) return; // login ผ่าน sessionStorage อยู่แล้ว
     if (!rememberedValid) {
@@ -72,15 +74,16 @@ function RoutedApplication() {
       return;
     }
     setActorId(remembered.employeeId);
-  }, [session, rememberedValid, remembered?.employeeId, employees, setActorId, clearRememberedSession]);
+  }, [session, rememberedValid, remembered?.employeeId, employees, setActorId]);
 
   // Effect รันหลังวาดหน้า — ซิงก์ sessionStorage ให้ useLoginSession (รวมถึงใน MockDataContext)
   // เพื่อให้ viewerId / สิทธิ์การเห็นข้อมูลคำนวณได้ถูกต้องหลัง listeners ของ session ผูกแล้ว
+  // setLoginSession ก็เป็นค่าคงที่ระดับโมดูลเช่นกัน — เหตุผลเดียวกับ effect ข้างบน
   useEffect(() => {
     if (session?.employeeId) return; // sessionStorage ล็อกอินอยู่แล้ว
     if (!rememberedValid) return;
     setLoginSession(remembered.employeeId);
-  }, [session, rememberedValid, remembered?.employeeId, setLoginSession]);
+  }, [session, rememberedValid, remembered?.employeeId]);
 
   const handleLoggedIn = (employee) => {
     setActorId(employee.id);
@@ -115,10 +118,12 @@ function RoutedApplication() {
             <Route
               path="settings"
               element={
-                <PlaceholderPage
-                  title="ตั้งค่าระบบ"
-                  description="การตั้งค่าโปรไฟล์ผู้ใช้งาน การแจ้งเตือน และการเชื่อมต่อฐานข้อมูล"
-                />
+                <RequireAdmin>
+                  <PlaceholderPage
+                    title="ตั้งค่าระบบ"
+                    description="การตั้งค่าระบบและการเชื่อมต่อฐานข้อมูล"
+                  />
+                </RequireAdmin>
               }
             />
             <Route path="about" element={<About />} />

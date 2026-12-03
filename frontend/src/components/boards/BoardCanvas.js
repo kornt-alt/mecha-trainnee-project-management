@@ -778,6 +778,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   const onViewportPointerDown = useCallback((e) => {
     if (e.button !== 0) return;
     const vp = boardRef.current; if (!vp) return;
+    vp.focus({ preventScroll: true });
     const r = vp.getBoundingClientRect();
 
     // Spacebar-held pan wins over every tool, exactly like a desktop design app: dragging moves the
@@ -1290,12 +1291,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     const GAP = 10;      // spacing between toolbar and selected object(s)
     const PAD = 12;      // minimum distance from viewport edge
     let left = centerX - br.width / 2;
+    const minTop = Number.parseFloat(window.getComputedStyle(bar).getPropertyValue('--selection-bar-top')) || PAD;
     let top = topY - br.height - GAP; // above the object(s)
-    if (top < PAD) {
+    if (top < minTop) {
       top = bottomY + GAP; // not enough room above -> place below the selection instead
     }
     left = Math.max(PAD, Math.min(window.innerWidth - br.width - PAD, left));
-    top = Math.max(PAD, Math.min(window.innerHeight - br.height - PAD, top));
+    top = Math.min(Math.max(minTop, top), Math.max(PAD, window.innerHeight - br.height - PAD));
     setSelectionBarRect({ left, top, visible: true });
   }, [board, selectedIds, selectedCount, panX, panY, scale, currentTool]);
 

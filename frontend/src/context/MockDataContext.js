@@ -5,14 +5,15 @@ import { resolveChecklistGroups } from '../utils/checklistGroups';
 import { checklistProgressPercent } from '../utils/projectTrackingUtils';
 import { taskStatusLabel } from '../utils/labels';
 import { MOCK_PROJECT_COST_ITEMS } from '../data/mockProjectCosts';
-import { USER_ROLES, canManageProject, canSeeProject, peopleInView, projectRoleOf } from '../utils/access';
-import { useLoginSession } from '../utils/session';
+import { USER_ROLES, canManageProject, canSeeProject, peopleInView, projectRoleOf, scopeSectionIds } from '../utils/access';
+import { getLoginSession, useLoginSession } from '../utils/session';
 import { findCurrentEmployee, setCurrentEmployees } from '../data/employeeStore';
 
 export const MockDataContext = createContext(null);
 
 const now = () => new Date().toISOString();
 const projectKey = (id) => String(id);
+const ids = (list) => (Array.isArray(list) ? list.map(String) : []);
 // รายชื่อพนักงานล่าสุด (state ใน Provider — จัดการได้จากหน้าจัดการผู้ใช้) · Provider อัปเดต data/employeeStore.js ทุก render
 const findEmployee = findCurrentEmployee;
 const employeeName = (id) => findEmployee(id)?.name || id;
@@ -25,6 +26,14 @@ const viewerOf = (state) => (state.viewerId ? state.employees.find((employee) =>
 const managesProject = (state, project) => canManageProject(project, viewerOf(state), accessContext(state));
 // ADMIN หรือ MANAGEMENT ในขอบเขต — ได้สิทธิ์เท่า Project Owner (ยกเว้นขั้นตอนปิดโปรเจกต์ที่เป็นหน้าที่ของ Owner / Lead ตัวจริง)
 const ownsByScope = (state, project) => ['ADMIN', 'MANAGEMENT'].includes(viewerOf(state)?.role) && managesProject(state, project);
+// ผู้ที่มีสิทธิ์จัดการโปรเจกต์ในโมดูลนี้ (ตรวจที่ชั้น mutation ทุกครั้ง ไม่พึ่ง UI) — guest / USER ถูกปฏิเสธเสมอ
+// คืน { error } เมื่อไม่ได้รับอนุญาต (ค่า error เป็นข้อความไทยตาม convention เดิม) หรือ null เมื่อผ่าน
+const denyProjectMutation = (state, project) => {
+  const viewer = viewerOf(state);
+  if (!viewer || viewer.isActive === false) return { error: 'ต้องเข้าสู่ระบบก่อนดำเนินการ' };
+  if (!managesProject(state, project)) return { error: 'คุณไม่มีสิทธิ์จัดการโปรเจกต์นี้' };
+  return null;
+};
 const taskStatuses = new Set(['not_started', 'in_progress', 'pending_review', 'completed']);
 const taskSizes = new Set(['small', 'medium', 'large']); // ขนาดงาน (ไม่มีค่า = medium) → แต้มภาระงาน
 const deliverableStatuses = new Set(['pending', 'in_progress', 'completed']);
@@ -82,6 +91,7 @@ export function MockDataProvider({ children }) {
   const [employeesState, setEmployeesState] = useState(() => MOCK_EMPLOYEES.map((employee) => ({ ...employee })));
   setCurrentEmployees(employeesState);
   const session = useLoginSession();
+  const notificationRecipientId = session?.employeeId;
   const [tasksState, setTasksState] = useState(initialTasks);
   const [deliverablesState, setDeliverablesState] = useState(() => MOCK_DELIVERABLES.map((item) => ({ ...item })));
   const [labelsState, setLabelsState] = useState([]);
@@ -174,6 +184,8 @@ export function MockDataProvider({ children }) {
     });
   }, [addNotification]);
   const markNotificationsRead = useCallback((employeeId) => {
+    const recipientId = getLoginSession()?.employeeId;
+    if (!recipientId || String(employeeId) !== String(recipientId)) return;
     const next = stateRef.current.notifications.map((item) => (
       String(item.employeeId) === String(employeeId) ? { ...item, unread: false } : item
     ));
@@ -185,7 +197,45 @@ export function MockDataProvider({ children }) {
     const previous = stateRef.current.projects;
     const proposed = typeof updater === 'function' ? updater(previous) : updater;
     if (!Array.isArray(proposed)) return;
+    const viewer = viewerOf(stateRef.current);
+    // ชั้น mutation ต้องตรวจสิทธิ์เอง: guest / USER ห้ามแก้ไขข้อมูลโปรเจกต์ทุกรูปแบบ (รวม bulk)
+    if (!viewer || viewer.isActive === false) return { error: 'ต้องเข้าสู่ระบบก่อนดำเนินการ' };
     const previousById = new Map(previous.map((project) => [projectKey(project.id), project]));
+    const nextById = new Map(proposed.map((project) => [projectKey(project.id), project]));
+    const isAdmin = viewer.role === 'ADMIN';
+    const ctx = accessContext(stateRef.current);
+    const scope = new Set(scopeSectionIds(viewer, ctx.org));
+    // ตรวจสิทธิ์ต่อโปรเจกต์ที่เพิ่ม/แก้ไข และบล็อกการลบที่ไม่มีสิทธิ์หรือผิดกฎ Policy B
+    for (const project of proposed) {
+      const old = previousById.get(projectKey(project.id));
+      if (!old) {
+        // สร้างโปรเจกต์: ADMIN หรือ MANAGEMENT เท่านั้น (USER / guest ปฏิเสธ)
+        if (!isAdmin) {
+          if (viewer.role !== 'MANAGEMENT') return { error: 'คุณไม่มีสิทธิ์สร้างโปรเจกต์' };
+          // ตรวจ scope โดยตรงกับ section ของโปรเจกต์ใหม่ — ไม่ใช้ canSeeProject (public จะข้าม scope)
+          // โปรเจกต์ที่ไม่มี section หรือ section นอกขอบเขต → ปฏิเสธ (deny when authorization cannot be established)
+          const sections = ids(project.sectionIds);
+          if (!sections.length || !sections.some((sectionId) => scope.has(sectionId))) {
+            return { error: 'คุณสร้างโปรเจกต์ได้เฉพาะในขอบเขตที่ดูได้' };
+          }
+        }
+      } else if (JSON.stringify(old) !== JSON.stringify(project)) {
+        const denied = denyProjectMutation(stateRef.current, project);
+        if (denied) return denied;
+      }
+    }
+    for (const project of previous) {
+      if (!nextById.has(projectKey(project.id))) {
+        // ลบโปรเจกต์: ต้องมีสิทธิ์จัดการ และ MANAGEMENT ห้ามลบ (นโยบายยังไม่ยืนยัน)
+        const denied = denyProjectMutation(stateRef.current, project);
+        if (denied) return denied;
+        if (!isAdmin && viewer.role === 'MANAGEMENT') return { error: 'สิทธิ์การลบโปรเจกต์ของ Management ยังไม่ได้รับอนุมัติ' };
+        // Policy B: ยังมีงานหรือสิ่งที่ส่งมอบผูกอยู่ → ห้ามลบ (บังคับที่ชั้น mutation ไม่ใช่แค่ UI)
+        const hasTasks = stateRef.current.tasks.some((task) => projectKey(task.projectId) === projectKey(project.id));
+        const hasDeliverables = stateRef.current.deliverables.some((item) => projectKey(item.projectId) === projectKey(project.id));
+        if (hasTasks || hasDeliverables) return { error: 'ไม่สามารถลบโปรเจกต์ได้ เนื่องจากยังมีงานหรือสิ่งที่ส่งมอบผูกอยู่ — กรุณาจัดการข้อมูลที่เกี่ยวข้องก่อนลบโปรเจกต์' };
+      }
+    }
     const next = proposed.map((project) => {
       const old = previousById.get(projectKey(project.id));
       if (old?.closure?.status === 'closed' && project.status !== 'done') return { ...project, status: 'done' };
@@ -197,7 +247,6 @@ export function MockDataProvider({ children }) {
     stateRef.current.projects = next;
     setProjectsState(next);
 
-    const nextById = new Map(next.map((project) => [projectKey(project.id), project]));
     next.forEach((project) => {
       const old = previousById.get(projectKey(project.id));
       if (!old) {
@@ -219,6 +268,9 @@ export function MockDataProvider({ children }) {
   const updateProject = useCallback((projectId, patch, event) => {
     const current = stateRef.current.projects.find((project) => projectKey(project.id) === projectKey(projectId));
     if (!current) return null;
+    // ชั้น mutation ตรวจสิทธิ์ก่อนแก้ไข — guest / USER / MANAGEMENT นอกขอบเขตถูกปฏิเสธ
+    const denied = denyProjectMutation(stateRef.current, current);
+    if (denied) return denied;
     if (patch.managerId && !employeeExists(patch.managerId)) return null;
     if (patch.teamLeadId && !employeeExists(patch.teamLeadId)) return null;
     if (patch.teamMemberIds && patch.teamMemberIds.some((id) => !employeeExists(id))) return null;
@@ -500,6 +552,9 @@ export function MockDataProvider({ children }) {
       || (values.dueDate && !isValidDate(values.dueDate))
       || !deliverableStatuses.has(values.status || 'pending')
       || (values.attachments || []).some((item) => !validAttachment(item))) return null;
+    // ชั้น mutation: guest / USER / MANAGEMENT นอกขอบเขตห้ามสร้างสิ่งที่ส่งมอบ
+    const denied = denyProjectMutation(stateRef.current, project);
+    if (denied) return denied;
     const deliverable = { ...values, id: `deliverable-${++sequenceRef.current}`, status: values.status || 'pending', createdAt: now() };
     stateRef.current.deliverables = [deliverable, ...stateRef.current.deliverables];
     setDeliverablesState(stateRef.current.deliverables);
@@ -511,6 +566,11 @@ export function MockDataProvider({ children }) {
   const updateDeliverable = useCallback((deliverableId, patch, event) => {
     const current = stateRef.current.deliverables.find((item) => String(item.id) === String(deliverableId));
     if (!current) return null;
+    const currentProject = stateRef.current.projects.find((item) => projectKey(item.id) === projectKey(current.projectId));
+    // ชั้น mutation: ต้องมีโปรเจกต์แม่ที่ระบุได้ และต้องมีสิทธิ์ — ถ้าไม่พบโปรเจกต์ → ปฏิเสธ (fail safe)
+    if (!currentProject) return { error: 'ไม่พบโปรเจกต์ของสิ่งที่ส่งมอบนี้' };
+    const denied = denyProjectMutation(stateRef.current, currentProject);
+    if (denied) return denied;
     const nextStatus = patch.status || current.status;
     const responsibleId = Object.prototype.hasOwnProperty.call(patch, 'responsibleId') ? patch.responsibleId : current.responsibleId;
     const relatedTaskId = Object.prototype.hasOwnProperty.call(patch, 'relatedTaskId') ? patch.relatedTaskId : current.relatedTaskId;
@@ -533,6 +593,11 @@ export function MockDataProvider({ children }) {
   const deleteDeliverable = useCallback((deliverableId) => {
     const current = stateRef.current.deliverables.find((item) => String(item.id) === String(deliverableId));
     if (!current) return false;
+    const currentProject = stateRef.current.projects.find((item) => projectKey(item.id) === projectKey(current.projectId));
+    // ชั้น mutation: ต้องมีโปรเจกต์แม่ที่ระบุได้ และต้องมีสิทธิ์ — ถ้าไม่พบโปรเจกต์ → ปฏิเสธ (fail safe)
+    if (!currentProject) return { error: 'ไม่พบโปรเจกต์ของสิ่งที่ส่งมอบนี้' };
+    const denied = denyProjectMutation(stateRef.current, currentProject);
+    if (denied) return denied;
     const next = stateRef.current.deliverables.filter((item) => String(item.id) !== String(deliverableId));
     stateRef.current.deliverables = next;
     setDeliverablesState(next);
@@ -768,9 +833,11 @@ export function MockDataProvider({ children }) {
       projectCosts: projectCostsState.filter(seen),
       taskWork: Object.fromEntries(Object.entries(taskWorkState).filter(([taskId]) => taskIds.has(String(taskId)))),
       // แจ้งเตือนที่ผูกโปรเจกต์ที่มองไม่เห็นแล้ว (เช่น ถูกนำออกจากทีม) ไม่แสดง
-      notifications: notificationsState.filter((item) => item.projectId == null || seen(item)),
+      notifications: notificationRecipientId ? notificationsState.filter((item) => (
+        String(item.employeeId) === String(notificationRecipientId) && (item.projectId == null || seen(item))
+      )) : [],
     };
-  }, [visibleProjects, tasksState, deliverablesState, activityState, projectCostsState, taskWorkState, notificationsState]);
+  }, [visibleProjects, tasksState, deliverablesState, activityState, projectCostsState, taskWorkState, notificationsState, notificationRecipientId]);
   const org = useMemo(() => ({ divisions: MOCK_DIVISIONS, sections: MOCK_DEPARTMENTS, teams: teamsState }), [teamsState]);
   const peopleInViewList = useMemo(() => {
     const viewer = viewerId ? employeesState.find((employee) => String(employee.id) === String(viewerId)) || null : null;
@@ -785,6 +852,16 @@ export function MockDataProvider({ children }) {
       ownsByScope: (project) => ['ADMIN', 'MANAGEMENT'].includes(viewer?.role) && canManageProject(project, viewer, ctx),
       roleIn: (project) => projectRoleOf(project, viewer, ctx),
       isAdmin: viewer?.role === 'ADMIN' && viewer?.isActive !== false,
+      // สร้างโปรเจกต์ได้: ADMIN หรือ MANAGEMENT ที่มีขอบเขต (USER / guest ปฏิเสธ)
+      canCreateProject: Boolean(viewer) && viewer?.isActive !== false && ['ADMIN', 'MANAGEMENT'].includes(viewer?.role),
+      // ลบโปรเจกต์ได้: ADMIN หรือ Owner/Lead ตัวจริง (MANAGEMENT ยังไม่ยืนยันนโยบาย → ปฏิเสธ) — ใช้ id เจ้าของ/หัวหน้าไม่ใช่ label ที่แปลแล้ว
+      canDeleteProject: (project) => {
+        if (!viewer || viewer.isActive === false) return false;
+        if (viewer.role === 'ADMIN') return true;
+        if (!canManageProject(project, viewer, ctx)) return false;
+        const viewerId = String(viewer.id);
+        return [project?.managerId, project?.teamLeadId].some((id) => id && String(id) === viewerId);
+      },
     };
   }, [employeesState, org, viewerId]);
 

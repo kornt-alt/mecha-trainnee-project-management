@@ -1,5 +1,5 @@
 // frontend/src/components/Header.js — แถบ Header ด้านบน แสดงเวลา/วันที่ปัจจุบัน และการแจ้งเตือนของระบบ
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Dropdown } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { Clock, Bell, Check, ChevronDown } from './common/Icons';
@@ -17,30 +17,45 @@ export default function Header() {
   // + แจ้งเตือนระบบ (NotificationCenterContext — มีหน้ารายละเอียดที่ /notifications/:id)
   const { notifications: taskNotificationsAll, actorId, markNotificationsRead } = useMockData();
   const { notifications: systemNotifications, markNotifications } = useNotificationCenter();
-  const taskNotifications = taskNotificationsAll.filter((item) => String(item.employeeId) === String(actorId));
+  const { unreadCount, recentNotifications } = useMemo(() => {
+    const taskNotifications = taskNotificationsAll.filter((item) => String(item.employeeId) === String(actorId));
 
-  // แปลงเป็นรูปเดียวกันก่อนแสดง — แจ้งเตือนงานไม่มี createdAt และไม่มีหน้า detail จึงลิงก์ไปเปิดงานในหน้าโปรเจกต์แทน
-  // แจ้งเตือนงานเพิ่งเกิดใน session นี้เสมอ จึงวางไว้ก่อนแจ้งเตือนระบบ (ซึ่งเรียงใหม่ → เก่ามาแล้ว)
-  const notifications = [
-    ...taskNotifications.map((item) => ({
-      key: `task-${item.id}`,
-      // กดแล้วเปิดงานนั้นใน workspace เลย (ProjectDetail อ่าน state.openTaskId)
-      to: item.projectId ? `/projects/${item.projectId}` : '/notifications',
-      state: item.taskId ? { openTaskId: item.taskId } : undefined,
-      title: item.title,
-      message: item.message,
-      timeLabel: item.time || '—',
-      unread: item.unread,
-    })),
-    ...systemNotifications.map((item) => ({
-      key: `system-${item.id}`,
-      to: `/notifications/${item.id}`,
-      title: item.title,
-      message: item.message,
-      timeLabel: formatThaiDateTime(item.createdAt),
-      unread: item.unread,
-    })),
-  ];
+    // แปลงเป็นรูปเดียวกันก่อนแสดง — แจ้งเตือนงานไม่มี createdAt และไม่มีหน้า detail จึงลิงก์ไปเปิดงานในหน้าโปรเจกต์แทน
+    // แจ้งเตือนงานเพิ่งเกิดใน session นี้เสมอ จึงวางไว้ก่อนแจ้งเตือนระบบ (ซึ่งเรียงใหม่ → เก่ามาแล้ว)
+    const notifications = [
+      ...taskNotifications.map((item) => ({
+        key: `task-${item.id}`,
+        // กดแล้วเปิดงานนั้นใน workspace เลย (ProjectDetail อ่าน state.openTaskId)
+        to: item.projectId ? `/projects/${item.projectId}` : '/notifications',
+        state: item.taskId ? { openTaskId: item.taskId } : undefined,
+        title: item.title,
+        message: item.message,
+        timeLabel: item.time || '—',
+        unread: item.unread,
+      })),
+      ...systemNotifications.map((item) => ({
+        key: `system-${item.id}`,
+        to: `/notifications/${item.id}`,
+        title: item.title,
+        message: item.message,
+        timeLabel: formatThaiDateTime(item.createdAt),
+        unread: item.unread,
+      })),
+    ];
+
+    return {
+      unreadCount: notifications.filter((item) => item.unread).length,
+      recentNotifications: notifications.slice(0, RECENT_LIMIT),
+    };
+  }, [taskNotificationsAll, actorId, systemNotifications]);
+
+  const previousUnreadCount = useRef(unreadCount);
+  const [unreadAnnouncement, setUnreadAnnouncement] = useState('');
+  useEffect(() => {
+    if (previousUnreadCount.current === unreadCount) return;
+    previousUnreadCount.current = unreadCount;
+    setUnreadAnnouncement(`${unreadCount} unread ${unreadCount === 1 ? 'notification' : 'notifications'}`);
+  }, [unreadCount]);
 
   useEffect(() => {
     // อัปเดตเวลานาฬิกาทุกวินาทีเพื่อให้เวลาตรงกับปัจจุบันเสมอ
@@ -70,8 +85,6 @@ export default function Header() {
   };
 
   const { dateStr, timeStr } = formatDateTime(currentTime);
-  const unreadCount = notifications.filter((n) => n.unread).length;
-  const recentNotifications = notifications.slice(0, RECENT_LIMIT);
 
   const markAllAsRead = () => {
     markNotificationsRead(actorId);
@@ -115,10 +128,10 @@ export default function Header() {
 
         {/* กระดิ่งแจ้งเตือน (Notifications) */}
         <Dropdown align="end" className="header-dropdown">
-          <Dropdown.Toggle variant="light" className="header-icon-btn position-relative" id="dropdown-notifications">
+          <Dropdown.Toggle variant="light" className="header-icon-btn position-relative" id="dropdown-notifications" aria-label="Notifications">
             <Bell size={18} />
             {unreadCount > 0 && (
-              <span className="notification-badge" aria-label={`มี ${unreadCount} การแจ้งเตือนที่ยังไม่ได้อ่าน`}>
+              <span className="notification-badge" aria-hidden="true">
                 {unreadCount}
               </span>
             )}
@@ -161,6 +174,9 @@ export default function Header() {
             </div>
           </Dropdown.Menu>
         </Dropdown>
+        <span className="visually-hidden" aria-live="polite" aria-atomic="true">
+          {unreadAnnouncement}
+        </span>
       </div>
     </header>
   );

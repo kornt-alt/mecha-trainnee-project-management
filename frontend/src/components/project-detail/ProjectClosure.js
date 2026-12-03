@@ -72,7 +72,7 @@ export default function ProjectClosure({ projectId, tasks, deliverables }) {
         },
       }, { type: 'project_closure_returned', description: `ส่งโปรเจกต์ “${project.name}” กลับให้แก้ไข`, reason: reason.trim() });
     }
-    if (!result) return setError('ดำเนินการไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และเงื่อนไขของโปรเจกต์');
+    if (!result || result.error) return setError(result?.error || 'ดำเนินการไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และเงื่อนไขของโปรเจกต์');
     setAction('');
     setReason('');
   };
