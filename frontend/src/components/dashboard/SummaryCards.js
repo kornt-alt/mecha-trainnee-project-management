@@ -1,5 +1,6 @@
 // frontend/src/components/dashboard/SummaryCards.js — การ์ดสรุปโปรเจกต์ 4 ใบสำหรับ Dashboard
 import React from 'react';
+import { toLocalDateKey } from '../../utils/localDate';
 import { Row, Col, Card } from 'react-bootstrap';
 import { FolderKanban, Clock, ClipboardCheck, CalendarClock } from '../common/Icons';
 
@@ -11,16 +12,12 @@ const CLOSED_STATUSES = ['done', 'completed', 'cancelled'];
 // เกณฑ์เตือนกำหนดส่ง: ภายใน 7 วันข้างหน้า (รวมวันนี้)
 const DEADLINE_THRESHOLD_DAYS = 7;
 
-function toDateKey(date) {
-  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
-}
-
 export default function SummaryCards({ projects = [] }) {
   // วันนี้และวันสิ้นสุดเกณฑ์ 7 วันข้างหน้า (เทียบเป็น YYYY-MM-DD ตามเวลาเครื่อง)
-  const today = toDateKey(new Date());
+  const today = toLocalDateKey(new Date());
   const thresholdDate = new Date();
   thresholdDate.setDate(thresholdDate.getDate() + DEADLINE_THRESHOLD_DAYS);
-  const deadlineLimit = toDateKey(thresholdDate);
+  const deadlineLimit = toLocalDateKey(thresholdDate);
 
   // นับแต่ละมิติจากข้อมูลโปรเจกต์จริง (ไม่ hardcode ตัวเลข)
   const totalProjects = projects.length;

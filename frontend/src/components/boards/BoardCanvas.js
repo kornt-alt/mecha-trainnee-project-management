@@ -49,6 +49,7 @@ export default function BoardCanvas({ boardId, onClose }) {
   const [scale, setScale] = useState(1);
 
   const [currentTool, setCurrentTool] = useState('select');
+  const toolBeforeSpace = useRef(null);
   const [openFlyout, setOpenFlyout] = useState(null);
   const [penColor, setPenColor] = useState('#18181B');
   const [penWidth, setPenWidth] = useState(2.5);
@@ -462,6 +463,7 @@ export default function BoardCanvas({ boardId, onClose }) {
     if (e.target && e.target.closest && e.target.closest('.board-canvas-item')) return;
     setOpenFlyout(null); setNavDropdownOpen(false);
     const vp = boardRef.current; if (!vp) return;
+    vp.focus({ preventScroll: true });
     const r = vp.getBoundingClientRect();
 
     if (currentTool === 'pan') {
@@ -630,8 +632,7 @@ export default function BoardCanvas({ boardId, onClose }) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y' && !editing) { e.preventDefault(); redo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd' && !editing) { e.preventDefault(); duplicateSelected(); return; }
     if (editing) return;
-    if (e.code === 'Space') e.preventDefault();
-    else if (e.key.toLowerCase() === 'v') setCurrentTool('select');
+    if (e.key.toLowerCase() === 'v') setCurrentTool('select');
     else if (e.key.toLowerCase() === 'h') setCurrentTool('pan');
     else if (e.key.toLowerCase() === 's') addStickyNote(activeNoteColor, false);
     else if (e.key.toLowerCase() === 'g') createGroupFrame();
@@ -641,12 +642,29 @@ export default function BoardCanvas({ boardId, onClose }) {
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
   }, [activeNoteColor, addStickyNote, addTextItem, createGroupFrame, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode]);
 
-  const onKeyUp = useCallback((e) => { if (e.code === 'Space') setCurrentTool(currentTool === 'pan' ? 'pan' : 'select'); }, [currentTool, setCurrentTool]);
+  const onCanvasKeyDown = (event) => {
+    if (event.target !== event.currentTarget || event.code !== 'Space'
+      || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return;
+    event.preventDefault();
+    if (event.repeat || toolBeforeSpace.current !== null) return;
+    toolBeforeSpace.current = currentTool;
+    setCurrentTool('pan');
+  };
+
+  const endSpacePan = useCallback(() => {
+    if (toolBeforeSpace.current === null) return;
+    setCurrentTool(toolBeforeSpace.current);
+    toolBeforeSpace.current = null;
+  }, []);
 
   useEffect(() => {
-    window.addEventListener('keydown', onKeyDown); window.addEventListener('keyup', onKeyUp);
-    return () => { window.removeEventListener('keydown', onKeyDown); window.removeEventListener('keyup', onKeyUp); };
-  }, [onKeyDown, onKeyUp]);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('blur', endSpacePan);
+    return () => {
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('blur', endSpacePan);
+    };
+  }, [onKeyDown, endSpacePan]);
 
   useEffect(() => () => { clearTimeout(textSaveTimer.current); }, []);
 
@@ -746,12 +764,13 @@ export default function BoardCanvas({ boardId, onClose }) {
     const GAP = 10;      // spacing between toolbar and selected object(s)
     const PAD = 12;      // minimum distance from viewport edge
     let left = centerX - br.width / 2;
+    const minTop = Number.parseFloat(window.getComputedStyle(bar).getPropertyValue('--selection-bar-top')) || PAD;
     let top = topY - br.height - GAP; // above the object(s)
-    if (top < PAD) {
+    if (top < minTop) {
       top = bottomY + GAP; // not enough room above -> place below the selection instead
     }
     left = Math.max(PAD, Math.min(window.innerWidth - br.width - PAD, left));
-    top = Math.max(PAD, Math.min(window.innerHeight - br.height - PAD, top));
+    top = Math.min(Math.max(minTop, top), Math.max(PAD, window.innerHeight - br.height - PAD));
     setSelectionBarRect({ left, top, visible: true });
   }, [board, selectedIds, selectedCount, panX, panY, scale, currentTool]);
 
@@ -921,7 +940,11 @@ export default function BoardCanvas({ boardId, onClose }) {
         <div className="board-connector-banner"><span>{connectorFromId ? 'คลิกวัตถุเป้าหมายเพื่อเชื่อมลูกศร' : 'คลิกวัตถุต้นทางบนแคนวาส'}</span><button type="button" onClick={cancelConnectorMode} className="board-connector-cancel">ยกเลิก</button></div>
       )}
 
-      <div className="board-viewport" ref={boardRef} style={{ touchAction: 'none', userSelect: 'none' }}>
+      <div className="board-viewport" ref={boardRef} tabIndex={0} aria-label="Board canvas"
+        onKeyDown={onCanvasKeyDown}
+        onKeyUp={(event) => { if (event.code === 'Space') endSpacePan(); }}
+        onBlur={endSpacePan}
+        style={{ touchAction: 'none', userSelect: 'none' }}>
         <div className="board-world" style={{ transform: `translate(${panX}px, ${panY}px) scale(${scale})` }}>
           <svg id="connectorsLayer" className="board-svg-layer" width="1" height="1">
             <defs>

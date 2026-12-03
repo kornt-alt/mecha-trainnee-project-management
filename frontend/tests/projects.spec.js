@@ -1047,6 +1047,24 @@ test('Project Workspace: all seven sections remain usable on mobile without page
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   }
 
+  const tabList = page.getByRole('tablist');
+  const firstTab = tabList.getByRole('tab').first();
+  const lastTab = tabList.getByRole('tab').last();
+  expect(await tabList.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await expect(tabList.getByRole('tab', { selected: true })).toHaveCount(1);
+
+  await lastTab.press('ArrowRight');
+  await expect(firstTab).toBeFocused();
+  await expect(firstTab).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => tabList.evaluate((element) => element.scrollLeft)).toBe(0);
+
+  await page.keyboard.press('End');
+  await expect(lastTab).toBeFocused();
+  await expect(lastTab).toHaveAttribute('aria-selected', 'true');
+  await expect(lastTab).toHaveCSS('outline-style', 'solid');
+  await expect.poll(() => tabList.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
   expect(browserErrors).toEqual([]);
 });
 
@@ -1743,7 +1761,6 @@ test('Project Workspace: Checklist progress transitions status without duplicate
   await expect(detail.locator('.task-detail-status')).toHaveClass(/status-not_started/);
 
   const firstCheckbox = detail.locator('.workspace-checklist li').filter({ hasText: firstItem }).getByRole('checkbox');
-  const secondCheckbox = detail.locator('.workspace-checklist li').filter({ hasText: secondItem }).getByRole('checkbox');
   await firstCheckbox.check();
   await expect(detail.locator('.task-detail-status')).toHaveClass(/status-in_progress/);
   await expect(taskRow.locator('.project-tasks-status')).toHaveClass(/status-in_progress/);

@@ -5,7 +5,7 @@ import { checklistProgressPercent } from '../utils/projectTrackingUtils';
 import { taskStatusLabel } from '../utils/labels';
 import { MOCK_PROJECT_COST_ITEMS } from '../data/mockProjectCosts';
 import { USER_ROLES, canManageProject, canSeeProject, peopleInView, projectRoleOf, scopeSectionIds } from '../utils/access';
-import { useLoginSession } from '../utils/session';
+import { getLoginSession, useLoginSession } from '../utils/session';
 import { findCurrentEmployee, setCurrentEmployees } from '../data/employeeStore';
 
 export const MockDataContext = createContext(null);
@@ -90,6 +90,7 @@ export function MockDataProvider({ children }) {
   const [employeesState, setEmployeesState] = useState(() => MOCK_EMPLOYEES.map((employee) => ({ ...employee })));
   setCurrentEmployees(employeesState);
   const session = useLoginSession();
+  const notificationRecipientId = session?.employeeId;
   const [tasksState, setTasksState] = useState(initialTasks);
   const [deliverablesState, setDeliverablesState] = useState(() => MOCK_DELIVERABLES.map((item) => ({ ...item })));
   const [labelsState, setLabelsState] = useState([]);
@@ -182,6 +183,8 @@ export function MockDataProvider({ children }) {
     });
   }, [addNotification]);
   const markNotificationsRead = useCallback((employeeId) => {
+    const recipientId = getLoginSession()?.employeeId;
+    if (!recipientId || String(employeeId) !== String(recipientId)) return;
     const next = stateRef.current.notifications.map((item) => (
       String(item.employeeId) === String(employeeId) ? { ...item, unread: false } : item
     ));
@@ -817,9 +820,11 @@ export function MockDataProvider({ children }) {
       projectCosts: projectCostsState.filter(seen),
       taskWork: Object.fromEntries(Object.entries(taskWorkState).filter(([taskId]) => taskIds.has(String(taskId)))),
       // แจ้งเตือนที่ผูกโปรเจกต์ที่มองไม่เห็นแล้ว (เช่น ถูกนำออกจากทีม) ไม่แสดง
-      notifications: notificationsState.filter((item) => item.projectId == null || seen(item)),
+      notifications: notificationRecipientId ? notificationsState.filter((item) => (
+        String(item.employeeId) === String(notificationRecipientId) && (item.projectId == null || seen(item))
+      )) : [],
     };
-  }, [visibleProjects, tasksState, deliverablesState, activityState, projectCostsState, taskWorkState, notificationsState]);
+  }, [visibleProjects, tasksState, deliverablesState, activityState, projectCostsState, taskWorkState, notificationsState, notificationRecipientId]);
   const org = useMemo(() => ({ divisions: MOCK_DIVISIONS, sections: MOCK_DEPARTMENTS, teams: teamsState }), [teamsState]);
   const peopleInViewList = useMemo(() => {
     const viewer = viewerId ? employeesState.find((employee) => String(employee.id) === String(viewerId)) || null : null;

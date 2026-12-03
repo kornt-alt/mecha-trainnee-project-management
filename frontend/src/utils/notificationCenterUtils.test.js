@@ -1,5 +1,5 @@
-// Tests for the notification center's shared list filtering and pagination rules.
-import { filterAndPaginate } from './notificationCenterUtils';
+// Tests for the notification center's shared list and timestamp formatting utilities.
+import { filterAndPaginate, formatThaiDateTime } from './notificationCenterUtils';
 
 const records = [
   { id: 'N-1', title: 'Access review required', priority: 'urgent', status: 'unread' },
@@ -33,4 +33,24 @@ describe('filterAndPaginate', () => {
     expect(empty.pageCount).toBe(0);
     expect(empty.items).toEqual([]);
   });
+});
+
+test('reuses the Thai timestamp formatter and preserves formatting for supported inputs', () => {
+  const referenceFormatter = new Intl.DateTimeFormat('th-TH', {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    hour12: false,
+  });
+  const inputs = ['2026-12-03T02:00:00Z', new Date('2026-12-31T23:59:00Z'), 0, null];
+  const expected = inputs.map((value) => referenceFormatter.format(new Date(value)));
+  const constructor = jest.spyOn(Intl, 'DateTimeFormat');
+
+  try {
+    expect(inputs.map(formatThaiDateTime)).toEqual(expected);
+    expect(formatThaiDateTime('invalid')).toBe('—');
+    expect(formatThaiDateTime(undefined)).toBe('—');
+    expect(constructor).not.toHaveBeenCalled();
+  } finally {
+    constructor.mockRestore();
+  }
 });

@@ -7,8 +7,10 @@ import { MOCK_DEPARTMENTS } from '../data/mockData';
 const normalize = (value) => value.trim().replace(/\s+/g, ' ').toLowerCase();
 
 // คีย์เป็นชื่อแผนกที่ normalize แล้ว (ตัวพิมพ์เล็ก ตัดช่องว่างซ้ำ) → รหัสจาก mockData
+// เช็ค typeof ด้วย: ชื่อแผนกที่ไม่ใช่ string จะทำให้ .trim() โยน TypeError ตอน import
+// และลากหน้าต่างเข้าสู่ระบบทั้งอันพัง แทนที่จะถอยไปใช้ชื่อเต็มแบบปลอดภัย
 export const DEPARTMENT_ABBREVIATIONS = MOCK_DEPARTMENTS.reduce((table, department) => {
-  if (department && department.name && department.code) {
+  if (department && typeof department.name === 'string' && department.code) {
     table[normalize(department.name)] = department.code;
   }
   return table;

@@ -17,6 +17,7 @@ import {
 import { api, useLoad } from '../utils/api';
 import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/config';
 import { PRIORITY_LABELS } from '../utils/labels';
+import { today } from '../utils/localDate';
 import { useMockData } from '../context/MockDataContext';
 import { currentEmployees } from '../data/employeeStore';
 import { MOCK_DEPARTMENTS, MOCK_DIVISIONS } from '../data/mockData';
@@ -41,12 +42,6 @@ import {
 } from './common/Icons';
 
 const EMPTY = { name: '', category: '', managerId: '', owner: '', status: 'planning', startDate: '', dueDate: '', description: '' };
-
-// วันนี้ตามเวลาเครื่อง (YYYY-MM-DD)
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 
 // เรียงลำดับตามความเร่งด่วนของกำหนดส่ง: เลยกำหนด → ภายใน 7 วัน → อนาคต → ไม่มีกำหนดส่ง
 // ทุกกลุ่มเรียงวันที่กำหนดส่งจากน้อยไปมาก · stable เมื่อกำหนดส่งเท่ากัน · ไม่แก้ array เดิม

@@ -5,6 +5,7 @@
 // ทำไมเทียบค่ากลางทีม: ไม่มีชั่วโมงจึงไม่รู้ว่าแต่ละคน "เต็ม" ที่เท่าไร — เทียบกันเองในชุดที่ดูอยู่แฟร์กว่าเลขตายตัว
 // เกณฑ์ทั้งหมดอยู่ใน WORKLOAD_RULES ที่เดียว — อยากปรับความเข้มให้แก้ตรงนี้
 import { checklistProgressPercent } from './projectTrackingUtils';
+import { toLocalDateKey } from './localDate';
 
 export const TASK_SIZE_POINTS = { small: 1, medium: 3, large: 8 };
 
@@ -18,7 +19,6 @@ export const WORKLOAD_RULES = {
 
 export const WORKLOAD_ORDER = { over: 0, heavy: 1, normal: 2, free: 3 };
 
-const localISO = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const round1 = (value) => Math.round(value * 10) / 10;
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, normal: 2, low: 3, none: 4 };
 
@@ -35,10 +35,10 @@ const median = (values) => {
 
 // งานของคนหนึ่ง เรียงจากเร่งสุด: เลยกำหนด → ใกล้ส่ง → ความสำคัญ → วันส่ง
 export function sortByUrgency(tasks, now = new Date()) {
-  const today = localISO(now);
+  const today = toLocalDateKey(now);
   const limit = new Date(now);
   limit.setDate(limit.getDate() + WORKLOAD_RULES.dueWindowDays);
-  const weekLimit = localISO(limit);
+  const weekLimit = toLocalDateKey(limit);
   const urgency = (task) => (task.dueDate && task.dueDate < today ? 0 : task.dueDate && task.dueDate <= weekLimit ? 1 : 2);
   return [...tasks].sort((a, b) => urgency(a) - urgency(b)
     || (PRIORITY_RANK[a.priority] ?? 4) - (PRIORITY_RANK[b.priority] ?? 4)
@@ -48,10 +48,10 @@ export function sortByUrgency(tasks, now = new Date()) {
 // คืน { rows, median } — rows = [{ employee, level, reasons, points, ratio, open, helping, toReview, overdue, dueThisWeek, blocked, tasks: [{ ...task, role, points }] }]
 // เรียงหนักสุดก่อน · projectId (ไม่บังคับ) = นับเฉพาะงานของโปรเจกต์นั้น · ค่ากลางคิดจากคนที่ส่งเข้ามา (กรองทีมก่อนส่ง = เทียบในทีม)
 export function memberWorkloadSummary(employees = [], tasks = [], { now = new Date(), projectId = null } = {}) {
-  const today = localISO(now);
+  const today = toLocalDateKey(now);
   const limit = new Date(now);
   limit.setDate(limit.getDate() + WORKLOAD_RULES.dueWindowDays);
-  const weekLimit = localISO(limit);
+  const weekLimit = toLocalDateKey(limit);
   const openTasks = tasks.filter((task) => task.status !== 'completed'
     && (projectId === null || projectId === 'all' || String(task.projectId) === String(projectId)));
 

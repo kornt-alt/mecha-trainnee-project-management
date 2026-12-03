@@ -18,7 +18,7 @@ export default function ProjectDeliverables({ projectId }) {
   const addItem = () => {
     if (!title.trim()) return;
     const result = createDeliverable({ projectId: project.id, title: title.trim(), status: 'pending' });
-    if (!result) return setError('เพิ่มสิ่งที่ส่งมอบไม่สำเร็จ');
+    if (!result || result.error) return setError(result?.error || 'เพิ่มสิ่งที่ส่งมอบไม่สำเร็จ');
     setTitle('');
     setError('');
   };
@@ -31,7 +31,7 @@ export default function ProjectDeliverables({ projectId }) {
       type: 'deliverable_status_changed',
       description: `${completed ? 'ทำเครื่องหมายส่งมอบแล้ว' : 'ยกเลิกการส่งมอบ'} “${item.title}”`,
     });
-    if (!result) setError('อัปเดตสิ่งที่ส่งมอบไม่สำเร็จ');
+    if (!result || result.error) setError(result?.error || 'อัปเดตสิ่งที่ส่งมอบไม่สำเร็จ');
     else setError('');
   };
 

@@ -16,8 +16,14 @@ test('cannot drift from the department table in mockData', () => {
   // Guards against mockData.js being edited without the card following along.
   for (const department of MOCK_DEPARTMENTS) {
     expect(abbreviateDepartment(department.name)).toBe(department.code);
-    expect(DEPARTMENT_ABBREVIATIONS[department.name.toLowerCase()]).toBe(department.code);
   }
+});
+
+test('the table holds exactly the departments, not unrelated named entries', () => {
+  // mockData.js also defines teams with `name`/`code`; only departments may reach the card.
+  expect(Object.keys(DEPARTMENT_ABBREVIATIONS)).toHaveLength(MOCK_DEPARTMENTS.length);
+  expect(abbreviateDepartment('MSE')).toBe('MSE');
+  expect(abbreviateDepartment('MECHA1')).toBe('MECHA1');
 });
 
 test('ignores case and irregular spacing', () => {

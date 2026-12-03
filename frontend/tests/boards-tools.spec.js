@@ -454,8 +454,6 @@ test.describe('Boards canvas tools', () => {
 
   test('image upload: real file appears as board image item', async ({ page }) => {
     const errors = page._caughtErrors;
-    const filePath = require('path').join(__dirname, '..', 'fixtures', 'boards-qa-image.png');
-    // Create a tiny 1x1 transparent PNG fixture on the fly if missing.
     await page.setInputFiles('#boardImageFileInput', [
       { name: 'boards-qa-image.png', mimeType: 'image/png', buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNkYAAAAAYAAjCB0C8AAAAASUVORK5CYII=', 'base64') },
     ]);
@@ -972,5 +970,338 @@ test.describe('Boards canvas tools', () => {
     await page.waitForTimeout(300);
     await expect(page.locator('.board-sticky')).toHaveClass(/note-lavender/);
     console.log('SELECTION BAR COLORS PASS. Errors:', JSON.stringify(errors));
+  });
+});
+
+// ── WP1: flyout reachability ──────────────────────────────────────────────────
+// These tests assert REAL pointer reachability via document.elementFromPoint at the
+// target's own centre — never scrollIntoViewIfNeeded(), which would horizontally
+// scroll the dock and mask a clipped flyout.
+test.describe('WP1 flyout reachability', () => {
+  const VIEWPORTS = [
+    { width: 1440, height: 900 },
+    { width: 1280, height: 720 },
+    { width: 390, height: 844 },
+  ];
+
+  async function openStickyFlyout(page) {
+    await loginAs(page, 'emp-001');
+    await page.goto(`${BASE}/boards`);
+    await page.getByTestId('boards-page').waitFor({ state: 'visible' });
+    await page.getByTestId('boards-create-open').click();
+    await page.getByTestId('boards-create-title').fill('WP1 reachability');
+    await page.getByTestId('boards-create-submit').click();
+    await page.getByTestId('board-canvas').waitFor({ state: 'visible' });
+    await page.getByTitle('คลิกเพื่อเปลี่ยนชื่อบอร์ด').waitFor({ state: 'visible' });
+    await page.waitForTimeout(400);
+    // Click the dock button through the DOM so the dock is not auto-scrolled.
+    await page.evaluate(() => document.querySelector('[title="โพสต์อิท (S)"]').click());
+    await expect(page.locator('.board-tool-flyout')).toBeVisible();
+    await page.waitForTimeout(200);
+  }
+
+  for (const viewport of VIEWPORTS) {
+    test(`flyout is fully visible and pointer-accessible at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await openStickyFlyout(page);
+
+      const result = await page.evaluate(() => {
+        const flyout = document.querySelector('.board-tool-flyout');
+        const dock = document.querySelector('.board-left-dock');
+        const box = flyout.getBoundingClientRect();
+        const dockBox = dock.getBoundingClientRect();
+        const swatches = [...document.querySelectorAll('.board-sticky-color-btn')];
+        const hits = swatches.map((el) => {
+          const b = el.getBoundingClientRect();
+          const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+          return {
+            reachable: Boolean(hit && (hit === el || el.contains(hit))),
+            hitClass: hit ? String(hit.className || hit.tagName).slice(0, 40) : null,
+          };
+        });
+        return {
+          flyout: { left: box.left, right: box.right, width: box.width, height: box.height },
+          dockRight: dockBox.right,
+          swatchCount: swatches.length,
+          unreachable: hits.filter((h) => !h.reachable).length,
+          sampleHit: hits[0],
+          docScrollWidth: document.documentElement.scrollWidth,
+          viewportWidth: window.innerWidth,
+        };
+      });
+
+      // The flyout must extend beyond the dock's 56px drawing box and stay on screen.
+      expect(result.flyout.width).toBeGreaterThan(200);
+      expect(result.flyout.right).toBeGreaterThan(result.dockRight);
+      expect(result.flyout.right).toBeLessThanOrEqual(result.viewportWidth);
+      // Every colour swatch must be hit-testable at its own centre.
+      expect(result.swatchCount).toBeGreaterThan(0);
+      expect(result.unreachable, JSON.stringify(result)).toBe(0);
+      // WP1 must not introduce page-level horizontal overflow. (The canvas shell already has a
+      // pre-existing 100vw scrollbar-width overflow tracked separately as B6 — out of WP1 scope.)
+      const withoutFlyout = await page.evaluate(() => {
+        const flyout = document.querySelector('.board-tool-flyout');
+        const previous = flyout.style.display;
+        flyout.style.display = 'none';
+        const width = document.documentElement.scrollWidth;
+        flyout.style.display = previous;
+        return width;
+      });
+      expect(result.docScrollWidth).toBeLessThanOrEqual(withoutFlyout);
+    });
+  }
+
+  test('clicking a flyout colour creates the expected sticky note', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openStickyFlyout(page);
+
+    await expect(page.locator('.board-sticky')).toHaveCount(0);
+    // Real pointer click (Playwright only auto-scrolls if the element is outside the
+    // scroll container; after the fix the flyout is outside it entirely, so no scroll).
+    const yellow = page.locator('.board-sticky-color-btn').first();
+    await yellow.click();
+    await page.waitForTimeout(400);
+    await expect(page.locator('.board-sticky')).toHaveCount(1);
+    await expect(page.locator('.board-sticky').first()).toHaveClass(/note-yellow/);
+  });
+
+  test('selection bar does not intercept flyout clicks', async ({ page }) => {
+    await page.setViewportSize({ width: 1440, height: 900 });
+    await openStickyFlyout(page);
+
+    // Click a colour to create a sticky, which also selects it → selection bar appears.
+    await page.locator('.board-sticky-color-btn').first().click();
+    await expect(page.locator('.board-sticky')).toHaveCount(1);
+    await expect(page.locator('.board-selection-bar')).toBeVisible();
+
+    // Creating the sticky closes the flyout, so reopen it with the selection intact.
+    await page.locator('.board-dock-btn[title$="(S)"]').click();
+    await expect(page.locator('.board-tool-flyout .board-sticky-color-btn')).toHaveCount(6);
+    await expect(page.locator('.board-selection-bar')).toBeVisible();
+
+    const hitTests = await page.evaluate(() => {
+      const hitAtCenter = (element) => {
+        const { left, top, width, height } = element.getBoundingClientRect();
+        return document.elementFromPoint(left + width / 2, top + height / 2);
+      };
+      const bar = document.querySelector('.board-selection-bar');
+      const actions = [...bar.querySelectorAll('button')];
+      const swatches = [...document.querySelectorAll('.board-tool-flyout .board-sticky-color-btn')];
+      return {
+        selectionHits: actions.map((action) => bar.contains(hitAtCenter(action))),
+        flyoutHits: swatches.map((swatch) => swatch.contains(hitAtCenter(swatch))),
+      };
+    });
+
+    expect(hitTests.selectionHits.length).toBeGreaterThan(0);
+    expect(hitTests.selectionHits).not.toContain(false);
+    expect(hitTests.flyoutHits.length).toBeGreaterThan(0);
+    expect(hitTests.flyoutHits).not.toContain(false);
+  });
+});
+
+// ── WP1: short-viewport dock accessibility ───────────────────────────────────
+test.describe('WP1 short-viewport dock', () => {
+  const SHORT = [
+    { width: 1280, height: 500 },
+    { width: 844, height: 390 },
+  ];
+
+  for (const viewport of SHORT) {
+    test(`bottom dock tools remain reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await loginAs(page, 'emp-001');
+      await page.goto(`${BASE}/boards`);
+      await page.getByTestId('boards-page').waitFor({ state: 'visible' });
+      await page.getByTestId('boards-create-open').click();
+      await page.getByTestId('boards-create-title').fill('WP1 short dock');
+      await page.getByTestId('boards-create-submit').click();
+      await page.getByTestId('board-canvas').waitFor({ state: 'visible' });
+      await page.getByTitle('คลิกเพื่อเปลี่ยนชื่อบอร์ด').waitFor({ state: 'visible' });
+      await page.waitForTimeout(400);
+
+      const info = await page.evaluate(() => {
+        const dock = document.querySelector('.board-left-dock');
+        const deleteBtn = [...document.querySelectorAll('.board-dock-btn')]
+          .find((b) => (b.getAttribute('title') || '').includes('ลบวัตถุที่เลือก'));
+        const dockBox = dock.getBoundingClientRect();
+        const delBox = deleteBtn.getBoundingClientRect();
+        return {
+          dockBottom: dockBox.bottom,
+          dockTop: dockBox.top,
+          dockHeight: dockBox.height,
+          viewportHeight: window.innerHeight,
+          scrollHeight: dock.scrollHeight,
+          clientHeight: dock.clientHeight,
+          overflowY: getComputedStyle(dock).overflowY,
+          deleteBottom: delBox.bottom,
+        };
+      });
+
+      // The dock must fit inside the viewport so it can scroll to its last control.
+      expect(info.dockBottom).toBeLessThanOrEqual(info.viewportHeight);
+      expect(info.dockHeight).toBeLessThanOrEqual(info.viewportHeight - info.dockTop);
+      // Overflow must be scrollable when content exceeds the box.
+      expect(['auto', 'scroll']).toContain(info.overflowY);
+
+      // Scroll the dock to the bottom and hit-test the delete button.
+      const reachable = await page.evaluate(async () => {
+        const dock = document.querySelector('.board-left-dock');
+        dock.scrollTop = dock.scrollHeight;
+        await new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)));
+        const deleteBtn = [...document.querySelectorAll('.board-dock-btn')]
+          .find((b) => (b.getAttribute('title') || '').includes('ลบวัตถุที่เลือก'));
+        const b = deleteBtn.getBoundingClientRect();
+        const hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2);
+        return {
+          reachable: Boolean(hit && (hit === deleteBtn || deleteBtn.contains(hit))),
+          hitClass: hit ? String(hit.className || hit.tagName).slice(0, 40) : null,
+          deleteTop: b.top,
+          deleteBottom: b.bottom,
+        };
+      });
+
+      expect(reachable.reachable, JSON.stringify(reachable)).toBe(true);
+    });
+  }
+});
+
+test.describe('WP5 Boards responsive controls', () => {
+  async function expectPointerReachability(page, selector) {
+    const targets = await page.locator(selector).evaluateAll((elements) => elements.map((element) => {
+      const box = element.getBoundingClientRect();
+      const hit = document.elementFromPoint(box.left + box.width / 2, box.top + box.height / 2);
+      return {
+        control: element.title || element.className,
+        reachable: box.width > 0 && box.height > 0
+          && box.left >= 0 && box.right <= window.innerWidth
+          && box.top >= 0 && box.bottom <= window.innerHeight
+          && element.contains(hit),
+      };
+    }));
+    expect(targets.length).toBeGreaterThan(0);
+    expect(targets.filter((target) => !target.reachable)).toEqual([]);
+  }
+
+  const expectNoHorizontalOverflow = async (page) => {
+    expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
+  };
+
+  async function createBoard(page) {
+    await page.getByTestId('boards-create-open').click();
+    await page.getByTestId('boards-create-title').fill('Responsive board');
+    await page.getByTestId('boards-create-submit').click();
+    await expect(page.getByTestId('board-canvas')).toBeVisible();
+    await expect(page.locator('.board-title-input')).toHaveValue('Responsive board');
+  }
+
+  for (const viewport of [{ width: 1440, height: 900 }, { width: 1280, height: 500 }, { width: 390, height: 844 }]) {
+    test(`toolbars remain pointer reachable at ${viewport.width}x${viewport.height}`, async ({ page }) => {
+      await page.setViewportSize(viewport);
+      await loginAs(page, 'emp-001');
+      await page.goto(`${BASE}/boards`);
+      await expectPointerReachability(page, '.boards-toolbar input, .boards-toolbar select');
+      await expectNoHorizontalOverflow(page);
+      await createBoard(page);
+      await expectPointerReachability(page, '.board-top-left input, .board-top-left button, .board-top-right button');
+      await page.locator('.board-viewport').focus();
+      await page.keyboard.press('s');
+      await expect(page.locator('.board-selection-bar')).toBeVisible();
+      await expectPointerReachability(page, '.board-selection-bar button');
+      await expectNoHorizontalOverflow(page);
+    });
+  }
+
+  test('mobile filters still apply and clear', async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 844 });
+    await loginAs(page, 'emp-001');
+    await page.goto(`${BASE}/boards`);
+    await createBoard(page);
+    await page.goto(`${BASE}/boards`);
+    const card = page.locator('.board-card').filter({ hasText: 'Responsive board' });
+    await expect(card).toBeVisible();
+    await expectPointerReachability(page, '.boards-toolbar input, .boards-toolbar select');
+    const search = page.getByTestId('boards-search');
+    const project = page.getByTestId('boards-project-filter');
+    await search.fill('Missing title');
+    await expect(card).toHaveCount(0);
+    await search.clear();
+    await expect(card).toBeVisible();
+    await project.selectOption({ index: 1 });
+    await expect(card).toHaveCount(0);
+    await project.selectOption('all');
+    await expect(card).toBeVisible();
+    await expectNoHorizontalOverflow(page);
+  });
+
+  test('Space and Enter activate the board menu once and Space remains available in text fields', async ({ page }) => {
+    await loginAs(page, 'emp-001');
+    await page.goto(`${BASE}/boards`);
+    await createBoard(page);
+    const menu = page.locator('.board-brand-btn');
+    await menu.press('Space');
+    await expect(page.locator('.board-dropdown')).toBeVisible();
+    await menu.press('Enter');
+    await expect(page.locator('.board-dropdown')).toHaveCount(0);
+    const title = page.locator('.board-title-input');
+    await title.press('End');
+    await title.press('Space');
+    await title.press('X');
+    await expect(title).toHaveValue('Responsive board X');
+
+    const viewport = page.locator('.board-viewport');
+    await viewport.focus();
+    await viewport.press('s');
+    const sticky = page.locator('.board-sticky textarea');
+    await sticky.fill('Sticky');
+    await sticky.press('Space');
+    await sticky.press('X');
+    await expect(sticky).toHaveValue('Sticky X');
+    await viewport.focus();
+    await page.keyboard.down('Space');
+    await expect(page.locator('.board-dock-btn').nth(1)).toHaveClass(/board-dock-btn-active/);
+    await page.keyboard.up('Space');
+    await expect(page.locator('.board-dock-btn').first()).toHaveClass(/board-dock-btn-active/);
+  });
+
+  test('WP5 restores the previous canvas tool on focus loss before Space is released', async ({ page }) => {
+    await loginAs(page, 'emp-001');
+    await page.goto(`${BASE}/boards`);
+    await createBoard(page);
+
+    const canvas = page.locator('.board-viewport');
+    const pan = page.locator('.board-dock-btn').nth(1);
+    const comment = page.locator('.board-dock-btn[title$="(C)"]');
+    const title = page.locator('.board-title-input');
+    const menu = page.locator('.board-brand-btn');
+    await comment.click();
+    await expect(comment).toHaveClass(/board-dock-btn-active/);
+    await canvas.focus();
+    await expect(canvas).toBeFocused();
+
+    await page.keyboard.down('Space');
+    try {
+      await expect(pan).toHaveClass(/board-dock-btn-active/);
+      await title.focus();
+      await expect(title).toBeFocused();
+      await expect(comment).toHaveClass(/board-dock-btn-active/);
+      await expect(pan).not.toHaveClass(/board-dock-btn-active/);
+    } finally {
+      await page.keyboard.up('Space');
+    }
+    await expect(comment).toHaveClass(/board-dock-btn-active/);
+
+    await title.press('End');
+    await title.press('Space');
+    await title.press('X');
+    await expect(title).toHaveValue('Responsive board X');
+    await menu.press('Space');
+    await expect(page.locator('.board-dropdown')).toBeVisible();
+    await menu.press('Enter');
+    await expect(page.locator('.board-dropdown')).toHaveCount(0);
+    await expect(comment).toHaveClass(/board-dock-btn-active/);
+
+    await canvas.focus();
+    await expect(pan).not.toHaveClass(/board-dock-btn-active/);
   });
 });

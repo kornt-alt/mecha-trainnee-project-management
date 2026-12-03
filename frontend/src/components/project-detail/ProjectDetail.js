@@ -1,7 +1,7 @@
 // frontend/src/components/project-detail/ProjectDetail.js — หน้า Project Workspace (แท็บ ภาพรวม / งาน / บอร์ด / ทีม / ส่งมอบ / ไทม์ไลน์ / ประวัติ)
 //
 // หน้าอื่นเปิดงานที่นี่ได้ด้วย navigate('/projects/:id', { state: { openTaskId } }) — รายละเอียดงานมีที่เดียวคือใน workspace (UX-10)
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { currentEmployees } from '../../data/employeeStore';
 import { useMockData } from '../../context/MockDataContext';
@@ -27,6 +27,7 @@ const SECTIONS = [
 
 export default function ProjectDetail() {
   const { projectId } = useParams();
+  const workspaceId = useId();
   const { projects, tasks, deliverables, activity, actorId, taskWork, addTaskWorkEntry, projectCosts, access } = useMockData();
   const [activeSection, setActiveSection] = useState('overview');
   const [createTaskRequested, setCreateTaskRequested] = useState(false);
@@ -68,6 +69,8 @@ export default function ProjectDetail() {
   const teamIds = new Set([...(project.teamMemberIds || []).map(String), String(project.managerId || ''), String(project.teamLeadId || '')]);
   const sections = SECTIONS.map((section) => ({
     ...section,
+    tabId: `${workspaceId}-tab-${section.key}`,
+    panelId: `${workspaceId}-panel-${section.key}`,
     count: section.key === 'tasks' ? relatedTasks.length
       : section.key === 'team' ? [...teamIds].filter((id) => currentEmployees().some((person) => String(person.id) === id)).length
         : section.key === 'deliverables' ? `${projectDeliverables.filter((item) => item.status === 'completed').length}/${projectDeliverables.length}`
@@ -95,12 +98,9 @@ export default function ProjectDetail() {
   };
   const selectedTaskId = selectedTask?.projectId === String(project.id) ? selectedTask.taskId : null;
 
-  return <div className="project-detail is-reference"><div className="project-detail-inner">
-    <nav className="project-detail-breadcrumb" aria-label="เส้นทางนำทาง"><Link to="/projects"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>โปรเจกต์</Link><span aria-hidden="true">/</span><span aria-current="page">{project.name}</span></nav>
-    <ProjectHeader project={project} stats={stats} priority={priority} health={health} actorId={actorId} actorRoleLabel={access.roleIn(project)} onOpenClosure={openClosure} canEdit={access.canManage(project)} />
-    <ProjectNavigation activeSection={activeSection} onSelect={setActiveSection} sections={sections} />
-    {activeSection === 'overview' && <ProjectOverview project={project} tasks={relatedTasks} stats={stats} onNavigateSection={setActiveSection} onOpenTask={openWorkspaceTask} onCreateTask={openTaskComposer} />}
-    {activeSection === 'tasks' && <ProjectTasks
+  const sectionContent = {
+    overview: <ProjectOverview project={project} tasks={relatedTasks} stats={stats} onNavigateSection={setActiveSection} onOpenTask={openWorkspaceTask} onCreateTask={openTaskComposer} />,
+    tasks: <ProjectTasks
       key={String(project.id)}
       projectId={project.id}
       openCreate={createTaskRequested}
@@ -115,11 +115,22 @@ export default function ProjectDetail() {
       taskWorkEntries={selectedTaskId ? taskWork[String(selectedTaskId)] || { comments: [] } : { comments: [] }}
       onAddTaskComment={(taskId, entry) => addTaskWorkEntry(taskId, 'comments', entry)}
       actorId={actorId}
-    />}
-    {activeSection === 'board' && <ProjectBoard key={String(project.id)} projectId={project.id} onOpenTask={openWorkspaceTask} />}
-    {activeSection === 'team' && <ProjectTeam key={String(project.id)} projectId={project.id} notice={teamNotice} onNoticeChange={setTeamNotice} onNavigateTasks={() => setActiveSection('tasks')} />}
-    {activeSection === 'deliverables' && <ProjectDeliverables key={String(project.id)} projectId={project.id} />}
-    {activeSection === 'timeline' && <ProjectTimeline key={String(project.id)} projectId={project.id} onOpenTask={openWorkspaceTask} />}
-    {activeSection === 'activity' && <ProjectActivity key={String(project.id)} projectId={project.id} />}
+    />,
+    board: <ProjectBoard key={String(project.id)} projectId={project.id} onOpenTask={openWorkspaceTask} />,
+    team: <ProjectTeam key={String(project.id)} projectId={project.id} notice={teamNotice} onNoticeChange={setTeamNotice} onNavigateTasks={() => setActiveSection('tasks')} />,
+    deliverables: <ProjectDeliverables key={String(project.id)} projectId={project.id} />,
+    timeline: <ProjectTimeline key={String(project.id)} projectId={project.id} onOpenTask={openWorkspaceTask} />,
+    activity: <ProjectActivity key={String(project.id)} projectId={project.id} />,
+  };
+
+  return <div className="project-detail is-reference"><div className="project-detail-inner">
+    <nav className="project-detail-breadcrumb" aria-label="เส้นทางนำทาง"><Link to="/projects"><svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>โปรเจกต์</Link><span aria-hidden="true">/</span><span aria-current="page">{project.name}</span></nav>
+    <ProjectHeader project={project} stats={stats} priority={priority} health={health} actorId={actorId} actorRoleLabel={access.roleIn(project)} onOpenClosure={openClosure} canEdit={access.canManage(project)} />
+    <ProjectNavigation activeSection={activeSection} onSelect={setActiveSection} sections={sections} />
+    {sections.map((section) => (
+      <div key={section.key} id={section.panelId} role="tabpanel" aria-labelledby={section.tabId} hidden={activeSection !== section.key}>
+        {activeSection === section.key && sectionContent[section.key]}
+      </div>
+    ))}
   </div></div>;
 }
