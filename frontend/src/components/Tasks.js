@@ -17,6 +17,7 @@ import {
   Table,
 } from 'react-bootstrap';
 import { currentEmployees } from '../data/employeeStore';
+import { today } from '../utils/localDate';
 import { useMockData } from '../context/MockDataContext';
 import TaskFormModal from './project-detail/TaskFormModal';
 import { PRIORITY_LABELS, TASK_STATUS_LABELS, priorityLabel } from '../utils/labels';
@@ -49,11 +50,6 @@ const SCOPES = [
 
 // % เช็กลิสต์ — งานที่เสร็จแล้วนับ 100 เสมอ (สูตรเดียวกับ workspace)
 const taskProgress = (task) => (task.status === 'completed' ? 100 : checklistProgressPercent(task.checklist || []));
-
-const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
 
 export default function Tasks() {
   const location = useLocation();

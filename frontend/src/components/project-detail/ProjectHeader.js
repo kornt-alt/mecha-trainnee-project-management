@@ -32,7 +32,7 @@ function PersonSummary({ label, person }) {
   );
 }
 
-export default function ProjectHeader({ project, stats, priority, health, actorId, actorRoleLabel, onOpenClosure }) {
+export default function ProjectHeader({ project, stats, priority, health, actorId, actorRoleLabel, onOpenClosure, canEdit = true }) {
   const navigate = useNavigate();
   const owner = ownerOf(project) || (project.owner ? { name: project.owner } : null);
   const teamLead = project.teamLeadId ? employeeById(project.teamLeadId) : null;
@@ -137,15 +137,17 @@ export default function ProjectHeader({ project, stats, priority, health, actorI
               </div>
             </div>
             <div className="project-detail-header-actions">
-              <Button
-                type="button"
-                variant="outline-secondary"
-                className="project-detail-edit-button"
-                onClick={() => navigate('/projects', { state: { editProjectId: project.id, returnTo: `/projects/${project.id}` } })}
-              >
-                <Pencil size={16} />
-                แก้ไขโปรเจกต์
-              </Button>
+              {canEdit && (
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  className="project-detail-edit-button"
+                  onClick={() => navigate('/projects', { state: { editProjectId: project.id, returnTo: `/projects/${project.id}` } })}
+                >
+                  <Pencil size={16} />
+                  แก้ไขโปรเจกต์
+                </Button>
+              )}
               <Button
                 type="button"
                 className="project-detail-closure-button"

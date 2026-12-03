@@ -29,7 +29,7 @@ export default function ProjectTeam({ projectId, notice, onNoticeChange, onNavig
   const addMember = () => {
     if (!addMemberId || memberIds.includes(String(addMemberId))) return;
     const result = addProjectMember(project.id, addMemberId);
-    if (!result) return setError('เพิ่มสมาชิกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และข้อมูล');
+    if (!result || result.error) return setError(result?.error || 'เพิ่มสมาชิกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และข้อมูล');
     setAddMemberId('');
     setError('');
   };
@@ -39,7 +39,7 @@ export default function ProjectTeam({ projectId, notice, onNoticeChange, onNavig
   };
   const saveLead = () => {
     const result = assignTeamLeader(project.id, pendingLeadId === '__clear__' ? null : pendingLeadId, leadReason);
-    if (!result) return setError('เปลี่ยน Team Lead ไม่สำเร็จ กรุณาระบุเหตุผลและตรวจสอบสิทธิ์');
+    if (!result || result.error) return setError(result?.error || 'เปลี่ยน Team Lead ไม่สำเร็จ กรุณาระบุเหตุผลและตรวจสอบสิทธิ์');
     setPendingLeadId('');
     setLeadReason('');
     setError('');

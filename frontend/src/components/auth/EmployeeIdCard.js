@@ -1,5 +1,7 @@
 // frontend/src/components/auth/EmployeeIdCard.js — บัตรพนักงานในหน้าต่างเข้าสู่ระบบ (ว่าง / กำลังพิมพ์ / ไม่พบ / พบ)
 import React from 'react';
+import { abbreviatePosition } from '../../utils/positionAbbreviations';
+import { abbreviateDepartment } from '../../utils/departmentAbbreviations';
 
 function qrCells(id) {
   let seed = 0;
@@ -112,6 +114,17 @@ function NotFoundCard() {
 }
 
 function EmployeeCard({ employee }) {
+  // ตำแหน่งบนบัตรแสดงเป็นรหัสย่อ แต่ต้องไม่ทำให้ข้อมูลจริงหาย: ชื่อเต็มยังอยู่ใน employee.position
+  // และถูกส่งให้ screen reader ผ่าน title/aria-label โดยไม่กระทบ layout ที่มองเห็น
+  const fullPosition = typeof employee.position === 'string' ? employee.position.trim() : '';
+  const positionLabel = abbreviatePosition(employee.position);
+  const positionA11y = positionLabel ? { title: fullPosition, 'aria-label': fullPosition } : {};
+
+  // แผนกทำแบบเดียวกับตำแหน่ง: บัตรโชว์รหัส (PE / EC / MECH) แต่ employee.department ยังเป็นชื่อเต็ม
+  const fullDepartment = typeof employee.department === 'string' ? employee.department.trim() : '';
+  const departmentLabel = abbreviateDepartment(employee.department);
+  const departmentA11y = departmentLabel ? { title: fullDepartment, 'aria-label': fullDepartment } : {};
+
   return (
     <div className="login-id-card">
       <CardHeader />
@@ -120,10 +133,10 @@ function EmployeeCard({ employee }) {
       </div>
       <div className="login-idc-info">
         <p className="login-idc-name">{employee.name}</p>
-        <p className="login-idc-position">{employee.position}</p>
+        <p className="login-idc-position" {...positionA11y}>{positionLabel}</p>
         <div className="login-idc-field">
           <small>แผนก</small>
-          <b>{employee.department}</b>
+          <b {...departmentA11y}>{departmentLabel}</b>
         </div>
         <div className="login-idc-field">
           <small>รหัสพนักงาน</small>

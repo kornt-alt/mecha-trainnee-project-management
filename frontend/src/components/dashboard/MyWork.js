@@ -9,19 +9,18 @@ import { useNavigate } from 'react-router-dom';
 import { taskStatusLabel } from '../../utils/labels';
 import { CircleAlert, ClipboardCheck, ClipboardList } from '../common/Icons';
 import { TaskBlockedBadge } from '../TaskBadges';
+import { toLocalDateKey } from '../../utils/localDate';
 
 const MAX_ITEMS = 5;
-
-const isoDate = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 
 // คืน { assigned, review, due } — งานที่เสร็จแล้วไม่นับ · due = งานของฉันที่เลยกำหนดหรือถึงกำหนดภายใน 7 วัน
 export function groupMyTasks(tasks, actorId, now = new Date()) {
   const me = String(actorId || '');
   if (!me) return { assigned: [], review: [], due: [] };
-  const today = isoDate(now);
+  const today = toLocalDateKey(now);
   const weekLater = new Date(now);
   weekLater.setDate(weekLater.getDate() + 7);
-  const limit = isoDate(weekLater);
+  const limit = toLocalDateKey(weekLater);
   const open = tasks.filter((task) => task.status !== 'completed');
   const byDue = (a, b) => String(a.dueDate || '9999').localeCompare(String(b.dueDate || '9999'));
   const assigned = open

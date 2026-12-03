@@ -15,9 +15,11 @@ import {
   ymd,
 } from '../utils/projectTrackingUtils';
 
-export default function ProjectsTrackingTable({ projects: propProjects, onEdit, onDelete }) {
+export default function ProjectsTrackingTable({ projects: propProjects, onEdit, onDelete, canEdit, canDelete }) {
   const { projects: contextProjects, tasks, projectCosts } = useMockData();
   const displayProjects = propProjects !== undefined ? propProjects : contextProjects;
+  const mayEdit = (project) => (canEdit ? canEdit(project) : Boolean(onEdit));
+  const mayDelete = (project) => (canDelete ? canDelete(project) : Boolean(onDelete));
 
   return (
     <div className="tracking-table-card shadow-sm">
@@ -37,7 +39,7 @@ export default function ProjectsTrackingTable({ projects: propProjects, onEdit, 
             <th style={{ minWidth: 170 }}>ความคืบหน้า</th>
             <th>เริ่มต้น</th>
             <th>กำหนดส่ง</th>
-            {(onEdit || onDelete) && <th aria-label="จัดการ" />}
+            {displayProjects.some((p) => mayEdit(p) || mayDelete(p)) && <th aria-label="จัดการ" />}
           </tr>
         </thead>
         <tbody>
@@ -107,10 +109,10 @@ export default function ProjectsTrackingTable({ projects: propProjects, onEdit, 
                 <td className="text-nowrap tracking-date">{ymd(p.startDate)}</td>
                 {/* ── 8. กำหนดส่ง (ล่าช้า = แดงตาม text-overdue เดิม) ── */}
                 <td className={`text-nowrap tracking-date ${delayed ? 'text-overdue' : ''}`}>{ymd(p.dueDate)}</td>
-                {(onEdit || onDelete) && (
+                {(mayEdit(p) || mayDelete(p)) && (
                   <td className="text-nowrap text-end">
-                    {onEdit && <Button size="sm" variant="outline-primary" className="me-1" aria-label={`แก้ไข ${p.name}`} onClick={() => onEdit(p)}>แก้ไข</Button>}
-                    {onDelete && <Button size="sm" variant="outline-danger" aria-label={`ลบ ${p.name}`} onClick={() => onDelete(p)}>ลบ</Button>}
+                    {mayEdit(p) && onEdit && <Button size="sm" variant="outline-primary" className="me-1" aria-label={`แก้ไข ${p.name}`} onClick={() => onEdit(p)}>แก้ไข</Button>}
+                    {mayDelete(p) && onDelete && <Button size="sm" variant="outline-danger" aria-label={`ลบ ${p.name}`} onClick={() => onDelete(p)}>ลบ</Button>}
                   </td>
                 )}
               </tr>

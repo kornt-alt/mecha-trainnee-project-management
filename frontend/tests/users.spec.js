@@ -53,9 +53,9 @@ test('ADMIN เพิ่มผู้ใช้ใหม่ แล้ว login ด
   await dialog.getByLabel(/รหัสผ่านเริ่มต้น/).fill('secret1');
   await dialog.getByRole('button', { name: 'เพิ่มผู้ใช้' }).click();
   await expect(dialog.getByRole('alert')).toContainText('เลือกสังกัด');
-  // ติ๊กทีม IT → Section ของทีมถูกติ๊กให้เอง
+  // ติ๊กทีม IT → Section ของทีมถูกติ๊กให้เอง (ทีม IT อยู่ใต้ Section PRODUCTION ENGINEER)
   await dialog.getByLabel('ทีม IT').check();
-  await expect(dialog.getByLabel('Mechanical Automation & Software')).toBeChecked();
+  await expect(dialog.getByLabel('PRODUCTION ENGINEER', { exact: true })).toBeChecked();
   await dialog.getByRole('button', { name: 'เพิ่มผู้ใช้' }).click();
   await expect(dialog).toBeHidden();
   await expect(page.getByRole('alert').filter({ hasText: 'บันทึก ผู้ใช้ ทดสอบใหม่' })).toContainText('emp-035');

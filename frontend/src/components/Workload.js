@@ -14,6 +14,7 @@ import useLocalDay from '../utils/useLocalDay';
 import { WORKLOAD_LEVEL_LABELS, taskSizeLabel, taskStatusLabel } from '../utils/labels';
 import { TaskBlockedBadge } from './TaskBadges';
 import './workload.css';
+import { toLocalDateKey } from '../utils/localDate';
 
 const LEVELS = ['over', 'heavy', 'normal', 'free'];
 const thaiDate = (value) => (value ? value.split('-').reverse().join('/') : '—');
@@ -55,7 +56,7 @@ export default function Workload() {
   const [view, setView] = useState('people'); // 'people' | 'teams'
   const [expandedId, setExpandedId] = useState(null);
   const now = useLocalDay();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = toLocalDateKey(now);
 
   const teamOf = useMemo(() => {
     const map = new Map();

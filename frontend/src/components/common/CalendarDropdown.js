@@ -10,12 +10,7 @@ import {
 } from './Icons';
 import { useMockData } from '../../context/MockDataContext';
 import { taskStatusLabel } from '../../utils/labels';
-
-const THAI_MONTHS_FULL = [
-  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน',
-  'พฤษภาคม', 'มิถุนายน', 'กรกฎาคม', 'สิงหาคม',
-  'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม'
-];
+import { THAI_MONTH_NAMES_FULL } from '../../utils/thaiMonths';
 
 const THAI_DAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
@@ -191,7 +186,7 @@ export default function CalendarDropdown({
   // การแสดงผลวันที่เลือกแบบทางการ
   const selectedDayName = THAI_DAYS_FULL[selectedDate.getDay()];
   const selectedDateNumber = selectedDate.getDate();
-  const selectedMonthName = THAI_MONTHS_FULL[selectedDate.getMonth()];
+  const selectedMonthName = THAI_MONTH_NAMES_FULL[selectedDate.getMonth()];
   const selectedYearBE = selectedDate.getFullYear() + 543;
   const isSelectedToday = isToday(selectedDate);
 
@@ -221,7 +216,7 @@ export default function CalendarDropdown({
           <span className="live-clock-tz text-muted">เวลามาตรฐาน ICT (GMT+7)</span>
         </div>
         <div className="live-clock-subtext mt-1 text-muted">
-          {THAI_DAYS_FULL[currentTime.getDay()]}ที่ {currentTime.getDate()} {THAI_MONTHS_FULL[currentTime.getMonth()]} พ.ศ. {currentTime.getFullYear() + 543}
+          {THAI_DAYS_FULL[currentTime.getDay()]}ที่ {currentTime.getDate()} {THAI_MONTH_NAMES_FULL[currentTime.getMonth()]} พ.ศ. {currentTime.getFullYear() + 543}
         </div>
       </div>
 
@@ -255,7 +250,7 @@ export default function CalendarDropdown({
             onClick={() => setIsMonthSelectOpen(!isMonthSelectOpen)}
             title="คลิกเพื่อเลือกเดือน/ปีอย่างรวดเร็ว"
           >
-            <span className="calendar-month-name">{THAI_MONTHS_FULL[viewMonth]}</span>
+            <span className="calendar-month-name">{THAI_MONTH_NAMES_FULL[viewMonth]}</span>
             <span className="calendar-year-be">{viewYear + 543}</span>
             <span className="calendar-year-ce text-muted">({viewYear})</span>
           </button>
@@ -298,7 +293,7 @@ export default function CalendarDropdown({
             </div>
           </div>
           <div className="quick-months-grid">
-            {THAI_MONTHS_FULL.map((mName, mIdx) => (
+            {THAI_MONTH_NAMES_FULL.map((mName, mIdx) => (
               <button
                 key={mName}
                 type="button"
@@ -348,7 +343,7 @@ export default function CalendarDropdown({
                   setViewDate(new Date(cell.date.getFullYear(), cell.date.getMonth(), 1));
                 }
               }}
-              title={`${cell.day} ${THAI_MONTHS_FULL[cell.date.getMonth()]} ${cell.date.getFullYear() + 543}${hasTasks ? ` (${cellTasks.length} งาน)` : ''}`}
+              title={`${cell.day} ${THAI_MONTH_NAMES_FULL[cell.date.getMonth()]} ${cell.date.getFullYear() + 543}${hasTasks ? ` (${cellTasks.length} งาน)` : ''}`}
             >
               <span className="day-number">{cell.day}</span>
               {hasTasks && (

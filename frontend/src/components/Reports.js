@@ -7,6 +7,7 @@ import { useMockData } from '../context/MockDataContext';
 import ExecutiveOverview from './reports/ExecutiveOverview';
 import { Folder } from './common/Icons';
 import useLocalDay from '../utils/useLocalDay';
+import { toLocalDateKey } from '../utils/localDate';
 
 export default function Reports() {
   // Projects + Tasks จาก Context — สถิติรายงานตามข้อมูลล่าสุดจากหน้าโปรเจกต์/งาน (mock-only phase)
@@ -14,7 +15,7 @@ export default function Reports() {
 
   // วันนี้ตามเวลาเครื่อง (YYYY-MM-DD)
   const now = useLocalDay();
-  const today = `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
+  const today = toLocalDateKey(now);
 
   // 1. สรุปข้อมูลโปรเจกต์
   const totalProjects = projectsList.length;
