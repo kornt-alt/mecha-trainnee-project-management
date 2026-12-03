@@ -11,7 +11,7 @@ const projects = require('../db/projects');
 const { withTx } = require('../db/pool');
 const rules = require('../services/taskRules');
 const { diffChecklist, applyOps } = require('../services/checklistDiff');
-const { readTask, loadContext, commit } = require('../services/taskFlow');
+const { readTask, loadContext, commit, syncProjectStatus } = require('../services/taskFlow');
 const { view, groupChecklist, commentView, TASK_STATUSES } = require('../services/tasks');
 const { optionalLogin, requireLogin } = require('../middleware/auth');
 const { AppError, wrap } = require('../middleware/errorHandler');
@@ -49,7 +49,10 @@ const writeTask = (fn, { resetClosure = true } = {}) => wrap(async (req, res) =>
     const { task, project, ctx } = await loadContext(conn, req.user, req.params.id);
     const out = await fn(ctx, task, project, req.body || {});
     let inserted = [];
-    if (out) inserted = await commit(conn, req.user, { taskId: task.id, projectId: project.id, title: task.title }, out, { resetClosure });
+    if (out) {
+      inserted = await commit(conn, req.user, { taskId: task.id, projectId: project.id, title: task.title }, out, { resetClosure });
+      await syncProjectStatus(conn, project.id, req.user.userid);
+    }
     return { taskId: task.id, extra: { inserted } };
   });
   const task = await readTask(taskId);
@@ -123,6 +126,7 @@ router.delete('/:id', wrap(async (req, res) => {
     await commit(conn, req.user, { taskId: null, projectId: project.id, title: task.title },
       { events: [{ type: 'task_deleted', description: `ลบงาน “${task.title}”`, deletedTaskId: task.id }] });
     await tasks.remove(conn, task.id);
+    await syncProjectStatus(conn, project.id, req.user.userid);
   });
   res.json({ ok: true });
 }));

@@ -2,6 +2,7 @@
 //
 //   loadContext: ล็อกงาน → เช็กว่าผู้ใช้เห็นโปรเจกต์ (ไม่เห็น = 404) → สร้าง ctx ให้ services/taskRules.js
 //   commit:      เขียนคอลัมน์ → ผู้ร่วมงาน / ป้าย / เช็กลิสต์ → activity → แจ้งเตือน → reset การขอปิดโปรเจกต์
+//   syncProjectStatus: หลังงานเปลี่ยน → สถานะโปรเจกต์ วางแผน ↔ กำลังดำเนินการ ตามงาน (projectRules.autoProjectStatus)
 //   readTask:    อ่านงานตัวเต็ม (shape เดียวกับ GET) ส่งกลับให้หน้าเว็บแทนใน state ได้ทันที
 'use strict';
 
@@ -12,6 +13,7 @@ const attachmentsDb = require('../db/attachments');
 const { AppError } = require('../middleware/errorHandler');
 const { roleIn, memberSet } = require('./permissions');
 const { view, groupChecklist } = require('./tasks');
+const { autoProjectStatus, PROJECT_STATUS_LABELS } = require('./projectRules');
 
 const NOT_FOUND = 'ไม่พบงาน';
 
@@ -66,4 +68,18 @@ const commit = async (conn, user, { taskId, projectId, title }, out, { resetClos
   return inserted;
 };
 
-module.exports = { NOT_FOUND, readTask, loadContext, contextFor, commit };
+// เรียกใน withTx หลังเขียนงาน (สร้าง / เปลี่ยนสถานะ / ลบ) — ไม่ต้องให้ใครเปลี่ยนสถานะโปรเจกต์เอง
+const syncProjectStatus = async (conn, projectId, actorId) => {
+  const [[row]] = await conn.query('SELECT id, name, status FROM projects WHERE id = ? FOR UPDATE', [Number(projectId)]);
+  if (!row) return null;
+  const next = autoProjectStatus(row.status, await tasks.statusesByProject(conn, row.id));
+  if (!next) return null;
+  await projects.update(conn, row.id, { status: next });
+  await activity.record(conn, {
+    projectId: row.id, actorId, type: 'project_status_changed',
+    description: `สถานะโปรเจกต์ “${row.name}” เปลี่ยนเป็น${PROJECT_STATUS_LABELS[next]}อัตโนมัติ (ตามงาน)`,
+  });
+  return next;
+};
+
+module.exports = { NOT_FOUND, readTask, loadContext, contextFor, commit, syncProjectStatus };

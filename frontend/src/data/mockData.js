@@ -1,4 +1,5 @@
 // frontend/src/data/mockData.js — ข้อมูลจำลองระบบ MECHA Project Management (Single Source of Truth)
+import { autoProjectStatus } from '../utils/projectStatus';
 // ⚠️ ทุก Entity ถูกนิยามครั้งเดียวและเชื่อมโยงกันด้วย stable ID
 // Project 1 carries the supplied Workspace reference records; other projects stay empty.
 
@@ -331,13 +332,16 @@ export function calculateProjectMetrics(project, relatedTasks) {
 
 // คำนวณ metrics ใหม่เฉพาะโปรเจกต์ที่ระบุ จากชุด tasks ล่าสุด (immutable) —
 // โปรเจกต์ที่ไม่เกี่ยวข้องเก็บ object เดิมไว้ ไม่ render ใหม่โดยไม่จำเป็น
+// + สถานะอัตโนมัติ วางแผน ↔ กำลังดำเนินการ (utils/projectStatus.js — กฎเดียวกับ backend taskFlow.syncProjectStatus)
 export function syncProjectsWithTasks(prevProjects, nextTasks, projectIds) {
   const ids = new Set(projectIds.map(Number).filter((n) => Number.isFinite(n)));
-  return prevProjects.map((p) => (
-    ids.has(Number(p.id))
-      ? calculateProjectMetrics(p, nextTasks.filter((t) => Number(t.projectId) === Number(p.id)))
-      : p
-  ));
+  return prevProjects.map((p) => {
+    if (!ids.has(Number(p.id))) return p;
+    const related = nextTasks.filter((t) => Number(t.projectId) === Number(p.id));
+    const synced = calculateProjectMetrics(p, related);
+    const status = autoProjectStatus(p.status, related.map((t) => t.status));
+    return status ? { ...synced, status } : synced;
+  });
 }
 
 // Core รวมอัปเดต task + metrics โปรเจกต์ให้เหลื่อมกันเสมอ (pure) —

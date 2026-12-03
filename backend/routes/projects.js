@@ -15,8 +15,8 @@ const { withTx, query } = require('../db/pool');
 const { STATUSES, view } = require('../services/projects');
 const taskService = require('../services/tasks');
 const taskRules = require('../services/taskRules');
-const { readTask, contextFor, commit } = require('../services/taskFlow');
-const { parseProjectBody, closureTransition, reopenClosure, isValidDate, uniq } = require('../services/projectRules');
+const { readTask, contextFor, commit, syncProjectStatus } = require('../services/taskFlow');
+const { parseProjectBody, closureTransition, reopenClosure, isValidDate, uniq, AUTO_STATUSES, autoProjectStatus } = require('../services/projectRules');
 const { assertManage, assertRealOwner, assertRealLead, memberSet, same } = require('../services/permissions');
 const { deliverableView, activityView } = require('../services/views');
 const { parseJson, splitList, toJson } = require('../utils/json');
@@ -125,6 +125,8 @@ router.patch('/:id', requireLogin, wrap(async (req, res) => {
     const { fields, memberIds, sectionIds } = parseProjectBody(req.body, { current: row });
     const closure = parseJson(row.closure, null);
     if (closure?.status === 'closed' && fields.status && fields.status !== 'done') throw new AppError('โปรเจกต์ปิดแล้วเปลี่ยนสถานะไม่ได้', 409);
+    // เลือก "อัตโนมัติ" (ส่ง planning / in_progress) → คำนวณจากงานจริงใน DB ไม่เชื่อค่าจากหน้าเว็บ
+    if (AUTO_STATUSES.includes(fields.status)) fields.status = autoProjectStatus('planning', await tasks.statusesByProject(conn, row.id)) || 'planning';
     const managerId = fields.manager_id !== undefined ? fields.manager_id : row.manager_id;
     const leadId = fields.team_lead_id !== undefined ? fields.team_lead_id : row.team_lead_id;
     let members = memberIds;
@@ -321,6 +323,7 @@ router.post('/:id/tasks', requireLogin, wrap(async (req, res) => {
         await activity.notify(conn, { userid, title: 'โปรเจกต์ถูกเปิดใหม่', message: `“${row.name}” มีงานใหม่ “${out.fields.title}” · โดย ${actorName}`, projectId: row.id, taskId: newId });
       }
     }
+    await syncProjectStatus(conn, row.id, req.user.userid);
     return newId;
   });
   res.status(201).json(await readTask(taskId));

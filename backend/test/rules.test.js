@@ -12,7 +12,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const rules = require('../services/taskRules');
 const { diffChecklist, applyOps } = require('../services/checklistDiff');
-const { parseProjectBody, closureTransition, reopenClosure } = require('../services/projectRules');
+const { parseProjectBody, closureTransition, reopenClosure, autoProjectStatus } = require('../services/projectRules');
 const { visibleWhere, manageWhere } = require('../services/visibility');
 const git = require('../services/gitWebhook');
 
@@ -150,6 +150,16 @@ test('projectRules: done ตรง ๆ ไม่ได้ · ช่วงวั�
   assert.deepEqual(reopened, { status: 'draft', reopenedAt: 'n2', reopenedBy: 'a', lastClosedAt: 'n', lastClosedBy: 'l' });
   const again = closureTransition('submit', { row, closure: reopened, facts: { taskStatuses: ['completed', 'completed'], deliverableStatuses: [] }, actorId: 'o', now: 'n3', projectName: 'P' });
   assert.equal(again.closure.status, 'pending_approval');
+});
+
+test('autoProjectStatus: วางแผน ↔ กำลังดำเนินการตามงาน · พักไว้ / ยกเลิก / เสร็จแล้วไม่แตะ', () => {
+  assert.equal(autoProjectStatus('planning', ['not_started', 'in_progress']), 'in_progress');
+  assert.equal(autoProjectStatus('planning', ['not_started']), null);
+  assert.equal(autoProjectStatus('planning', []), null);
+  assert.equal(autoProjectStatus('in_progress', ['not_started', 'not_started']), 'planning');
+  assert.equal(autoProjectStatus('in_progress', []), 'planning');
+  assert.equal(autoProjectStatus('in_progress', ['completed']), null);
+  for (const s of ['on_hold', 'cancelled', 'done']) assert.equal(autoProjectStatus(s, ['in_progress']), null);
 });
 
 test('visibility: placeholder เท่ากับจำนวน params · Management ไม่มีขอบเขต = กฎ USER', () => {

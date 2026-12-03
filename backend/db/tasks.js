@@ -150,7 +150,13 @@ const insertComment = async (conn, { taskId, actorId, text, source = 'user' }) =
   return rows[0];
 };
 
+// สถานะของทุกงานในโปรเจกต์ (services/taskFlow.js syncProjectStatus)
+const statusesByProject = async (conn, projectId) => {
+  const [rows] = await conn.query('SELECT status FROM tasks WHERE project_id = ?', [Number(projectId)]);
+  return rows.map((r) => r.status);
+};
+
 module.exports = {
-  listByProject, listVisible, findById, listChecklistByTaskIds, insert, update, remove, replaceCollaborators, replaceLabels,
+  statusesByProject, listByProject, listVisible, findById, listChecklistByTaskIds, insert, update, remove, replaceCollaborators, replaceLabels,
   labelsExist, applyChecklist, listComments, listCommentsVisible, insertComment,
 };

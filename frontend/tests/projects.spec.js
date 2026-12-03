@@ -516,6 +516,35 @@ test('Project Workspace: ใช้ข้อมูลจริงใน Header �
   await expect(dialog.getByText('แก้ไขโปรเจกต์')).toBeVisible();
 });
 
+test('Project status: วางแผน → กำลังทำ เองเมื่อมีงานเริ่ม และฟอร์มเลือกได้แค่ อัตโนมัติ / พักไว้ / ยกเลิก', async ({ page }) => {
+  const title = `Auto status ${Date.now()}`;
+  // โปรเจกต์ 3 = วางแผน ไม่มีงาน · สร้างงานไว้เฉย ๆ ยังเป็นวางแผน
+  await createWorkspaceTask(page, { projectId: 3, title, dueDate: '2026-11-20' });
+  const header = page.locator('.project-detail-header');
+  await expect(header.getByText('วางแผน', { exact: true })).toBeVisible();
+
+  await page.locator('.project-tasks-row').filter({ hasText: title }).click();
+  const detail = getWorkspaceTaskDetail(page);
+  await detail.getByRole('button', { name: 'เริ่มงาน' }).click();
+  await detail.getByRole('button', { name: 'ปิดรายละเอียดงาน' }).click();
+  await expect(header.getByText('กำลังทำ', { exact: true })).toBeVisible();
+
+  await header.getByRole('button', { name: 'แก้ไขโปรเจกต์' }).click();
+  const dialog = page.getByRole('dialog');
+  const statusSelect = dialog.locator('select.stepper-fld').filter({ has: page.locator('option[value="auto"]') });
+  await expect(statusSelect).toHaveValue('auto');
+  await expect(statusSelect.locator('option')).toHaveText(['อัตโนมัติ (ตอนนี้: กำลังทำ)', 'พักไว้', 'ยกเลิก']);
+
+  // พักไว้ = ระบบไม่แตะ · กลับเป็นอัตโนมัติ = คำนวณจากงานทันที
+  await statusSelect.selectOption('on_hold');
+  await dialog.getByRole('button', { name: /บันทึก/ }).last().click();
+  await expect(header.getByText('พักไว้', { exact: true })).toBeVisible();
+  await header.getByRole('button', { name: 'แก้ไขโปรเจกต์' }).click();
+  await page.getByRole('dialog').locator('select.stepper-fld').filter({ has: page.locator('option[value="auto"]') }).selectOption('auto');
+  await page.getByRole('dialog').getByRole('button', { name: /บันทึก/ }).last().click();
+  await expect(header.getByText('กำลังทำ', { exact: true })).toBeVisible();
+});
+
 test('Project Workspace: งานจาก Attention เปิดรายละเอียดงานแบบ Inline', async ({ page }) => {
   const overdueDate = new Date();
   overdueDate.setDate(overdueDate.getDate() - 7);

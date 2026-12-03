@@ -15,6 +15,7 @@ import { api } from '../utils/api';
 import { createSyncQueue, loadSnapshot, projectUpdateRequest, taskUpdateRequest } from './apiSync';
 import { applyOrgSave, orgDeleteBlocker, validateOrgItem } from '../utils/orgRules';
 import { reopenClosure } from '../utils/projectClosure';
+import { statusLabel } from '../utils/config';
 
 export const MockDataContext = createContext(null);
 
@@ -278,11 +279,20 @@ export function MockDataProvider({ children }) {
 
   const updateTasksAndSyncProjects = useCallback((mutateTasks, projectIds, options = {}) => {
     const previousTasks = stateRef.current.tasks;
+    const previousProjectList = stateRef.current.projects;
     const next = applyTaskSync({ tasks: previousTasks, projects: stateRef.current.projects }, mutateTasks, projectIds);
     stateRef.current.tasks = next.tasks;
     stateRef.current.projects = next.projects;
     setTasksState(next.tasks);
     setProjectsState(next.projects);
+    // สถานะโปรเจกต์เปลี่ยนเองตามงาน (syncProjectsWithTasks) → บันทึกไว้เหมือน backend · ไม่ส่ง PATCH เพราะ server คำนวณเอง
+    const previousProjects = new Map(previousProjectList.map((project) => [projectKey(project.id), project]));
+    next.projects.forEach((project) => {
+      const before = previousProjects.get(projectKey(project.id));
+      if (before && before.status !== project.status) {
+        recordActivity({ projectId: project.id, type: 'project_status_changed', description: `สถานะโปรเจกต์ “${project.name}” เปลี่ยนเป็น${statusLabel(project.status)}อัตโนมัติ (ตามงาน)` });
+      }
+    });
     (projectIds || []).forEach(resetClosureReview);
     if (options.recordEvents !== false) {
       const projectById = new Map(next.projects.map((project) => [projectKey(project.id), project]));

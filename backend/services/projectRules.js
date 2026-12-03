@@ -134,4 +134,15 @@ const reopenClosure = (closure, { actorId, now }) => ({
   lastClosedBy: closure?.closedBy ?? null,
 });
 
-module.exports = { isValidDate, uniq, parseProjectBody, closureReady, closureTransition, reopenClosure };
+// สถานะอัตโนมัติ: วางแผน ↔ กำลังดำเนินการ ตามงาน (มีงานที่ไม่ใช่ "ยังไม่เริ่ม" = กำลังดำเนินการ)
+// พักไว้ / ยกเลิก / เสร็จแล้ว ไม่แตะ · คืน null = ไม่ต้องเปลี่ยน
+// ⚠️ กฎเดียวกับ frontend/src/utils/projectStatus.js autoProjectStatus
+const AUTO_STATUSES = ['planning', 'in_progress'];
+const autoProjectStatus = (current, taskStatuses) => {
+  if (!AUTO_STATUSES.includes(current)) return null;
+  const next = (taskStatuses || []).some((s) => s !== 'not_started') ? 'in_progress' : 'planning';
+  return next === current ? null : next;
+};
+const PROJECT_STATUS_LABELS = { planning: 'วางแผน', in_progress: 'กำลังทำ', on_hold: 'พักไว้', done: 'เสร็จแล้ว', cancelled: 'ยกเลิก' };
+
+module.exports = { isValidDate, uniq, parseProjectBody, closureReady, closureTransition, reopenClosure, AUTO_STATUSES, autoProjectStatus, PROJECT_STATUS_LABELS };

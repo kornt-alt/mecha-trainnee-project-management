@@ -16,6 +16,7 @@ import {
 } from 'react-bootstrap';
 import { api } from '../utils/api';
 import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/config';
+import { AUTO_PROJECT_STATUSES, computedProjectStatus } from '../utils/projectStatus';
 import { PRIORITY_LABELS } from '../utils/labels';
 import { useMockData } from '../context/MockDataContext';
 import { currentEmployees } from '../data/employeeStore';
@@ -381,8 +382,11 @@ export default function Projects() {
 
 function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
   // org = โครงองค์กรจริง (โหมด api มาจาก GET /org · mock = ข้อมูลตัวอย่าง) — ห้ามใช้ MOCK_DEPARTMENTS ตรง
-  const { org } = useMockData();
+  const { org, tasks } = useMockData();
   const isEditing = Boolean(initial.id);
+  // วางแผน / กำลังดำเนินการ ระบบตัดสินเองตามงาน (utils/projectStatus.js) — ฟอร์มให้เลือกแค่ อัตโนมัติ / พักไว้ / ยกเลิก
+  const autoStatusNow = computedProjectStatus((tasks || [])
+    .filter((task) => initial.id && String(task.projectId) === String(initial.id)).map((task) => task.status));
 
   const initialManagerId = (() => {
     if (initial.managerId) return String(initial.managerId);
@@ -400,7 +404,7 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
     category: initial.category ?? '',
     managerId: initialManagerId,
     owner: initial.owner ?? (currentEmployees().find((employee) => String(employee.id) === String(initialManagerId))?.name || ''),
-    status: initial.id ? (initial.status ?? 'planning') : 'planning',
+    status: initial.id && !AUTO_PROJECT_STATUSES.includes(initial.status ?? 'planning') ? initial.status : 'auto',
     priority: initial.priority ?? 'normal',
     teamLeadId: initial.teamLeadId ? String(initial.teamLeadId) : '',
     teamMemberIds: Array.isArray(initial.teamMemberIds)
@@ -678,7 +682,7 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
       description: trimmedDescription,
       teamMemberIds,
       teamLeadId: form.teamLeadId && teamMemberIds.includes(form.teamLeadId) ? form.teamLeadId : null,
-      status: initial.id ? form.status : 'planning',
+      status: initial.id && form.status !== 'auto' ? form.status : (initial.id ? autoStatusNow : 'planning'),
       plannedBudget: budgetText ? Number(budgetText) : null,
     };
 
@@ -876,12 +880,18 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false }) {
                           value={form.status}
                           onChange={set('status')}
                         >
-                          {PROJECT_STATUSES.filter((s) => (s.key !== 'done' || form.status === 'done') && (initial.closure?.status !== 'closed' || s.key === 'done')).map((s) => (
+                          {initial.closure?.status !== 'closed' && form.status !== 'done' && (
+                            <option value="auto">อัตโนมัติ (ตอนนี้: {statusLabel(autoStatusNow)})</option>
+                          )}
+                          {PROJECT_STATUSES.filter((s) => !AUTO_PROJECT_STATUSES.includes(s.key) && (s.key !== 'done' || form.status === 'done') && (initial.closure?.status !== 'closed' || s.key === 'done')).map((s) => (
                             <option key={s.key} value={s.key}>
                               {s.label}
                             </option>
                           ))}
                         </select>
+                        <div className="form-text small" data-testid="project-status-auto-hint">
+                          ระบบเปลี่ยน วางแผน ↔ กำลังทำ ให้เองตามงาน (มีงานเริ่มทำ = กำลังทำ)
+                        </div>
                       </Col>
                     </Row>
                   )}

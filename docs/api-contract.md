@@ -131,7 +131,7 @@ ADMIN คนแรก: `npm run user:add` หรือ `npm run user:role -- <us
   "plannedAllocations": [{ "employeeId": "emp-002", "hours": 6 }],
   "assignmentHistory": [], "reviewHistory": [{ "action": "submitted", "actorId": "emp-002", "reviewerId": "emp-009", "timestamp": "…" }],
   "attachments": [], "labelIds": [],
-  "checklist": [{ "id": 10, "title": "หน้ารายงานหลัก", "completed": true, "createdBy": "emp-002", "ownerId": "emp-002", "dueDate": "2026-11-02" }],
+  "checklist": [{ "id": 10, "title": "หน้ารายงานหลัก", "completed": true, "createdBy": "emp-002", "ownerId": "emp-002", "completedAt": "2026-11-02T03:00:00.000Z", "dueDate": null }],
   "reviewSubmittedBy": "emp-002", "reviewSubmittedAt": "…", "reviewLastReason": null,
   "blocked": null, "size": "medium",
   "statusHistory": [{ "status": "not_started", "at": "…", "by": "emp-008" }, { "status": "in_progress", "at": "…", "by": "emp-002" }],
@@ -186,7 +186,7 @@ field เสริมของแต่ละ type (เช่น `reason`) อ�
 | MockDataContext | เส้นที่แนะนำ | สิทธิ์ / กฎหลัก |
 |---|---|---|
 | `setProjects` (เพิ่ม) | `POST /projects` | ผู้ใช้ที่ login · ไม่ระบุ `managerId` = ผู้สร้างเป็น O · `visibility` default `private` · รับ `plannedBudget` (บาท, ไม่บังคับ, ≥ 0 — คอลัมน์ `planned_budget` มีแล้ว) |
-| `updateProject` | `PATCH /projects/:id` | O / L · `status: done` ได้เฉพาะเมื่อ `closure.status = closed` · โปรเจกต์ปิดแล้วเปลี่ยนสถานะไม่ได้ · **แก้ชื่อ / คำอธิบาย / วันที่ไม่ reset การขอปิด** (reset เฉพาะเมื่องาน / สิ่งส่งมอบเปลี่ยน) |
+| `updateProject` | `PATCH /projects/:id` | O / L · `status: done` ได้เฉพาะเมื่อ `closure.status = closed` · โปรเจกต์ปิดแล้วเปลี่ยนสถานะไม่ได้ · **ส่ง `planning` / `in_progress` = "อัตโนมัติ"** → server คำนวณจากงานเอง (`on_hold` / `cancelled` เก็บตามที่ส่ง) · **แก้ชื่อ / คำอธิบาย / วันที่ไม่ reset การขอปิด** (reset เฉพาะเมื่องาน / สิ่งส่งมอบเปลี่ยน) |
 | `updateProject` + `closure` | `POST /projects/:id/closure/submit` · `.../approve` · `.../return` `{ reason }` | **3 เส้น (เดิม 6 — ลดตาม UX-01/07):** `submit` = O เท่านั้น เมื่อทุกงาน `completed` + สิ่งส่งมอบเสร็จครบ → `pending_approval` (ตั้ง `ownerReviewedAt` / `deliverablesReviewedAt` / `submittedAt` พร้อมกัน) · `approve` = L เท่านั้น จาก `pending_approval` → `closed` + โปรเจกต์ `status: done` ทันที (ไม่มีขั้น close แยก) · `return` = L ต้องมีเหตุผล → `returned` (O ส่งใหม่ได้) · งาน/สิ่งส่งมอบเปลี่ยนระหว่างรออนุมัติ → กลับ `draft` (ดู `updateProject` / `resetClosureReview` ใน MockDataContext) |
 | `setProjects` (ลบ) | `DELETE /projects/:id` | AD / O · ลบไม่ได้ถ้ายังมีงานหรือสิ่งส่งมอบ (Policy B ใน `Projects.js`) → 409 |
 | `addProjectMember` | `POST /projects/:id/members` `{ employeeId, reason? }` | O / L · **`reason` ไม่บังคับ** (UX-06) · ซ้ำ / เป็น O-L อยู่แล้ว = 409 |
@@ -197,9 +197,9 @@ field เสริมของแต่ละ type (เช่น `reason`) อ�
 ### Tasks
 | MockDataContext | เส้นที่แนะนำ | สิทธิ์ / กฎหลัก |
 |---|---|---|
-| `createTask` | `POST /projects/:id/tasks` | actor เป็น M · assignee / reviewer / collaborators ต้องเป็น M · **assignee = reviewer ได้ (ตรวจเอง)** · สร้างได้แค่ `not_started` · `size` = `small | medium | large` (ไม่ส่ง = medium) · **หน้าเว็บเลิกส่งชั่วโมง** (`estimatedHours` / `plannedAllocations` เก่าคงไว้อ่านอย่างเดียว) · **โปรเจกต์ `done` = เปิดใหม่อัตโนมัติ** → `status = in_progress`, `closure = { status: 'draft', reopenedAt, reopenedBy, lastClosedAt, lastClosedBy }` + activity `project_reopened` + แจ้งเตือน Owner / Lead (ขอปิดใหม่ตามขั้นตอนเดิม) |
+| `createTask` | `POST /projects/:id/tasks` | actor เป็น M · assignee / reviewer / collaborators ต้องเป็น M · **assignee = reviewer ได้ (ตรวจเอง)** · สร้างได้แค่ `not_started` · `size` = `small | medium | large` (ไม่ส่ง = medium) · **หน้าเว็บเลิกส่งชั่วโมง** (`estimatedHours` / `plannedAllocations` เก่าคงไว้อ่านอย่างเดียว) · **สถานะโปรเจกต์อัตโนมัติ:** หลังสร้าง / เปลี่ยนสถานะ / ลบงาน ถ้าโปรเจกต์เป็น `planning` / `in_progress` → มีงานที่ไม่ใช่ `not_started` = `in_progress` ไม่งั้น `planning` + activity `project_status_changed` (`autoProjectStatus`) · **โปรเจกต์ `done` = เปิดใหม่อัตโนมัติ** → `status = in_progress`, `closure = { status: 'draft', reopenedAt, reopenedBy, lastClosedAt, lastClosedBy }` + activity `project_reopened` + แจ้งเตือน Owner / Lead (ขอปิดใหม่ตามขั้นตอนเดิม) |
 | `updateTask` (`task_updated`) | `PATCH /tasks/:id` | O / L / A / C · แก้ไม่ได้ระหว่าง `pending_review` และหลัง `completed` (ต้อง `reopen-completed` ก่อน) · แก้ได้ที่ฟอร์ม "แก้ไขงาน" ที่เดียว (UX-09 ตัด panel แก้ซ้ำในหน้าทำงาน) |
-| checklist (`checklist_*`) | `POST /tasks/:id/checklist` · `PATCH/DELETE /tasks/:id/checklist/:itemId` | M หรือผู้เกี่ยวข้องกับงาน · แก้/ลบได้เฉพาะเจ้าของรายการหรือ O · `ownerId` ที่ตั้งใหม่ต้องเป็นสมาชิกโปรเจกต์ (หรือผู้กระทำเอง) ไม่งั้น 400 · `dueDate` = กำหนดเสร็จของรายการ `YYYY-MM-DD` หรือ `null` (ผิดรูป = 400) → ไทม์ไลน์ · สร้างงานแล้วไม่ระบุ owner = ผู้รับผิดชอบหลัก · **ติ๊กข้อแรก → `not_started` เป็น `in_progress` อัตโนมัติ · เอาติ๊กออกหมด → กลับ `not_started`** |
+| checklist (`checklist_*`) | `POST /tasks/:id/checklist` · `PATCH/DELETE /tasks/:id/checklist/:itemId` | M หรือผู้เกี่ยวข้องกับงาน · แก้/ลบได้เฉพาะเจ้าของรายการหรือ O · `ownerId` ที่ตั้งใหม่ต้องเป็นสมาชิกโปรเจกต์ (หรือผู้กระทำเอง) ไม่งั้น 400 · `dueDate` (`YYYY-MM-DD` / `null`, ผิดรูป = 400) รับไว้แต่หน้าเว็บไม่ส่ง — ไทม์ไลน์ใช้ `completedAt` · สร้างงานแล้วไม่ระบุ owner = ผู้รับผิดชอบหลัก · **ติ๊กข้อแรก → `not_started` เป็น `in_progress` อัตโนมัติ · เอาติ๊กออกหมด → กลับ `not_started`** |
 | `task_started` / `_by_project_lead` | `POST /tasks/:id/start` | A / C หรือ O / L |
 | `task_reopened` | `POST /tasks/:id/reopen` | A / O / L (`in_progress` → `not_started`) |
 | `task_review_submitted` / `_by_project_lead` | `POST /tasks/:id/submit` | A / C หรือ O / L · เพิ่ม `reviewHistory { action: "submitted" }` · ล้าง `blocked` |
