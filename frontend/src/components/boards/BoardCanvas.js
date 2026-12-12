@@ -8,7 +8,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMockData } from '../../context/MockDataContext';
 import {
-  createBlankBoard, createObjectId, deleteBoardByIdForActor, isOwnedByActor, loadBoards, normalizeBoardId,
+  canViewBoard, createBlankBoard, createObjectId, deleteBoardByIdForActor, isOwnedByActor, loadBoards, normalizeBoardId,
   resolveBoardProject, saveBoards, touchBoard,
 } from '../../utils/boardStore';
 import {
@@ -173,7 +173,11 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       return;
     }
     const found = all.find((b) => normalizeBoardId(b.id) === requestedId) || null;
-    if (!found) { setBoard(null); loadedBoardIdRef.current = null; setNotFound(true); return; }
+    // A direct URL must pass the same visibility rule as the overview / project panel (canViewBoard):
+    // a private board owned by someone else — and not listing this actor as a collaborator — resolves
+    // to "not found" instead of opening. Owner, listed collaborator, and public boards still load.
+    // Storage is never touched on the blocked path, so the board is not exposed or rewritten.
+    if (!found || !canViewBoard(found, actorId)) { setBoard(null); loadedBoardIdRef.current = null; setNotFound(true); return; }
     setNotFound(false);
     // Only re-hydrate transient canvas state when opening a (different) board,
     // not when the same board is saved back during editing.
@@ -210,7 +214,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setOpenFlyout(null);
     setCurrentTool('select');
     setConnectorFromId(null);
-  }, [boardId]);
+  }, [boardId, actorId]);
 
   // ── History (undo/redo) ─────────────────────────────────────────────────────
   // A snapshot is the serialised canvas content; selection, viewport and view state are deliberately

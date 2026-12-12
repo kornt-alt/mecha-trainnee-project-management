@@ -6,6 +6,7 @@
 import {
   boardMatchesProject,
   boardsOfProject,
+  canViewBoard,
   createBlankBoard,
   loadBoards,
   normalizeProjectId,
@@ -243,4 +244,14 @@ describe('board storage compatibility', () => {
     loadBoards();
     expect(window.localStorage.getItem(STORAGE_KEY)).toBe(payload);
   });
+});
+
+test('board visibility includes public boards, owners, and listed collaborators only', () => {
+  const actor = 'emp-001';
+  expect(canViewBoard(board({ ownerId: actor }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', collaborators: [{ userId: actor }] }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', collaborators: [{ user: actor }] }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', visibility: 'public' }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', visibility: 'private' }), actor)).toBe(false);
+  expect(canViewBoard(board({ collaborators: [{}] }), '')).toBe(false);
 });

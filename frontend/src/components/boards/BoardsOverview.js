@@ -3,7 +3,7 @@ import { useMemo, useRef, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Form } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
-import { createBlankBoard, boardPath, deleteBoardByIdForActor, isOwnedByActor, loadBoards, normalizeBoardId, resolveBoardProject, saveBoards } from '../../utils/boardStore';
+import { canViewBoard, createBlankBoard, boardPath, deleteBoardByIdForActor, isOwnedByActor, loadBoards, normalizeBoardId, normalizeProjectId, resolveBoardProject, saveBoards } from '../../utils/boardStore';
 import { boardOriginState } from '../../utils/boardNavigation';
 import { Folder, LayoutDashboard, Plus, Trash2 } from '../common/Icons';
 import '../../styles/boards.css';
@@ -13,11 +13,6 @@ const SECTIONS = [
   { key: 'shared', title: 'แชร์กับฉัน' },
   { key: 'public', title: 'บอร์ดสาธารณะ' },
 ];
-
-function isSharedWithMe(board, actorId) {
-  const me = String(actorId || '');
-  return (board.collaborators || []).some((c) => String(c.userId || c.user || '') === me);
-}
 
 export default function BoardsOverview() {
   const navigate = useNavigate();
@@ -39,7 +34,9 @@ export default function BoardsOverview() {
   const visibleProjects = projects;
 
   // อ่านเจตนาจาก URL ตรง ๆ ระหว่าง render เพื่อใช้ทั้งใน effect และใน ref กันการรันซ้ำ
-  const projectParam = searchParams.get('project') || '';
+  // normalize id ตั้งแต่ต้นทาง — deep link ที่มีช่องว่าง (เช่น ?project=%20%201%20%20) ต้องหมายถึง
+  // โปรเจกต์เดียวกับ "1" ทั้งตัวกรอง ตัวเลือกใน <select> และการเช็คว่าโปรเจกต์มองเห็นได้
+  const projectParam = normalizeProjectId(searchParams.get('project') || '');
   const createParam = searchParams.get('create') || '';
   // ผูกได้เฉพาะ id ที่ผู้ใช้มองเห็นจริง — id ที่ถูกลบ/ถูกจำกัดสิทธิ์/พิมพ์ผิด จะไม่ถูกใส่ในบอร์ดใหม่
   const requestedProjectVisible = projectParam
@@ -83,7 +80,9 @@ export default function BoardsOverview() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return boards.filter((b) => {
-      const projectOk = projectFilter === 'all' || String(b.projectId || '') === String(projectFilter);
+      // normalize ทั้งสองฝั่งก่อนเทียบ (helper เดียวกับ boardStore) — id ที่เก็บไว้มีช่องว่าง
+      // (เช่น " 1 ") ต้องจับคู่กับ "1" ได้ และตัวกรองจาก deep link ก็ต้อง trim เช่นกัน
+      const projectOk = projectFilter === 'all' || normalizeProjectId(b.projectId) === normalizeProjectId(projectFilter);
       const queryOk = !q || String(b.title || '').toLowerCase().includes(q);
       return projectOk && queryOk;
     });
@@ -91,10 +90,11 @@ export default function BoardsOverview() {
 
   const sectionBoards = useMemo(() => {
     const me = String(actorId || '');
+    const visible = filtered.filter((board) => canViewBoard(board, actorId));
     return {
-      mine: filtered.filter((b) => String(b.ownerId || '') === me && b.visibility !== 'public'),
-      shared: filtered.filter((b) => String(b.ownerId || '') !== me && (isSharedWithMe(b, actorId) || b.visibility === 'public')),
-      public: filtered.filter((b) => b.visibility === 'public'),
+      mine: visible.filter((b) => String(b.ownerId || '') === me && b.visibility !== 'public'),
+      shared: visible.filter((b) => String(b.ownerId || '') !== me),
+      public: visible.filter((b) => b.visibility === 'public'),
     };
   }, [filtered, actorId]);
 

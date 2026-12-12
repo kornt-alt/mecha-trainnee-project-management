@@ -100,6 +100,15 @@ export function isOwnedByActor(board, actorId) {
   return owner !== '' && owner === actor;
 }
 
+// Shared display rules for locally stored boards.
+export function canViewBoard(board, actorId) {
+  if (!board) return false;
+  const actor = String(actorId || '');
+  return board.visibility === 'public' || isOwnedByActor(board, actorId)
+    || Boolean(actor && Array.isArray(board.collaborators)
+      && board.collaborators.some((person) => String(person?.userId || person?.user || '') === actor));
+}
+
 // Ownership-aware variant of deleteBoardById: an unowned/mismatched board is left in the list untouched.
 export function deleteBoardByIdForActor(boards, boardId, actorId) {
   const list = Array.isArray(boards) ? boards : [];

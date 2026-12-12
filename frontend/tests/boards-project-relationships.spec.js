@@ -88,6 +88,11 @@ test.describe('Board × Project relationship management', () => {
 
     const board = (await readBoards(page))[0];
     expect(board.projectId).toBe('1');
+
+    await page.reload();
+    await expect(pill(page)).toHaveText(PROJECT_1_NAME);
+    await openLinkModal(page);
+    await expect(page.getByTestId('board-link-project')).toHaveValue('1');
   });
 
   test("an existing linkage can be changed to another project", async ({ page }) => {
@@ -132,6 +137,10 @@ test.describe('Board × Project relationship management', () => {
     await expect(page.getByTestId('board-link-unavailable-note')).toBeVisible();
     await expect(page.locator('[data-testid="board-link-project"] option[value="999"]')).toHaveCount(1);
 
+    await page.getByRole('button', { name: /บันทึกลิงก์/ }).click();
+    await expect(pill(page)).toHaveAttribute('data-project-state', 'unavailable');
+    expect((await readBoards(page))[0].projectId).toBe('999');
+    await openLinkModal(page);
     await saveLink(page, '1');
 
     await expect(pill(page)).toHaveAttribute('data-project-state', 'linked');

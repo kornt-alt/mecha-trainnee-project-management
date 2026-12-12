@@ -5,7 +5,8 @@
 // copy of board data and no cache, so the panel can never drift from the Boards Overview.
 import { useCallback, useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { BOARD_STORAGE_KEY, boardPath, boardsOfProject, loadBoards, normalizeBoardId } from '../../utils/boardStore';
+import { BOARD_STORAGE_KEY, boardPath, boardsOfProject, canViewBoard, loadBoards, normalizeBoardId } from '../../utils/boardStore';
+import { useMockData } from '../../context/MockDataContext';
 import { boardOriginState } from '../../utils/boardNavigation';
 
 const VISIBILITY_LABEL = { public: 'สาธารณะ', private: 'ส่วนตัว' };
@@ -19,12 +20,13 @@ function formatUpdated(value) {
 }
 
 export default function ProjectBoardsPanel({ project, projectId }) {
+  const { actorId } = useMockData();
   // Accept either the project object or a bare id — callers in the workspace use both shapes,
   // and Project ids are numbers while board projectIds are strings (boardsOfProject normalises).
   const resolvedProjectId = projectId !== undefined && projectId !== null ? projectId : project?.id;
   const hasProject = resolvedProjectId !== undefined && resolvedProjectId !== null && String(resolvedProjectId) !== '';
 
-  const [boards, setBoards] = useState(() => (hasProject ? boardsOfProject(loadBoards(), resolvedProjectId) : []));
+  const [linkedBoards, setBoards] = useState(() => (hasProject ? boardsOfProject(loadBoards(), resolvedProjectId) : []));
 
   // loadBoards() already swallows malformed/quota/privacy failures and returns [], and
   // boardsOfProject returns [] for unusable input, so a broken storage never crashes the workspace.
@@ -52,6 +54,8 @@ export default function ProjectBoardsPanel({ project, projectId }) {
       window.removeEventListener('storage', onStorage);
     };
   }, [refresh]);
+
+  const boards = linkedBoards.filter((board) => canViewBoard(board, actorId));
 
   if (!hasProject) return null;
 

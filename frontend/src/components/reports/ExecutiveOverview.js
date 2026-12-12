@@ -32,8 +32,20 @@ function Kpi({ label, value, hint, tone = 'text-ink' }) {
   );
 }
 
-export default function ExecutiveOverview() {
-  const { projects, tasks, projectCosts, peopleInView: employees } = useMockData();
+export default function ExecutiveOverview({
+  projects: projectsProp,
+  tasks: tasksProp,
+  employees: employeesProp,
+} = {}) {
+  const {
+    projects: contextProjects,
+    tasks: contextTasks,
+    projectCosts,
+    peopleInView: contextEmployees,
+  } = useMockData();
+  const projects = projectsProp ?? contextProjects;
+  const tasks = tasksProp ?? contextTasks;
+  const employees = employeesProp ?? contextEmployees;
   const navigate = useNavigate();
   const now = useLocalDay();
 
