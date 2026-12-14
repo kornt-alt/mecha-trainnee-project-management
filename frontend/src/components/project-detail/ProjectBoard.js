@@ -2,7 +2,8 @@
 import { useMemo, useRef, useState } from 'react';
 import { currentEmployees } from '../../data/employeeStore';
 import { useMockData } from '../../context/MockDataContext';
-import { checklistProgressPercent, daysBetween, shortThaiDate, today } from '../../utils/projectTrackingUtils';
+import { checklistProgressPercent, daysBetween, today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { WorkspaceTaskMetadata } from '../TaskBadges';
 
 const BOARD_COLUMNS = [
@@ -14,7 +15,7 @@ const BOARD_COLUMNS = [
 
 const employeeById = (id) => currentEmployees().find((employee) => String(employee.id) === String(id));
 
-function BoardTaskCard({ task, labels = [], onOpen, onDragStart, onDragEnd, isDragging, currentDay }) {
+function BoardTaskCard({ task, labels = [], onOpen, onDragStart, onDragEnd, isDragging, currentDay, dateFormat }) {
   const assignee = employeeById(task.assigneeId);
   const checklist = Array.isArray(task.checklist) ? task.checklist : [];
   const completed = checklist.filter((item) => item.completed).length;
@@ -45,7 +46,7 @@ function BoardTaskCard({ task, labels = [], onOpen, onDragStart, onDragEnd, isDr
           </span>
         )}
         <span className={`project-board-due-date${overdue ? ' overdue' : ''}`}>
-          {task.status === 'completed' ? 'เสร็จแล้ว' : overdue ? `เลย ${Math.abs(daysBetween(currentDay, task.dueDate))} วัน` : shortThaiDate(task.dueDate)}
+          {task.status === 'completed' ? 'เสร็จแล้ว' : overdue ? `เลย ${Math.abs(daysBetween(currentDay, task.dueDate))} วัน` : formatDateDisplay(task.dueDate, dateFormat)}
         </span>
       </div>
       <span className={`project-board-progress status-${task.status}`} aria-label={`เช็กลิสต์ ${completed} จาก ${checklist.length}`}>
@@ -58,6 +59,7 @@ function BoardTaskCard({ task, labels = [], onOpen, onDragStart, onDragEnd, isDr
 
 export default function ProjectBoard({ projectId, onOpenTask }) {
   const { tasks, projects, labels, actorId, updateTask, access } = useMockData();
+  const [dateFormat] = useEmployeeDateFormat();
   const [draggedTaskId, setDraggedTaskId] = useState(null);
   const [dragOverStatus, setDragOverStatus] = useState('');
   const [boardMessage, setBoardMessage] = useState(null);
@@ -230,7 +232,7 @@ export default function ProjectBoard({ projectId, onOpenTask }) {
                     key={task.id}
                     task={task}
                     labels={labels}
-                    currentDay={currentDay}
+                    currentDay={currentDay} dateFormat={dateFormat}
                     isDragging={String(draggedTaskId) === String(task.id)}
                     onOpen={(selected) => {
                       if (Date.now() >= suppressClickUntilRef.current) onOpenTask?.(selected);

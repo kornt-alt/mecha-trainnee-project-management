@@ -54,3 +54,53 @@
   .workload-member-row .num::before { content: attr(data-label); color: var(--muted, #64748b); }
   .workload-view-toggle { margin-left: 0; }
 }
+
+.workload-page-toggle { display: inline-flex; }
+.workload-deadline-groups { display: flex; flex-direction: column; gap: 12px; }
+.workload-deadline-group { border: 1px solid var(--line); border-radius: 10px; padding: 12px; background: #fff; }
+.workload-deadline-group > h2, .workload-deadline-member > h3 { margin: 0 0 8px; color: var(--ink); font-size: 0.98rem; font-weight: 700; }
+.workload-deadline-group > h2 small { display: block; margin-top: 2px; color: var(--muted, #64748b); font-size: 0.76rem; font-weight: 400; }
+.workload-deadline-member + .workload-deadline-member { margin-top: 12px; padding-top: 10px; border-top: 1px solid var(--line); }
+.workload-deadline-member > h3 { font-size: 0.88rem; }
+.workload-deadline-task { width: 100%; display: flex; justify-content: space-between; align-items: center; gap: 12px; padding: 9px 10px; border: 1px solid var(--line); border-radius: 8px; background: #fff; color: var(--ink); text-align: left; }
+.workload-deadline-task + .workload-deadline-task { margin-top: 6px; }
+.workload-deadline-task:hover, .workload-deadline-task:focus-visible { border-color: var(--blue); background: var(--blue-tint); }
+.workload-deadline-main, .workload-deadline-meta { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.workload-deadline-main { flex-wrap: wrap; }
+.workload-deadline-main strong { overflow-wrap: anywhere; }
+.workload-deadline-main small { flex-basis: 100%; color: var(--muted, #64748b); font-size: 0.78rem; }
+.workload-deadline-meta { flex-shrink: 0; flex-wrap: wrap; justify-content: flex-end; font-size: 0.8rem; }
+.workload-deadline-label { font-weight: 600; }
+.deadline-label-overdue { color: var(--red); }
+.deadline-label-today, .deadline-label-soon { color: var(--amber); }
+.deadline-label-undated { color: var(--muted, #64748b); }
+.deadline-upcoming { border-left: 3px solid var(--blue); }
+.deadline-overdue { border-left: 3px solid var(--red); }
+.deadline-today, .deadline-soon { border-left: 3px solid var(--amber); }
+
+@media (max-width: 767px) {
+  .workload-deadline-task { align-items: flex-start; flex-direction: column; }
+  .workload-deadline-meta { justify-content: flex-start; }
+}
+.workload-deadline-task { min-width: 0; }
+.workload-deadline-main { flex: 1 1 auto; overflow-wrap: anywhere; word-break: break-word; }
+.workload-deadline-main small { min-width: 0; overflow-wrap: anywhere; word-break: break-word; }
+.workload-deadline-meta { max-width: 48%; }
+
+@media (max-width: 767px) {
+  .workload-deadline-meta { max-width: 100%; }
+}
+.workload-deadline-main { flex-direction: column; align-items: flex-start; }
+.workload-deadline-main > strong,
+.workload-deadline-project,
+.workload-deadline-responsible,
+.workload-deadline-person { max-width: 100%; overflow-wrap: anywhere; word-break: break-word; }
+.workload-deadline-project { flex-basis: auto !important; }
+.workload-deadline-responsible { display: flex; flex-wrap: wrap; gap: 4px 12px; width: 100%; color: var(--ink); font-size: 0.78rem; }
+.workload-deadline-person b { color: var(--muted, #64748b); font-weight: 600; }
+.workload-deadline-reviewer { color: var(--muted, #64748b); }
+.workload-deadline-task-groups { display: flex; flex-direction: column; gap: 8px; }
+.workload-deadline-task-groups > .workload-deadline-task { align-items: stretch; }
+@media (max-width: 767px) {
+  .workload-deadline-task-groups > .workload-deadline-task { flex-direction: column; }
+}

@@ -11,6 +11,7 @@ import {
 import { useMockData } from '../../context/MockDataContext';
 import { taskStatusLabel } from '../../utils/labels';
 import { THAI_MONTH_NAMES_FULL } from '../../utils/thaiMonths';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 
 const THAI_DAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
@@ -25,6 +26,7 @@ export default function CalendarDropdown({
   currentTime = new Date(),
 }) {
   const { tasks } = useMockData();
+  const [dateFormat] = useEmployeeDateFormat();
   const containerRef = useRef(null);
   const [selectedTask, setSelectedTask] = useState(null);
   useEffect(() => {
@@ -426,7 +428,7 @@ export default function CalendarDropdown({
             </div>
             <div className="mb-2">
               <span className="small text-muted d-block mb-1">กำหนดส่ง</span>
-              <span className="small text-ink">{selectedTask.dueDate}</span>
+              <span className="small text-ink">{formatDateDisplay(selectedTask.dueDate, dateFormat)}</span>
             </div>
             <div className="mb-2">
               <span className="small text-muted d-block mb-1">สถานะ</span>

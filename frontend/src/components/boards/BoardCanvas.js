@@ -48,6 +48,92 @@ function screenToWorld(panX, panY, scale, viewportRect, cx, cy) {
   return { x: (cx - viewportRect.left - panX) / scale, y: (cy - viewportRect.top - panY) / scale };
 }
 
+function distToSegmentSq(px, py, ax, ay, bx, by) {
+  const dx = bx - ax;
+  const dy = by - ay;
+  const lenSq = dx * dx + dy * dy;
+  if (lenSq === 0) return (px - ax) ** 2 + (py - ay) ** 2;
+  const t = Math.max(0, Math.min(1, ((px - ax) * dx + (py - ay) * dy) / lenSq));
+  const projX = ax + t * dx;
+  const projY = ay + t * dy;
+  return (px - projX) ** 2 + (py - projY) ** 2;
+}
+
+export function eraseStrokesAtPoint(items = [], wx, wy, options = {}) {
+  const { radius = 12, wholeObject = false, prevX = wx, prevY = wy } = typeof options === 'number' ? { radius: options } : options;
+  let changed = false;
+  const next = [];
+
+  for (const item of items) {
+    if (item.type !== 'drawing') {
+      next.push(item);
+      continue;
+    }
+    const effectiveRadius = radius + (item.strokeWidth || 4) / 2;
+    const rSq = effectiveRadius * effectiveRadius;
+    const minEx = Math.min(prevX, wx) - effectiveRadius;
+    const maxEx = Math.max(prevX, wx) + effectiveRadius;
+    const minEy = Math.min(prevY, wy) - effectiveRadius;
+    const maxEy = Math.max(prevY, wy) + effectiveRadius;
+
+    const bboxHit = maxEx >= item.x
+      && minEx <= item.x + (item.width || 0)
+      && maxEy >= item.y
+      && minEy <= item.y + (item.height || 0);
+
+    if (!bboxHit) {
+      next.push(item);
+      continue;
+    }
+
+    if (wholeObject || !Array.isArray(item.points) || item.points.length < 2) {
+      changed = true;
+      continue;
+    }
+
+    const runs = [];
+    let currentRun = [];
+    for (const pt of item.points) {
+      const hit = distToSegmentSq(pt[0], pt[1], prevX, prevY, wx, wy) <= rSq;
+      if (hit) {
+        changed = true;
+        if (currentRun.length >= 2) runs.push(currentRun);
+        currentRun = [];
+      } else {
+        currentRun.push(pt);
+      }
+    }
+    if (currentRun.length >= 2) runs.push(currentRun);
+
+    if (runs.length === 1 && runs[0].length === item.points.length) {
+      next.push(item);
+      continue;
+    }
+
+    changed = true;
+    const strokeWidth = item.strokeWidth || 4;
+    const pad = Math.ceil(strokeWidth / 2) + 2;
+    runs.forEach((run, idx) => {
+      const minX = Math.min(...run.map((p) => p[0]));
+      const minY = Math.min(...run.map((p) => p[1]));
+      const maxX = Math.max(...run.map((p) => p[0]));
+      const maxY = Math.max(...run.map((p) => p[1]));
+      next.push({
+        ...item,
+        id: idx === 0 ? item.id : genId('obj'),
+        x: minX - pad,
+        y: minY - pad,
+        width: Math.max(MIN_DRAWING_SIZE, (maxX - minX) + pad * 2),
+        height: Math.max(MIN_DRAWING_SIZE, (maxY - minY) + pad * 2),
+        path: toStrokePath(run, -minX + pad, -minY + pad),
+        points: run,
+      });
+    });
+  }
+
+  return { changed, items: next };
+}
+
 export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   // ── Component state ──────────────────────────────────────────────────────────
@@ -79,7 +165,19 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // pointerup even when the release happens outside the viewport.
   const [spaceDragging, setSpaceDragging] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
+  const [eraserCursor, setEraserCursor] = useState(null);
   const [openFlyout, setOpenFlyout] = useState(null);
+
+  const activateTool = useCallback((tool) => {
+    setCurrentTool(tool);
+    setOpenFlyout(null);
+    if (tool !== 'eraser') setEraserCursor(null);
+  }, []);
+
+  const openToolFlyout = useCallback((flyout) => {
+    setOpenFlyout(flyout);
+    setCurrentTool(flyout === 'draw' ? 'draw' : 'select');
+  }, []);
   // Shape-library categories are expanded by default. Collapsing one is only a view preference — it
   // never changes which tools exist, and it resets when the picker is closed and reopened.
   const [collapsedLibraryGroups, setCollapsedLibraryGroups] = useState(new Set());
@@ -651,14 +749,14 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // direction the user picked on the quick-connect arrow; while it is set, the next shape click is the
   // target and the connector is created immediately.
   const [quickConnect, setQuickConnect] = useState(null);
-  const [pendingConnectorKind, setPendingConnectorKind] = useState('arrow');
+  const [pendingConnectorKind, setPendingConnectorKind] = useState('elbowArrow');
 
-  const startConnectorMode = useCallback((kind = 'arrow') => {
+  const startConnectorMode = useCallback((kind = 'elbowArrow') => {
     setOpenFlyout(null);
     setCurrentTool('connect');
     setConnectorFromId(null);
     setQuickConnect(null);
-    setPendingConnectorKind(CONNECTOR_KINDS[kind] ? kind : 'arrow');
+    setPendingConnectorKind(CONNECTOR_KINDS[kind] ? kind : 'elbowArrow');
   }, []);
   const cancelConnectorMode = useCallback(() => {
     setConnectorFromId(null);
@@ -667,7 +765,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [currentTool]);
 
   // Reusing a pair with an elbow tool updates its route without stacking a second hit area.
-  const createConnectorBetween = useCallback((fromId, toId, kind = 'arrow', direction = null) => {
+  const createConnectorBetween = useCallback((fromId, toId, kind = 'elbowArrow', direction = null) => {
     if (!fromId || !toId || fromId === toId) return false;
     const current = boardStateRef.current;
     if (!current) return false;
@@ -680,7 +778,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     recordHistory();
     const conn = {
       ...(existing || newConnector()),
-      fromId, toId, kind: CONNECTOR_KINDS[kind] ? kind : 'arrow',
+      fromId, toId, kind: CONNECTOR_KINDS[kind] ? kind : 'elbowArrow',
     };
     if (direction) conn.direction = direction;
     const next = touchBoard({
@@ -711,7 +809,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [quickConnect, connectorFromId, pendingConnectorKind, createConnectorBetween]);
 
   // Clicking a quick-connect arrow arms the target step. Selecting the same arrow again cancels.
-  const startQuickConnect = useCallback((fromId, direction, kind = 'arrow') => {
+  const startQuickConnect = useCallback((fromId, direction, kind = 'elbowArrow') => {
     setOpenFlyout(null);
     setCurrentTool('connect');
     setConnectorFromId(null);
@@ -808,7 +906,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
     // If the press landed on a canvas item or a connector, let that object's own handler take over
     // (avoid starting a marquee — or clearing the selection — from the native viewport listener).
-    if (e.target && e.target.closest && e.target.closest('.board-canvas-item, .board-connector')) return;
+    if (e.target && e.target.closest && e.target.closest('.board-canvas-item, .board-connector') && currentTool !== 'eraser') return;
     // An empty-canvas press breaks the pointerdown/mousedown dedupe pair: without this, the first press
     // on an item at the same coordinates after any empty click is swallowed as a "duplicate".
     lastPressRef.current = null;
@@ -831,11 +929,35 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       return;
     }
 
+    if (currentTool === 'eraser') {
+      e.preventDefault();
+      pendingHistoryRef.current = snapshotBoard(boardStateRef.current);
+      interaction.current = { type: 'erase', prevX: wpt.x, prevY: wpt.y };
+      const { changed, items: nextItems } = eraseStrokesAtPoint(boardStateRef.current?.items || [], wpt.x, wpt.y, {
+        radius: 12 / scale,
+        wholeObject: Boolean(e.shiftKey),
+      });
+      if (changed) {
+        const next = touchBoard({ ...boardStateRef.current, items: nextItems });
+        boardStateRef.current = next;
+        setBoard(next);
+        saveCurrentBoard(next);
+      }
+      return;
+    }
+
+    if (currentTool === 'group') {
+      interaction.current = { type: 'draw-group', sx: e.clientX, sy: e.clientY, wx: wpt.x, wy: wpt.y, ex: wpt.x, ey: wpt.y };
+      const box = document.getElementById('marqueeBox');
+      if (box) { box.style.left = `${e.clientX - r.left}px`; box.style.top = `${e.clientY - r.top}px`; box.style.width = '0px'; box.style.height = '0px'; box.classList.remove('hidden'); }
+      return;
+    }
+
     if (!e.shiftKey) setSelectedIds(new Set());
     interaction.current = { type: 'marquee', sx: e.clientX, sy: e.clientY, wx: wpt.x, wy: wpt.y };
     const box = document.getElementById('marqueeBox');
     if (box) { box.style.left = `${e.clientX - r.left}px`; box.style.top = `${e.clientY - r.top}px`; box.style.width = '0px'; box.style.height = '0px'; box.classList.remove('hidden'); }
-  }, [currentTool, panX, panY, scale, addCommentPin, setRightDrawerMode, spacePan, startDrawStroke, quickConnect, connectorFromId, cancelConnectorMode]);
+  }, [currentTool, panX, panY, scale, addCommentPin, setRightDrawerMode, spacePan, startDrawStroke, quickConnect, connectorFromId, cancelConnectorMode, saveCurrentBoard, snapshotBoard]);
 
   // Stickies need both pointerdown and mousedown (their textarea stops pointerdown), so one physical
   // press reaches this handler twice — once per event type. The pair is collapsed by remembering the
@@ -849,7 +971,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     lastPressRef.current = pressKey;
     // With Space held the viewport's own handler turns this press into a pan, so let the event bubble
     // instead of stopping it here. Same for pan/draw tools, which own the whole surface.
-    if (spacePan || currentTool === 'pan' || currentTool === 'draw') return;
+    if (spacePan || currentTool === 'pan' || currentTool === 'draw' || currentTool === 'eraser') return;
     e.stopPropagation();
     if (currentTool === 'connect') { handleConnectorObjectClick(id); return; }
     const vp = boardRef.current; const r = vp ? vp.getBoundingClientRect() : { left: 0, top: 0 };
@@ -882,7 +1004,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [currentTool, selectedIds, board, panX, panY, scale, handleConnectorObjectClick, spacePan, snapshotBoard]);
 
   const onGroupPointerDown = useCallback((e, id) => {
-    if (spacePan || currentTool === 'pan' || currentTool === 'draw') return;
+    if (spacePan || currentTool === 'pan' || currentTool === 'draw' || currentTool === 'eraser') return;
     e.stopPropagation();
     if (currentTool === 'connect') { handleConnectorObjectClick(id); return; }
     // Clicking the frame selects the frame and nothing else: children are dragged with it but are not
@@ -1002,16 +1124,37 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     } else if (interaction.current.type === 'resize') {
       interaction.current.delta = { x: dx, y: dy };
       resizeObject(dx, dy, e.shiftKey);
-    } else if (interaction.current.type === 'marquee') {
+    } else if (interaction.current.type === 'marquee' || interaction.current.type === 'draw-group') {
       const box = document.getElementById('marqueeBox');
       if (box) { box.style.left = `${Math.min(interaction.current.sx, e.clientX) - r.left}px`; box.style.top = `${Math.min(interaction.current.sy, e.clientY) - r.top}px`; box.style.width = `${Math.abs(e.clientX - interaction.current.sx)}px`; box.style.height = `${Math.abs(e.clientY - interaction.current.sy)}px`; }
-      const x1 = Math.min(interaction.current.wx, wpt.x), y1 = Math.min(interaction.current.wy, wpt.y);
-      const x2 = Math.max(interaction.current.wx, wpt.x), y2 = Math.max(interaction.current.wy, wpt.y);
-      const hitIds = b.items.filter((i) => i.x < x2 && (i.x + i.width) > x1 && i.y < y2 && (i.y + i.height) > y1).map((i) => i.id);
-      // A plain marquee always replaces the previous selection; Shift is the only additive gesture.
-      setMarqueeSelection(hitIds, Boolean(e.shiftKey));
+      if (interaction.current.type === 'draw-group') {
+        interaction.current.ex = wpt.x;
+        interaction.current.ey = wpt.y;
+      } else {
+        const x1 = Math.min(interaction.current.wx, wpt.x), y1 = Math.min(interaction.current.wy, wpt.y);
+        const x2 = Math.max(interaction.current.wx, wpt.x), y2 = Math.max(interaction.current.wy, wpt.y);
+        const hitIds = b.items.filter((i) => i.x < x2 && (i.x + i.width) > x1 && i.y < y2 && (i.y + i.height) > y1).map((i) => i.id);
+        // A plain marquee always replaces the previous selection; Shift is the only additive gesture.
+        setMarqueeSelection(hitIds, Boolean(e.shiftKey));
+      }
+    } else if (interaction.current.type === 'erase') {
+      const { prevX = wpt.x, prevY = wpt.y } = interaction.current;
+      interaction.current.prevX = wpt.x;
+      interaction.current.prevY = wpt.y;
+      const { changed, items: nextItems } = eraseStrokesAtPoint(boardStateRef.current?.items || [], wpt.x, wpt.y, {
+        radius: 12 / scale,
+        wholeObject: Boolean(e.shiftKey),
+        prevX,
+        prevY,
+      });
+      if (changed) {
+        const next = touchBoard({ ...boardStateRef.current, items: nextItems });
+        boardStateRef.current = next;
+        setBoard(next);
+        saveCurrentBoard(next);
+      }
     }
-  }, [board, panX, panY, scale, applyTransform, setMarqueeSelection, setGuides, resizeObject]);
+  }, [board, panX, panY, scale, applyTransform, setMarqueeSelection, setGuides, resizeObject, saveCurrentBoard]);
 
   const onWindowPointerUp = useCallback(() => {
     setSpaceDragging(false);
@@ -1034,6 +1177,20 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (interaction.current.type === 'marquee') {
       pendingHistoryRef.current = null;
       const box = document.getElementById('marqueeBox'); if (box) box.classList.add('hidden');
+    } else if (interaction.current.type === 'erase') {
+      commitPendingHistory();
+    } else if (interaction.current.type === 'draw-group') {
+      pendingHistoryRef.current = null;
+      const box = document.getElementById('marqueeBox'); if (box) box.classList.add('hidden');
+      const { wx, wy, ex, ey } = interaction.current;
+      const gx = Math.min(wx, ex);
+      const gy = Math.min(wy, ey);
+      const gw = Math.max(120, Math.abs(ex - wx));
+      const gh = Math.max(80, Math.abs(ey - wy));
+      const grp = newGroup({ x: Math.round(gx), y: Math.round(gy), width: Math.round(gw), height: Math.round(gh) });
+      commitBoard((prev) => ({ ...prev, groups: [...(prev.groups || []), grp] }));
+      selectOnly(grp.id);
+      activateTool('select');
     } else if (interaction.current.type === 'draw') {
       pendingHistoryRef.current = null;
       const layer = document.getElementById('liveDrawLayer'); if (layer) layer.innerHTML = '';
@@ -1058,6 +1215,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
           height: Math.max(MIN_DRAWING_SIZE, (maxY - minY) + pad * 2),
           // Shift the path by the same padding so it stays centred inside the item box.
           path: toStrokePath(smoothPts, -minX + pad, -minY + pad),
+          points: smoothPts,
           strokeColor: pen.color,
           strokeWidth,
           strokeStyle: pen.style,
@@ -1076,7 +1234,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       saveCurrentBoard(next);
     }
     interaction.current = null;
-  }, [board, recordHistory, saveCurrentBoard, snapshotBoard, pushHistorySnapshot, setGuides]);
+  }, [board, recordHistory, saveCurrentBoard, snapshotBoard, pushHistorySnapshot, setGuides, activateTool, commitBoard, selectOnly]);
 
   const onViewportWheel = useCallback((e) => {
     e.preventDefault();
@@ -1132,8 +1290,12 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (e.key === 'Escape' && !editing) {
       setOpenFlyout(null); setNavDropdownOpen(false); setRightDrawerMode(null);
       if (spacePan) setSpacePan(false);
-      // Escape leaves the pencil like any other tool change — the ink already drawn stays intact.
-      if (currentTool === 'draw') setCurrentTool('select');
+      // Escape leaves the pencil or group placement tool like any other tool change.
+      if (interaction.current?.type === 'draw-group') {
+        interaction.current = null;
+        const box = document.getElementById('marqueeBox'); if (box) box.classList.add('hidden');
+      }
+      if (currentTool === 'draw' || currentTool === 'group' || currentTool === 'eraser') setCurrentTool('select');
       cancelConnectorMode();
       return;
     }
@@ -1150,15 +1312,16 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
     if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); return; }
-    if (e.key.toLowerCase() === 'v') setCurrentTool('select');
-    else if (e.key.toLowerCase() === 'h') setCurrentTool('pan');
+    if (e.key.toLowerCase() === 'v') activateTool('select');
+    else if (e.key.toLowerCase() === 'h') activateTool('pan');
     else if (e.key.toLowerCase() === 's') addStickyNote(activeNoteColor, false);
-    else if (e.key.toLowerCase() === 'g') createGroupFrame();
-    else if (e.key.toLowerCase() === 'c') setCurrentTool('comment');
+    else if (e.key.toLowerCase() === 'g') activateTool('group');
+    else if (e.key.toLowerCase() === 'c') activateTool('comment');
     else if (e.key.toLowerCase() === 't') addTextItem('body');
-    else if (e.key.toLowerCase() === 'p') { setOpenFlyout('draw'); setCurrentTool('draw'); }
+    else if (e.key.toLowerCase() === 'p') openToolFlyout('draw');
+    else if (e.key.toLowerCase() === 'e') activateTool('eraser');
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
-  }, [activeNoteColor, addStickyNote, addTextItem, createGroupFrame, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode, currentTool, spacePan, endTextEdit]);
+  }, [activeNoteColor, activateTool, openToolFlyout, addStickyNote, addTextItem, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode, currentTool, spacePan, endTextEdit]);
 
   const onKeyUp = useCallback((e) => { if (e.code === 'Space') { setSpacePan(false); setSpaceDragging(false); } }, []);
 
@@ -1430,19 +1593,20 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
       <aside className="board-left-dock" aria-label="แถบเครื่องมือด้านซ้าย">
         <div className="board-dock-group">
-          <button type="button" onClick={() => setCurrentTool('select')} className={`board-dock-btn ${currentTool === 'select' ? 'board-dock-btn-active' : ''}`} title="เลือกและย้าย (V)" aria-label="เลือกและย้าย (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11V6a1.6 1.6 0 0 1 3.2 0v4h.8V4.6a1.6 1.6 0 0 1 3.2 0V10h.8V6.6a1.6 1.6 0 0 1 3.2 0V15a6 6 0 0 1-6 6h-1.7a5 5 0 0 1-4-2L4.6 14.9a1.6 1.6 0 0 1 2.5-2L9 14.5V11z" /></svg></button>
-          <button type="button" onClick={() => setCurrentTool('pan')} className={`board-dock-btn ${currentTool === 'pan' ? 'board-dock-btn-active' : ''}`} title="มือ / ลากแคนวาส (H หรือกดค้าง Space)" aria-label="มือ / ลากแคนวาส (H หรือกดค้าง Space)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
+          <button type="button" onClick={() => activateTool('select')} className={`board-dock-btn ${currentTool === 'select' && !openFlyout ? 'board-dock-btn-active' : ''}`} title="เลือกและย้าย (V)" aria-label="เลือกและย้าย (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11V6a1.6 1.6 0 0 1 3.2 0v4h.8V4.6a1.6 1.6 0 0 1 3.2 0V10h.8V6.6a1.6 1.6 0 0 1 3.2 0V15a6 6 0 0 1-6 6h-1.7a5 5 0 0 1-4-2L4.6 14.9a1.6 1.6 0 0 1 2.5-2L9 14.5V11z" /></svg></button>
+          <button type="button" onClick={() => activateTool('pan')} className={`board-dock-btn ${currentTool === 'pan' ? 'board-dock-btn-active' : ''}`} title="มือ / ลากแคนวาส (H หรือกดค้าง Space)" aria-label="มือ / ลากแคนวาส (H หรือกดค้าง Space)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
         </div>
         <div className="board-dock-group">
-          <button type="button" onClick={() => setOpenFlyout('sticky')} className={`board-dock-btn ${openFlyout === 'sticky' ? 'board-dock-btn-active' : ''}`} title="โพสต์อิท (S)" aria-label="โพสต์อิท (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg></button>
-          <button type="button" onClick={createGroupFrame} className={`board-dock-btn ${openFlyout === 'group' ? 'board-dock-btn-active' : ''}`} title="สร้างกรอบกลุ่ม (G)" aria-label="สร้างกรอบกลุ่ม (G)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="3" strokeDasharray="4 2"/><path d="M3 9h18"/></svg></button>
-          <button type="button" onClick={() => setCurrentTool('comment')} className={`board-dock-btn ${currentTool === 'comment' ? 'board-dock-btn-active' : ''}`} title="ปักหมุดความคิดเห็น (C)" aria-label="ปักหมุดความคิดเห็น (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('text')} className={`board-dock-btn ${openFlyout === 'text' ? 'board-dock-btn-active' : ''}`} title="ข้อความอิสระ (T)" aria-label="ข้อความอิสระ (T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('shapes')} className={`board-dock-btn ${openFlyout === 'shapes' ? 'board-dock-btn-active' : ''}`} title="รูปทรงและลูกศรเชื่อม"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M11 11l3 3"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('stickers')} className={`board-dock-btn ${openFlyout === 'stickers' ? 'board-dock-btn-active' : ''}`} title="สติกเกอร์และแถบสถานะ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('sticky')} className={`board-dock-btn ${openFlyout === 'sticky' ? 'board-dock-btn-active' : ''}`} title="โพสต์อิท (S)" aria-label="โพสต์อิท (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg></button>
+          <button type="button" onClick={() => activateTool('group')} className={`board-dock-btn ${currentTool === 'group' ? 'board-dock-btn-active' : ''}`} title="สร้างกรอบกลุ่ม (G)" aria-label="สร้างกรอบกลุ่ม (G)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="3" strokeDasharray="4 2"/><path d="M3 9h18"/></svg></button>
+          <button type="button" onClick={() => activateTool('comment')} className={`board-dock-btn ${currentTool === 'comment' ? 'board-dock-btn-active' : ''}`} title="ปักหมุดความคิดเห็น (C)" aria-label="ปักหมุดความคิดเห็น (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('text')} className={`board-dock-btn ${openFlyout === 'text' ? 'board-dock-btn-active' : ''}`} title="ข้อความอิสระ (T)" aria-label="ข้อความอิสระ (T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('shapes')} className={`board-dock-btn ${openFlyout === 'shapes' ? 'board-dock-btn-active' : ''}`} title="รูปทรงและลูกศรเชื่อม"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M11 11l3 3"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('stickers')} className={`board-dock-btn ${openFlyout === 'stickers' ? 'board-dock-btn-active' : ''}`} title="สติกเกอร์และแถบสถานะ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
           <button type="button" onClick={triggerImageUpload} className={`board-dock-btn ${openFlyout === 'image' ? 'board-dock-btn-active' : ''}`} title="อัปโหลดรูปภาพจากคอมพิวเตอร์"><input type="file" id="boardImageFileInput" accept="image/*" className="hidden" onChange={handleImageFileSelected} /><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></button>
-          <button type="button" onClick={() => { setOpenFlyout('draw'); setCurrentTool('draw'); }} className={`board-dock-btn ${currentTool === 'draw' || openFlyout === 'draw' ? 'board-dock-btn-active' : ''}`} title="วาดมืออิสระ (P)" aria-label="วาดมืออิสระ (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('frameworks')} className={`board-dock-btn ${openFlyout === 'frameworks' ? 'board-dock-btn-active' : ''}`} title="กรอบโครงสร้างว่างเปล่า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M12 3v18"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('draw')} className={`board-dock-btn ${currentTool === 'draw' || openFlyout === 'draw' ? 'board-dock-btn-active' : ''}`} title="วาดมืออิสระ (P)" aria-label="วาดมืออิสระ (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>
+          <button type="button" onClick={() => activateTool('eraser')} className={`board-dock-btn ${currentTool === 'eraser' ? 'board-dock-btn-active' : ''}`} title="ยางลบเส้นวาด (E)" aria-label="ยางลบเส้นวาด (E)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('frameworks')} className={`board-dock-btn ${openFlyout === 'frameworks' ? 'board-dock-btn-active' : ''}`} title="กรอบโครงสร้างว่างเปล่า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M12 3v18"/></svg></button>
           <button type="button" onClick={deleteSelected} className={`board-dock-btn board-dock-btn-delete`} title="ลบวัตถุที่เลือก (Del)" aria-label="ลบวัตถุที่เลือก (Del)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
           {openFlyout && (
             <div
@@ -1733,7 +1897,25 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
       {/* Spacebar is a temporary hand tool: while held, the viewport pans and the previous tool
           returns on release (see onKeyDown/onKeyUp). */}
-      <div className={`board-viewport board-viewport-tool-${currentTool}${isPanning ? ' is-panning' : ''}${spacePan ? ' board-viewport-space-pan' : ''}${spacePan && spaceDragging ? ' is-grabbing' : ''}`} ref={boardRef} style={{ touchAction: 'none', userSelect: 'none' }}>
+      <div
+        className={`board-viewport board-viewport-tool-${currentTool}${isPanning ? ' is-panning' : ''}${spacePan ? ' board-viewport-space-pan' : ''}${spacePan && spaceDragging ? ' is-grabbing' : ''}`}
+        ref={boardRef}
+        style={{ touchAction: 'none', userSelect: 'none' }}
+        onPointerMove={(e) => {
+          if (currentTool !== 'eraser') return;
+          const r = boardRef.current?.getBoundingClientRect();
+          if (r) setEraserCursor({ x: e.clientX - r.left, y: e.clientY - r.top });
+        }}
+        onPointerLeave={() => { if (eraserCursor) setEraserCursor(null); }}
+      >
+        {currentTool === 'eraser' && eraserCursor && (
+          <div
+            className="board-eraser-cursor"
+            style={{ left: eraserCursor.x, top: eraserCursor.y }}
+            data-testid="board-eraser-cursor"
+            aria-hidden="true"
+          />
+        )}
         <div className="board-world" style={{ transform: `translate(${panX}px, ${panY}px) scale(${scale})` }}>
           <svg id="connectorsLayer" className="board-svg-layer" width="1" height="1">
             <defs>
@@ -2098,7 +2280,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
             aria-label={d.label}
             data-quick-dir={d.dir}
             onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-            onClick={(e) => { e.stopPropagation(); startQuickConnect(itemId, d.dir, quickConnect?.kind ?? (currentTool === 'connect' ? pendingConnectorKind : 'arrow')); }}
+            onClick={(e) => { e.stopPropagation(); startQuickConnect(itemId, d.dir, quickConnect?.kind ?? (currentTool === 'connect' ? pendingConnectorKind : 'elbowArrow')); }}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: `rotate(${d.dir === 'up' ? 0 : d.dir === 'right' ? 90 : d.dir === 'down' ? 180 : 270}deg)` }}>
               <line x1="12" y1="19" x2="12" y2="5" />

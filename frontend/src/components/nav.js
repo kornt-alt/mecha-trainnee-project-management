@@ -10,7 +10,7 @@ export const NAV = [
   { to: '/boards', label: 'บอร์ด', icon: 'LayoutDashboard' },
   { to: '/reports', label: 'รายงาน', icon: 'ChartNoAxesColumn' },
   { to: '/notifications', label: 'การแจ้งเตือน', icon: 'Bell' },
-  // 'ตั้งค่า' (/settings) ซ่อนไว้จนกว่าจะมีหน้าจริง — route ยังอยู่ใน App.js
+  { to: '/settings', label: 'ตั้งค่า', icon: 'Settings' },
 ];
 
 // เมนูผู้ดูแลระบบ — เรื่องความปลอดภัย / log / การส่งออก ไม่เกี่ยวกับงานประจำวันของผู้ใช้ทั่วไป

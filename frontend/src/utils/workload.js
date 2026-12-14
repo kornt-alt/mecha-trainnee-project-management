@@ -7,6 +7,43 @@
 import { checklistProgressPercent } from './projectTrackingUtils';
 import { toLocalDateKey } from './localDate';
 
+
+// Validate date-only task due dates without local-time conversions.
+export function isValidDateKey(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function taskDeadlineStatus(task, today, weekEnd) {
+  if (!isValidDateKey(task.dueDate)) return 'undated';
+  if (task.dueDate < today) return 'overdue';
+  if (task.dueDate === today) return 'today';
+  if (task.dueDate <= weekEnd) return 'soon';
+  return 'upcoming';
+}
+
+export function deadlineRoleFor(task, employeeId) {
+  if (task.status === 'completed') return null;
+  const id = String(employeeId);
+  const assignee = String(task.assigneeId) === id;
+  const collaborator = !assignee && (task.collaborators || []).some((personId) => String(personId) === id);
+  const reviewer = task.status === 'pending_review' && String(task.reviewerId) === id && !assignee && !collaborator;
+  return assignee ? 'owner' : collaborator ? 'collaborator' : reviewer ? 'reviewer' : null;
+}
+
+export function deadlineEntriesForView(rows, teams, teamId, view) {
+  if (view === 'people') return rows.filter((row) => row.tasks.length > 0).flatMap((row) => row.tasks);
+  const selectedTeams = teams.filter((team) => teamId === 'all' || String(team.id) === String(teamId));
+  const memberships = selectedTeams.flatMap((team) => (team.memberEmployeeIds || []).map(String));
+  const teamEntries = selectedTeams.flatMap((team) => rows
+    .filter((row) => (team.memberEmployeeIds || []).some((id) => String(id) === String(row.employee.id)))
+    .flatMap((row) => row.tasks));
+  const unassignedEntries = rows.filter((row) => !memberships.includes(String(row.employee.id)))
+    .flatMap((row) => row.tasks);
+  return [...teamEntries, ...unassignedEntries];
+}
+
 export const TASK_SIZE_POINTS = { small: 1, medium: 3, large: 8 };
 
 export const WORKLOAD_RULES = {

@@ -113,7 +113,7 @@ export default function Layout() {
 
           {/* รายการเมนูหลัก */}
           <nav className="app-nav">
-            {NAV.map((item) => <NavItem key={item.to} item={item} />)}
+            {NAV.filter((item) => item.to !== '/settings' || isAuthenticated).map((item) => <NavItem key={item.to} item={item} />)}
           </nav>
 
           {/* เมนูผู้ดูแลระบบ (แยกกลุ่มจากงานประจำวัน) */}

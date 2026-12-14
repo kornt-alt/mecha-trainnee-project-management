@@ -478,3 +478,21 @@ html.board-canvas-mode.board-no-scroll body { height: 100%; overflow: hidden; }
 /* Only interactive controls take pointer events; the panel background passes presses through to the
    canvas so an open settings panel cannot swallow the first stroke. */
 .board-tool-flyout button, .board-tool-flyout input, .board-tool-flyout select, .board-tool-flyout textarea, .board-tool-flyout label { pointer-events: auto; }
+
+.board-viewport.board-viewport-tool-eraser,
+.board-viewport.board-viewport-tool-eraser * {
+  cursor: none !important;
+}
+
+.board-eraser-cursor {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 999px;
+  border: 2px solid #2F5BD0;
+  background: rgba(47, 91, 208, 0.12);
+  pointer-events: none;
+  z-index: 60;
+}

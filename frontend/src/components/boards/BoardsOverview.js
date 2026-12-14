@@ -6,6 +6,7 @@ import { useMockData } from '../../context/MockDataContext';
 import { canViewBoard, createBlankBoard, boardPath, deleteBoardByIdForActor, isOwnedByActor, loadBoards, normalizeBoardId, normalizeProjectId, resolveBoardProject, saveBoards } from '../../utils/boardStore';
 import { boardOriginState } from '../../utils/boardNavigation';
 import { Folder, LayoutDashboard, Plus, Trash2 } from '../common/Icons';
+import CreateBoardModal from './CreateBoardModal';
 import '../../styles/boards.css';
 
 const SECTIONS = [
@@ -293,64 +294,21 @@ export default function BoardsOverview() {
         </div>
       )}
 
-      {showCreate && (
-        <div className="boards-modal-overlay" onClick={closeCreate} data-testid="boards-create-modal">
-          <div className="boards-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="boards-modal-title">สร้างบอร์ดใหม่</h3>
-            <form onSubmit={onCreate} className="boards-modal-form">
-              <label className="boards-modal-label">ชื่อบอร์ด</label>
-              <Form.Control
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="เช่น Sprint Planning"
-                data-testid="boards-create-title"
-                autoFocus
-              />
-              <label className="boards-modal-label">การมองเห็น</label>
-              <Form.Select value={visibility} onChange={(e) => setVisibility(e.target.value)} data-testid="boards-create-visibility">
-                <option value="private">ส่วนตัว</option>
-                <option value="public">สาธารณะ</option>
-              </Form.Select>
-              <label className="boards-modal-label">เชื่อมโยงโปรเจกต์ (ไม่บังคับ)</label>
-              {projectLocked && lockedProject ? (
-                <div className="d-flex align-items-center justify-content-between gap-2" data-testid="boards-create-project-locked">
-                  <span className="fw-semibold">{lockedProject.name}</span>
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="p-0"
-                    onClick={() => setProjectLocked(false)}
-                    data-testid="boards-create-project-change"
-                  >
-                    เปลี่ยน
-                  </Button>
-                </div>
-              ) : (
-                <Form.Select
-                  value={projectId}
-                  onChange={(e) => { setProjectId(e.target.value); setStaleProjectId(''); }}
-                  data-testid="boards-create-project"
-                >
-                  <option value="">ไม่เชื่อมโยง</option>
-                  {visibleProjects.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </Form.Select>
-              )}
-              {staleProjectId && (
-                <p className="text-muted small mb-0" role="status" data-testid="boards-create-stale-project">
-                  โปรเจกต์ #{staleProjectId} ไม่พร้อมใช้งาน — เลือกโปรเจกต์ใหม่ หรือสร้างเป็นบอร์ดเดี่ยว
-                </p>
-              )}
-              <div className="boards-modal-actions">
-                <Button variant="light" type="button" onClick={closeCreate}>ยกเลิก</Button>
-                <Button variant="primary" type="submit" data-testid="boards-create-submit">สร้างและเปิด</Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CreateBoardModal
+        show={showCreate}
+        onClose={closeCreate}
+        actorId={actorId}
+        visibleProjects={visibleProjects}
+        initialProjectId={projectId}
+        initialProjectLocked={projectLocked}
+        initialStaleProjectId={staleProjectId}
+        onCreated={(created, next) => {
+          setBoards(next);
+          setShowCreate(false);
+          setProjectLocked(false);
+          navigate(boardPath(created.id), { state: boardOriginState('overview') });
+        }}
+      />
     </div>
   );
 }

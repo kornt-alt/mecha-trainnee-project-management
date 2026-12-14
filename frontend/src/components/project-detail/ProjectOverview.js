@@ -6,6 +6,7 @@ import { TASK_STATUS_ORDER, taskStatusLabel } from '../../utils/labels';
 import { currentEmployees } from '../../data/employeeStore';
 import { useMockData } from '../../context/MockDataContext';
 import { daysBetween, initials, today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { Plus } from '../common/Icons';
 import { WorkspaceTaskMetadata, WORKSPACE_AVATAR_COLORS } from '../TaskBadges';
 import { ATTENTION_ORDER, buildAttention } from './projectAttention';
@@ -22,13 +23,6 @@ const STATUS_COLORS = {
 const TASK_STATUSES = TASK_STATUS_ORDER.map((key) => ({ key, label: taskStatusLabel(key), color: STATUS_COLORS[key] }));
 
 const employeeById = (id) => currentEmployees().find((employee) => String(employee.id) === String(id));
-const formatDate = (value) => {
-  if (!value) return '';
-  const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat('th-TH-u-ca-gregory', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
-};
 
 const ATTENTION_TITLE = 'งานที่ต้องติดตาม';
 
@@ -100,7 +94,7 @@ function StatusKpi({ tasks }) {
   );
 }
 
-function DeadlineKpi({ project, currentDay }) {
+function DeadlineKpi({ project, currentDay, dateFormat }) {
   const daysUntilDue = project.dueDate ? daysBetween(currentDay, project.dueDate) : null;
   const elapsed = getScheduleProgress(project, currentDay);
   const closed = ['done', 'cancelled'].includes(project.status);
@@ -109,7 +103,7 @@ function DeadlineKpi({ project, currentDay }) {
     : closed
       ? 'ปิดแล้ว'
       : String(daysUntilDue);
-  const displayedDate = formatDate(project.dueDate);
+  const displayedDate = formatDateDisplay(project.dueDate, dateFormat, '');
   const dateText = project.dueDate
     ? `${daysUntilDue < 0 && !closed ? 'วันที่เลยกำหนด' : 'วันที่เหลือ'} · ครบ ${displayedDate}`
     : 'ยังไม่ได้กำหนดวันส่ง';
@@ -303,9 +297,10 @@ function BudgetPanel({ project }) {
 }
 
 export default function ProjectOverview({ project, tasks, stats, onNavigateSection, onOpenTask, onCreateTask }) {
+  const [dateFormat] = useEmployeeDateFormat();
   const { deliverables, labels } = useMockData();
   const currentDay = today();
-  const attention = buildAttention(tasks, currentDay, employeeById);
+  const attention = buildAttention(tasks, currentDay, employeeById, dateFormat);
   const projectDeliverables = deliverables.filter((item) => String(item.projectId) === String(project.id));
 
   return (
@@ -323,7 +318,7 @@ export default function ProjectOverview({ project, tasks, stats, onNavigateSecti
           />
         </KpiCard>
         <StatusKpi tasks={tasks} />
-        <DeadlineKpi project={project} currentDay={currentDay} />
+        <DeadlineKpi project={project} currentDay={currentDay} dateFormat={dateFormat} />
         <AttentionKpi items={attention} />
       </div>
 
@@ -335,10 +330,10 @@ export default function ProjectOverview({ project, tasks, stats, onNavigateSecti
         <aside className="project-detail-overview-side">
           <ProjectTeam project={project} tasks={tasks} onNavigateSection={onNavigateSection} />
           <BudgetPanel project={project} />
-          <ProjectBoardsPanel project={project} projectId={project.id} />
           <ProjectClosure projectId={project.id} tasks={tasks} deliverables={projectDeliverables} />
         </aside>
       </div>
+      <ProjectBoardsPanel project={project} projectId={project.id} />
     </div>
   );
 }
