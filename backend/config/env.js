@@ -36,6 +36,7 @@ const env = {
   JWT_SECRET: process.env.JWT_SECRET,
   // อายุ token (ชั่วโมง) — 12 = หนึ่งกะ
   JWT_HOURS: Number(process.env.JWT_HOURS) > 0 ? Number(process.env.JWT_HOURS) : 12,
+  TELEGRAM_TOKEN_ENCRYPTION_KEY: process.env.TELEGRAM_TOKEN_ENCRYPTION_KEY || '',
 };
 
 module.exports = env;

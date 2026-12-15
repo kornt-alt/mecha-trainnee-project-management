@@ -4,15 +4,19 @@
 // ⚠️ ถ้าเพิ่มระบบ login ทีหลัง: 401 ห้าม redirect เตะผู้ใช้ออก — ดูแบบใน MECHA2_QC_GAUGE_SYSTEM
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_ORIGIN, APP_BASE } from './config';
+import { clearLoginSession, getAuthToken } from './session';
 
 export const API_BASE = `${API_ORIGIN}${APP_BASE}/api`;
 
 async function request(method, url, body) {
+  const token = getAuthToken();
+  const headers = body ? { 'Content-Type': 'application/json' } : {};
+  if (token) headers.Authorization = `Bearer ${token}`;
   let res;
   try {
     res = await fetch(API_BASE + url, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers,
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -26,6 +30,7 @@ async function request(method, url, body) {
     throw new Error(`API ตอบกลับไม่ใช่ JSON — เช็ค ProxyPass ${APP_BASE}/api/ ใน config Apache`);
   }
   if (!res.ok) {
+    if (res.status === 401) clearLoginSession();
     const err = new Error(data?.error || res.statusText || `คำขอล้มเหลว (${res.status})`);
     err.status = res.status;
     throw err;
