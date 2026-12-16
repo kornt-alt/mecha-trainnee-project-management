@@ -128,7 +128,7 @@ test('connector kinds render the right route and arrowheads', () => {
   expect(resolveConnectorKind('arrow').endArrow).toBe(true);
   expect(resolveConnectorKind('doubleArrow').startArrow).toBe(true);
   expect(resolveConnectorKind('line').endArrow).toBe(false);
-  expect(resolveConnectorKind('unknown')).toBe(resolveConnectorKind('arrow'));
+  expect(resolveConnectorKind('unknown')).toBe(resolveConnectorKind('elbowArrow'));
 });
 
 test('dashed and dotted connectors get dash patterns, solid ones do not', () => {

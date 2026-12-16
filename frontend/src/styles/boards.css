@@ -478,3 +478,51 @@ html.board-canvas-mode.board-no-scroll body { height: 100%; overflow: hidden; }
 /* Only interactive controls take pointer events; the panel background passes presses through to the
    canvas so an open settings panel cannot swallow the first stroke. */
 .board-tool-flyout button, .board-tool-flyout input, .board-tool-flyout select, .board-tool-flyout textarea, .board-tool-flyout label { pointer-events: auto; }
+
+.board-viewport.board-viewport-tool-eraser,
+.board-viewport.board-viewport-tool-eraser * {
+  cursor: none !important;
+}
+
+.board-eraser-cursor {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  margin-left: -12px;
+  margin-top: -12px;
+  border-radius: 999px;
+  border: 2px solid #2F5BD0;
+  background: rgba(47, 91, 208, 0.12);
+  pointer-events: none;
+  z-index: 60;
+}
+
+/* Local Viewer collaborators can inspect and navigate the canvas but cannot operate editing controls. */
+.board-canvas-readonly .board-left-dock,
+.board-canvas-readonly .board-selection-bar,
+.board-canvas-readonly .board-quick-connect,
+.board-canvas-readonly .board-resize-handle,
+.board-canvas-readonly .board-object-toolbar { display: none !important; }
+.board-canvas-readonly .board-canvas-item { pointer-events: none !important; }
+.board-readonly-notice,
+.board-share-local-note { color: #475569; background: #eff6ff; border: 1px solid #bfdbfe; border-radius: 8px; padding: 0.5rem 0.75rem; font-size: 0.875rem; }
+
+/* Keep the compact top navigation actions tappable when the brand pill wraps on narrow screens. */
+@media (max-width: 640px) {
+  .board-top-left .board-icon-btn { flex: 0 0 28px; width: 28px; height: 28px; }
+  .board-top-left .board-sep { flex: 0 0 1px; }
+}
+@media (max-width: 640px) {
+  /* The wrapped top controls otherwise overlap the first dock buttons on phones. */
+  .board-left-dock { top: 136px; max-height: calc(100vh - 152px); }
+}
+@media (max-width: 640px) {
+  .board-selection-bar {
+    left: 12px;
+    width: calc(100vw - 24px);
+    max-width: calc(100vw - 24px);
+    transform: none;
+    flex-wrap: wrap;
+    justify-content: center;
+  }
+}

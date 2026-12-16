@@ -3144,3 +3144,13 @@
 .workspace-checklist-group > div:not(.workspace-checklist-group-heading):not([hidden]) { grid-template-columns: minmax(0, 1fr); }
 .workspace-checklist-builder-row .workspace-task-checklist-item-title,
 .workspace-checklist-builder-row .form-check-label { min-width: 0; overflow-wrap: anywhere; }
+
+
+/* Allow long localized board names to shrink inside their row instead of widening the workspace. */
+.project-boards-row > a.project-board-link,
+.project-boards-row > a[data-testid^="project-board-link-"] {
+  min-width: 0;
+  flex: 1 1 0%;
+}
+.project-boards-row > a[data-testid^="project-board-link-"] > strong {
+  min-width: 0;
