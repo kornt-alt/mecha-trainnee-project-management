@@ -3055,3 +3055,21 @@ body {
 .project-form-division { display: flex; flex-direction: column; gap: 4px; }
 .project-form-division-name { font-size: 12px; font-weight: 700; color: var(--muted, #64748b); text-transform: uppercase; letter-spacing: .02em; }
 .project-form-section { display: flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
+
+/* Company holiday controls extend the existing calendar dropdown in place. */
+.calendar-dropdown-menu.calendar-expanded { position: fixed; inset: 5vh 5vw auto auto; width: min(90vw, 920px); max-width: 90vw; max-height: 90vh; overflow-y: auto; z-index: 1090; }
+.calendar-expanded .calendar-days-grid { gap: 8px; padding: 8px 24px 18px; }
+.calendar-expanded .calendar-day-btn { min-height: 64px; font-size: 1rem; }
+.calendar-expanded .calendar-weekdays-row { padding-inline: 24px; }
+.calendar-expand-row { display: flex; justify-content: flex-end; padding: 6px 10px 0; }
+.calendar-expand-btn, .calendar-holiday-add, .calendar-holiday-actions button { display: inline-flex; align-items: center; gap: 5px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); color: var(--blue); padding: 4px 8px; font: inherit; cursor: pointer; }
+.calendar-indicators { display: inline-flex; gap: 3px; margin-top: 2px; }
+.calendar-indicators .task-indicator-dot { margin: 0; }
+.holiday-indicator-dot { width: 5px; height: 5px; border-radius: 50%; background: var(--amber); }
+.calendar-holidays { border-top: 1px solid var(--line); padding: 8px 0; }
+.calendar-holiday-heading { display: flex; align-items: center; justify-content: space-between; color: var(--ink); font-size: .78rem; font-weight: 700; margin-bottom: 5px; }
+.calendar-holiday-item { display: flex; justify-content: space-between; align-items: center; gap: 8px; padding: 5px 8px; border-radius: 6px; background: var(--amber-tint); color: var(--ink); font-size: .75rem; margin-bottom: 4px; }
+.calendar-holiday-item > div:first-child { display: flex; flex-direction: column; }
+.calendar-holiday-item span, .calendar-no-holiday { color: var(--muted); font-size: .68rem; }
+.calendar-holiday-actions { display: flex; gap: 4px; }
+.calendar-holiday-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; background: var(--paper); }

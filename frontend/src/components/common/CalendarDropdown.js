@@ -7,10 +7,17 @@ import {
   CalendarDays,
   CircleAlert,
   CircleCheck,
+  Maximize,
+  Plus,
+  Pencil,
+  Trash2,
 } from './Icons';
 import { useMockData } from '../../context/MockDataContext';
 import { taskStatusLabel } from '../../utils/labels';
 import { THAI_MONTH_NAMES_FULL } from '../../utils/thaiMonths';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
+import { toLocalDateKey } from '../../utils/localDate';
+import { addCompanyHoliday, deleteCompanyHoliday, readCompanyHolidays, subscribeCompanyHolidays, updateCompanyHoliday } from '../../utils/companyHolidays';
 
 const THAI_DAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
@@ -24,8 +31,15 @@ export default function CalendarDropdown({
   onClose,
   currentTime = new Date(),
 }) {
-  const { tasks } = useMockData();
+  const { tasks, access } = useMockData();
+  const isAdmin = Boolean(access?.isAdmin);
+  const [holidays, setHolidays] = useState(readCompanyHolidays);
+  const [expanded, setExpanded] = useState(false);
+  const [holidayDraft, setHolidayDraft] = useState(null);
+  const [dateFormat] = useEmployeeDateFormat();
   const containerRef = useRef(null);
+  useEffect(() => subscribeCompanyHolidays(() => setHolidays(readCompanyHolidays())), []);
+  useEffect(() => { if (!isOpen) { setExpanded(false); setHolidayDraft(null); } }, [isOpen]);
   const [selectedTask, setSelectedTask] = useState(null);
   useEffect(() => {
     if (!isOpen) {
@@ -180,8 +194,14 @@ export default function CalendarDropdown({
   };
 
   // วันที่เลือกในรูปแบบ YYYY-MM-DD
-  const selectedDateIso = `${selectedDate.getFullYear()}-${String(selectedDate.getMonth() + 1).padStart(2, '0')}-${String(selectedDate.getDate()).padStart(2, '0')}`;
+  const selectedDateIso = toLocalDateKey(selectedDate);
   const selectedDayTasks = tasksByDueDate[selectedDateIso] || [];
+  const holidaysByDate = useMemo(() => holidays.reduce((map, item) => { (map[item.date] ||= []).push(item); return map; }, {}), [holidays]);
+  const selectedDayHolidays = holidaysByDate[selectedDateIso] || [];
+  const commitHoliday = () => {
+    const saved = holidayDraft?.id ? updateCompanyHoliday(holidayDraft.id, holidayDraft) : addCompanyHoliday(holidayDraft || {});
+    if (saved) { setHolidays(readCompanyHolidays()); setHolidayDraft(null); }
+  };
 
   // การแสดงผลวันที่เลือกแบบทางการ
   const selectedDayName = THAI_DAYS_FULL[selectedDate.getDay()];
@@ -200,10 +220,15 @@ export default function CalendarDropdown({
   return (
     <div
       ref={containerRef}
-      className={`calendar-dropdown-menu ${isOpen ? 'show' : ''}`}
+      className={`calendar-dropdown-menu ${isOpen ? 'show' : ''} ${expanded ? 'calendar-expanded' : ''}`}
       role="dialog"
       aria-label="ปฏิทินระบุวันและเวลา"
     >
+      <div className="calendar-expand-row">
+        <button type="button" className="calendar-expand-btn" aria-expanded={expanded} onClick={() => setExpanded((value) => !value)}>
+          <Maximize size={15} />{expanded ? 'ย่อปฏิทิน' : 'ขยายปฏิทิน'}
+        </button>
+      </div>
       {/* ── ส่วนหัวปฏิทิน: นาฬิกาดิจิทัลแบบเรียลไทม์ ── */}
       <div className="calendar-clock-banner">
         <div className="d-flex align-items-center justify-content-between">
@@ -328,6 +353,8 @@ export default function CalendarDropdown({
           const isCellToday = isToday(cell.date);
           const isCellSelected = isSelected(cell.date);
           const cellTasks = tasksByDueDate[cell.isoStr] || [];
+          const cellHolidays = holidaysByDate[cell.isoStr] || [];
+          const hasHoliday = cellHolidays.length > 0;
           const hasTasks = cellTasks.length > 0;
           const hasUrgentTask = cellTasks.some((t) => t.priority === 'urgent' || t.status === 'in_progress');
 
@@ -335,7 +362,7 @@ export default function CalendarDropdown({
             <button
               key={cell.isoStr + (cell.isPrevMonth ? '-prev' : cell.isNextMonth ? '-next' : '')}
               type="button"
-              className={`calendar-day-btn ${!cell.isCurrentMonth ? 'other-month' : ''} ${isCellToday ? 'is-today' : ''} ${isCellSelected ? 'is-selected' : ''} ${hasTasks ? 'has-tasks' : ''}`}
+              className={`calendar-day-btn ${!cell.isCurrentMonth ? 'other-month' : ''} ${isCellToday ? 'is-today' : ''} ${isCellSelected ? 'is-selected' : ''} ${hasTasks ? 'has-tasks' : ''} ${hasHoliday ? 'has-holiday' : ''}`}
               onClick={() => {
                 setSelectedDate(new Date(cell.date));
                 // ถ้าคลิกวันของเดือนก่อนหน้าหรือถัดไป ให้เลื่อนหน้าจอไปยังเดือนนั้นด้วย
@@ -343,15 +370,13 @@ export default function CalendarDropdown({
                   setViewDate(new Date(cell.date.getFullYear(), cell.date.getMonth(), 1));
                 }
               }}
-              title={`${cell.day} ${THAI_MONTH_NAMES_FULL[cell.date.getMonth()]} ${cell.date.getFullYear() + 543}${hasTasks ? ` (${cellTasks.length} งาน)` : ''}`}
+              title={`${cell.day} ${THAI_MONTH_NAMES_FULL[cell.date.getMonth()]} ${cell.date.getFullYear() + 543}${hasTasks ? ` (${cellTasks.length} งาน)` : ''}${hasHoliday ? ` (${cellHolidays.map((item) => item.name).join(', ')})` : ''}`}
             >
               <span className="day-number">{cell.day}</span>
-              {hasTasks && (
-                <span
-                  className={`task-indicator-dot ${hasUrgentTask ? 'dot-urgent' : 'dot-normal'}`}
-                  aria-hidden="true"
-                />
-              )}
+              {(hasTasks || hasHoliday) && <span className={`calendar-indicators ${hasTasks && hasHoliday ? 'has-both' : ''}`} aria-hidden="true">
+                {hasTasks && <i className={`task-indicator-dot ${hasUrgentTask ? 'dot-urgent' : 'dot-normal'}`} />}
+                {hasHoliday && <i className="holiday-indicator-dot" />}
+              </span>}
             </button>
           );
         })}
@@ -377,6 +402,20 @@ export default function CalendarDropdown({
           )}
         </div>
 
+        <section className="calendar-holidays" aria-label="วันหยุดบริษัท">
+          <div className="calendar-holiday-heading">วันหยุดบริษัท {isAdmin && <button type="button" className="calendar-holiday-add" onClick={() => setHolidayDraft({ date: selectedDateIso, name: '', description: '' })}><Plus size={14} /> เพิ่มวันหยุด</button>}</div>
+          {selectedDayHolidays.map((holiday) => <div className="calendar-holiday-item" key={holiday.id}>
+            <div><strong>{holiday.name}</strong><span>{formatDateDisplay(holiday.date, dateFormat)}{holiday.description ? ` · ${holiday.description}` : ''}</span></div>
+            {isAdmin && <div className="calendar-holiday-actions"><button type="button" aria-label={`แก้ไข ${holiday.name}`} onClick={() => setHolidayDraft({ ...holiday })}><Pencil size={14} /></button><button type="button" aria-label={`ลบ ${holiday.name}`} onClick={() => { deleteCompanyHoliday(holiday.id); setHolidays(readCompanyHolidays()); }}><Trash2 size={14} /></button></div>}
+          </div>)}
+          {!selectedDayHolidays.length && <div className="calendar-no-holiday">ไม่มีวันหยุดบริษัทในวันนี้</div>}
+        </section>
+        {holidayDraft && <form className="calendar-holiday-form" onSubmit={(event) => { event.preventDefault(); commitHoliday(); }}>
+          <input aria-label="วันที่วันหยุด" type="date" value={holidayDraft.date} onChange={(event) => setHolidayDraft({ ...holidayDraft, date: event.target.value })} required />
+          <input aria-label="ชื่อวันหยุด" value={holidayDraft.name} onChange={(event) => setHolidayDraft({ ...holidayDraft, name: event.target.value })} placeholder="ชื่อวันหยุด" required />
+          <input aria-label="รายละเอียดวันหยุด" value={holidayDraft.description} onChange={(event) => setHolidayDraft({ ...holidayDraft, description: event.target.value })} placeholder="รายละเอียด (ถ้ามี)" />
+          <button type="submit">บันทึก</button><button type="button" onClick={() => setHolidayDraft(null)}>ยกเลิก</button>
+        </form>}
         {/* รายการงานในวันที่เลือก */}
         <div className="selected-tasks-container">
           {selectedDayTasks.length > 0 ? (
@@ -426,7 +465,7 @@ export default function CalendarDropdown({
             </div>
             <div className="mb-2">
               <span className="small text-muted d-block mb-1">กำหนดส่ง</span>
-              <span className="small text-ink">{selectedTask.dueDate}</span>
+              <span className="small text-ink">{formatDateDisplay(selectedTask.dueDate, dateFormat)}</span>
             </div>
             <div className="mb-2">
               <span className="small text-muted d-block mb-1">สถานะ</span>
