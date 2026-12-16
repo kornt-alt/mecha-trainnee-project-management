@@ -162,3 +162,18 @@ test('getMe returns the safe Telegram display name for Central Bot metadata', as
   });
   assert.deepEqual(response, { botId: '991', botUsername: 'central_mecha_bot', displayName: 'MECHA Central' });
 });
+
+
+test('sendMessage supports Topic thread ID and HTML parse mode for Central deliveries', async () => {
+  const { sendMessage } = require('../services/telegramApiClient');
+  let requestBody;
+  const response = await sendMessage(TOKEN, {
+    chatId: '-100123456789', messageThreadId: '12', parseMode: 'HTML', text: '<b>MECHA</b>',
+    fetchImpl: async (_url, options) => {
+      requestBody = JSON.parse(options.body);
+      return { status: 200, ok: true, body: JSON.stringify({ ok: true, result: { message_id: 1 } }) };
+    },
+  });
+  assert.equal(response.ok, true);
+  assert.deepEqual(requestBody, { chat_id: '-100123456789', text: '<b>MECHA</b>', message_thread_id: 12, parse_mode: 'HTML' });
+});

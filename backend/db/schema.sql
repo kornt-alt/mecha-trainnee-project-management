@@ -250,3 +250,117 @@ CREATE TABLE IF NOT EXISTS notifications (
   INDEX idx_notifications_user (userid, is_read),
   CONSTRAINT fk_notifications_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ── Multi-Bot Telegram Notification System (Additive) ─────────────────────────
+
+CREATE TABLE IF NOT EXISTS telegram_bots (
+  id                                INT AUTO_INCREMENT PRIMARY KEY,
+  userid                            VARCHAR(20)  NOT NULL,
+  bot_id                            VARCHAR(32)  NOT NULL,
+  bot_username                      VARCHAR(100) NOT NULL,
+  bot_version                       INT          NOT NULL DEFAULT 1,
+  token_ciphertext                  TEXT         NOT NULL,
+  token_iv                          VARCHAR(32)  NOT NULL,
+  token_tag                         VARCHAR(32)  NOT NULL,
+  webhook_secret_ciphertext         TEXT         NULL,
+  webhook_secret_iv                 VARCHAR(32)  NULL,
+  webhook_secret_tag                VARCHAR(32)  NULL,
+  pending_webhook_secret_ciphertext TEXT         NULL,
+  pending_webhook_secret_iv         VARCHAR(32)  NULL,
+  pending_webhook_secret_tag        VARCHAR(32)  NULL,
+  webhook_rotation_state            ENUM('idle','rotating','active') NOT NULL DEFAULT 'idle',
+  webhook_registered_at             DATETIME     NULL,
+  last_update_id                    BIGINT       NOT NULL DEFAULT 0,
+  poll_locked_by                    VARCHAR(64)  NULL,
+  poll_lease_expires_at             DATETIME     NULL,
+  status                            ENUM('active','inactive','revoked') NOT NULL DEFAULT 'active',
+  created_at                        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at                        DATETIME     NULL,
+  UNIQUE KEY uq_telegram_bots_userid (userid),
+  UNIQUE KEY uq_telegram_bots_bot_id (bot_id),
+  INDEX idx_telegram_bots_poll (status, poll_lease_expires_at),
+  CONSTRAINT fk_telegram_bots_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_links (
+  id                 INT AUTO_INCREMENT PRIMARY KEY,
+  userid             VARCHAR(20)  NOT NULL,
+  telegram_bot_id    INT          NULL,
+  telegram_user_id   VARCHAR(32)  NULL,
+  telegram_chat_id   VARCHAR(32)  NULL,
+  telegram_username  VARCHAR(100) NULL,
+  status             ENUM('not_connected','pending','connected','disconnected','expired','failed') NOT NULL DEFAULT 'not_connected',
+  linked_at          DATETIME     NULL,
+  disconnected_at    DATETIME     NULL,
+  created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME     NULL,
+  UNIQUE KEY uq_telegram_links_userid (userid),
+  UNIQUE KEY uq_telegram_links_tg_user (telegram_user_id),
+  UNIQUE KEY uq_telegram_links_tg_chat (telegram_chat_id),
+  CONSTRAINT fk_telegram_links_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_telegram_links_bot  FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_link_tokens (
+  id               INT AUTO_INCREMENT PRIMARY KEY,
+  userid           VARCHAR(20) NOT NULL,
+  telegram_bot_id  INT         NOT NULL,
+  token_hash       CHAR(64)    NOT NULL,
+  expires_at       DATETIME    NOT NULL,
+  used_at          DATETIME    NULL,
+  created_at       DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_telegram_link_tokens_hash (token_hash),
+  INDEX idx_telegram_link_tokens_lookup (telegram_bot_id, expires_at),
+  CONSTRAINT fk_telegram_link_tokens_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_telegram_link_tokens_bot  FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_preferences (
+  userid      VARCHAR(20) NOT NULL,
+  event_type  VARCHAR(50) NOT NULL,
+  enabled     TINYINT(1)  NOT NULL DEFAULT 1,
+  updated_at  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (userid, event_type),
+  CONSTRAINT fk_telegram_preferences_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_deliveries (
+  id                    BIGINT AUTO_INCREMENT PRIMARY KEY,
+  event_id              VARCHAR(100) NOT NULL,
+  event_type            VARCHAR(50)  NOT NULL,
+  recipient_userid      VARCHAR(20)  NOT NULL,
+  telegram_bot_id       INT          NULL,
+  bot_version_snapshot  INT          NULL,
+  bot_id_snapshot       VARCHAR(32)  NULL,
+  bot_username_snapshot VARCHAR(100) NULL,
+  status                ENUM('event_created','attempted','succeeded','failed','retried') NOT NULL DEFAULT 'event_created',
+  is_permanent          TINYINT(1)   NOT NULL DEFAULT 0,
+  attempt_count         INT          NOT NULL DEFAULT 0,
+  max_attempts          INT          NOT NULL DEFAULT 3,
+  next_retry_at         DATETIME     NULL,
+  locked_by             VARCHAR(64)  NULL,
+  locked_at             DATETIME     NULL,
+  lease_expires_at      DATETIME     NULL,
+  last_error_code       VARCHAR(50)  NULL,
+  last_error_message    VARCHAR(255) NULL,
+  telegram_message_id   VARCHAR(32)  NULL,
+  payload               JSON         NOT NULL,
+  created_at            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at            DATETIME     NULL,
+  delivered_at          DATETIME     NULL,
+  UNIQUE KEY uq_telegram_delivery_event_recipient (event_id, recipient_userid),
+  INDEX idx_telegram_deliveries_retry (status, is_permanent, next_retry_at),
+  INDEX idx_telegram_deliveries_lease (status, lease_expires_at),
+  INDEX idx_telegram_deliveries_recipient (recipient_userid, created_at),
+  CONSTRAINT fk_telegram_deliveries_user FOREIGN KEY (recipient_userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_telegram_deliveries_bot  FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_updates (
+  telegram_bot_id  INT      NOT NULL,
+  update_id        BIGINT   NOT NULL,
+  processed_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (telegram_bot_id, update_id),
+  INDEX idx_telegram_updates_processed_at (processed_at),
+  CONSTRAINT fk_telegram_updates_bot FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

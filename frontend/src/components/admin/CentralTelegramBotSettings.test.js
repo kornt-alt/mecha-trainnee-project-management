@@ -11,6 +11,7 @@ globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock('../../utils/session', () => ({ useLoginSession: jest.fn() }));
 jest.mock('../../utils/api', () => ({ api: { get: jest.fn() } }));
+jest.mock('./CentralTelegramRoutingPanel', () => () => <div>Routing panel</div>);
 jest.mock('../../services/centralTelegramBotService', () => ({
   getCentralBotStatus: jest.fn(), connectCentralBot: jest.fn(), replaceCentralBot: jest.fn(), disconnectCentralBot: jest.fn(),
 }));

@@ -9,6 +9,14 @@ const { AppError } = require('../middleware/errorHandler');
 const TELEGRAM_API_BASE = 'https://api.telegram.org';
 const DEFAULT_TIMEOUT_MS = 8000;
 const DEFAULT_MAX_BYTES = 65536;
+const MAX_RETRY_AFTER_SEC = 300;
+const MIN_RETRY_AFTER_SEC = 1;
+
+function boundedRetryAfter(value, fallback = null) {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return fallback;
+  return Math.max(MIN_RETRY_AFTER_SEC, Math.min(MAX_RETRY_AFTER_SEC, Math.ceil(value)));
+}
+
 function validateTokenFormat(token) {
   if (typeof token !== 'string') {
     throw new AppError('กรุณาระบุ Telegram Bot Token', 400);
@@ -162,4 +170,202 @@ async function readBoundedResponseText(res, maxBytes) {
   return { ok: false, bodyMissing: true };
 }
 
-module.exports = { getMe, validateTokenFormat };
+/**
+ * Send a plain-text message via Telegram sendMessage.
+ * Returns { ok: true, messageId } or { ok: false, code, permanent, ambiguous, retryAfter }.
+ */
+async function sendMessage(rawToken, { chatId, messageThreadId, parseMode, text, fetchImpl, timeoutMs, maxBytes } = {}) {
+  const token = validateTokenFormat(rawToken);
+  if (typeof chatId !== 'string' || !/^-?\d{1,32}$/.test(chatId.trim())) {
+    return { ok: false, code: 'INVALID_CHAT_ID', permanent: true, ambiguous: false, retryAfter: null };
+  }
+  if (typeof text !== 'string' || text.trim().length === 0 || text.length > 4096) {
+    return { ok: false, code: 'INVALID_MESSAGE_TEXT', permanent: true, ambiguous: false, retryAfter: null };
+  }
+
+  const client = fetchImpl || global.fetch;
+  if (typeof client !== 'function') {
+    return { ok: false, code: 'HTTP_CLIENT_UNAVAILABLE', permanent: false, ambiguous: false, retryAfter: null };
+  }
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs ?? DEFAULT_TIMEOUT_MS);
+
+  let res;
+  let bodyResult;
+  try {
+    res = await client(`${TELEGRAM_API_BASE}/bot${token}/sendMessage`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({
+        chat_id: chatId.trim(),
+        text,
+        ...(messageThreadId === undefined ? {} : { message_thread_id: Number(messageThreadId) }),
+        ...(parseMode ? { parse_mode: parseMode } : {}),
+      }),
+      signal: controller.signal,
+    });
+    bodyResult = await readBoundedResponseText(res, maxBytes ?? DEFAULT_MAX_BYTES);
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { ok: false, code: 'AMBIGUOUS_TIMEOUT', permanent: false, ambiguous: true, retryAfter: null };
+    }
+    return { ok: false, code: 'TRANSIENT_NETWORK', permanent: false, ambiguous: false, retryAfter: null };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (bodyResult.oversized) {
+    return { ok: false, code: 'RESPONSE_TOO_LARGE', permanent: false, ambiguous: true, retryAfter: null };
+  }
+  if (bodyResult.bodyMissing) {
+    return { ok: false, code: 'RESPONSE_BODY_MISSING', permanent: false, ambiguous: false, retryAfter: null };
+  }
+  if (bodyResult.streamError) {
+    return { ok: false, code: 'TRANSIENT_NETWORK', permanent: false, ambiguous: false, retryAfter: null };
+  }
+
+  const bodyText = bodyResult.text;
+
+  let data = null;
+  try {
+    data = JSON.parse(bodyText);
+  } catch {
+    return { ok: false, code: 'MALFORMED_RESPONSE', permanent: false, ambiguous: false, retryAfter: null };
+  }
+
+  if (res.status === 429) {
+    return {
+      ok: false,
+      code: 'RATE_LIMITED',
+      permanent: false,
+      ambiguous: false,
+      retryAfter: boundedRetryAfter(data?.parameters?.retry_after, 30),
+    };
+  }
+  if (res.status === 401 || res.status === 404) {
+    return { ok: false, code: 'BOT_UNAUTHORIZED', permanent: true, ambiguous: false, retryAfter: null };
+  }
+  if (res.status === 403) {
+    return { ok: false, code: 'BOT_BLOCKED_OR_FORBIDDEN', permanent: true, ambiguous: false, retryAfter: null };
+  }
+  if (res.status === 400) {
+    return { ok: false, code: 'INVALID_REQUEST', permanent: true, ambiguous: false, retryAfter: null };
+  }
+  if (res.status >= 500) {
+    return { ok: false, code: 'TRANSIENT_SERVER', permanent: false, ambiguous: false, retryAfter: null };
+  }
+
+  if (!res.ok || !data || data.ok !== true || data.result?.message_id === undefined) {
+    return { ok: false, code: 'TELEGRAM_API_ERROR', permanent: false, ambiguous: false, retryAfter: null };
+  }
+
+  return {
+    ok: true,
+    messageId: String(data.result.message_id),
+  };
+}
+
+/**
+ * Fetch pending updates for a Bot via Telegram getUpdates (long polling).
+ * Returns { ok: true, updates } or { ok: false, code, permanent, retryAfter }.
+ */
+async function getUpdates(rawToken, { offset, timeout = 20, limit = 50, fetchImpl, timeoutMs = 25000, maxBytes = DEFAULT_MAX_BYTES } = {}) {
+  const token = validateTokenFormat(rawToken);
+  const client = fetchImpl || global.fetch;
+  if (typeof client !== 'function') {
+    return { ok: false, code: 'HTTP_CLIENT_UNAVAILABLE', permanent: false, retryAfter: null };
+  }
+
+  const params = new URLSearchParams();
+  if (offset !== undefined && offset !== null) {
+    const numOffset = Number(offset);
+    if (!Number.isSafeInteger(numOffset) || numOffset < 0) {
+      return { ok: false, code: 'INVALID_OFFSET', permanent: true, retryAfter: null };
+    }
+    params.set('offset', String(numOffset));
+  }
+  const safeTimeout = Math.max(0, Math.min(50, Math.trunc(Number(timeout) || 0)));
+  const safeLimit = Math.max(1, Math.min(100, Math.trunc(Number(limit) || 50)));
+  params.set('timeout', String(safeTimeout));
+  params.set('limit', String(safeLimit));
+
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), timeoutMs);
+
+  let res;
+  let bodyResult;
+  try {
+    res = await client(`${TELEGRAM_API_BASE}/bot${token}/getUpdates?${params.toString()}`, {
+      method: 'GET',
+      signal: controller.signal,
+    });
+    bodyResult = await readBoundedResponseText(res, maxBytes);
+  } catch (err) {
+    if (err && err.name === 'AbortError') {
+      return { ok: false, code: 'POLL_TIMEOUT', permanent: false, retryAfter: null };
+    }
+    return { ok: false, code: 'TRANSIENT_NETWORK', permanent: false, retryAfter: null };
+  } finally {
+    clearTimeout(timer);
+  }
+
+  if (res.status === 409) {
+    return { ok: false, code: 'POLLING_CONFLICT', permanent: false, retryAfter: null };
+  }
+  if (res.status === 401 || res.status === 404) {
+    return { ok: false, code: 'BOT_UNAUTHORIZED', permanent: true, retryAfter: null };
+  }
+  if (res.status === 400) {
+    return { ok: false, code: 'INVALID_REQUEST', permanent: true, retryAfter: null };
+  }
+  if (res.status >= 500) {
+    return { ok: false, code: 'TRANSIENT_SERVER', permanent: false, retryAfter: null };
+  }
+  if (res.status === 429 && (bodyResult.oversized || bodyResult.bodyMissing || bodyResult.streamError)) {
+    return { ok: false, code: 'RATE_LIMITED', permanent: false, retryAfter: null };
+  }
+  if (bodyResult.oversized) {
+    return { ok: false, code: 'RESPONSE_TOO_LARGE', permanent: false, retryAfter: null };
+  }
+  if (bodyResult.bodyMissing) {
+    return { ok: false, code: 'RESPONSE_BODY_MISSING', permanent: false, retryAfter: null };
+  }
+  if (bodyResult.streamError) {
+    return { ok: false, code: 'TRANSIENT_NETWORK', permanent: false, retryAfter: null };
+  }
+
+  let data = null;
+  try {
+    data = JSON.parse(bodyResult.text);
+  } catch {
+    return { ok: false, code: 'MALFORMED_RESPONSE', permanent: false, retryAfter: null };
+  }
+
+  if (res.status === 429) {
+    const retryAfter = data?.parameters?.retry_after;
+    return {
+      ok: false,
+      code: 'RATE_LIMITED',
+      permanent: false,
+      retryAfter: boundedRetryAfter(retryAfter),
+    };
+  }
+  if (!res.ok || !data || data.ok !== true || !Array.isArray(data.result)) {
+    return { ok: false, code: 'TELEGRAM_API_ERROR', permanent: false, retryAfter: null };
+  }
+
+  return {
+    ok: true,
+    updates: data.result,
+  };
+}
+
+module.exports = {
+  getMe,
+  getUpdates,
+  sendMessage,
+  validateTokenFormat,
+  TELEGRAM_API_BASE,
+  DEFAULT_TIMEOUT_MS,
+};

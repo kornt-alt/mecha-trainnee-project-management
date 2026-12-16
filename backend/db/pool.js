@@ -6,6 +6,9 @@
 
 const mysql = require('mysql2/promise');
 const env = require('../config/env');
+require('../config/databaseTarget').validateDatabaseTarget({
+  host: env.DB_HOST, port: env.DB_PORT, database: env.DB_NAME, user: env.DB_USER,
+}, 'runtime');
 
 const pool = mysql.createPool({
   host: env.DB_HOST,
@@ -23,6 +26,12 @@ const pool = mysql.createPool({
 
 const query = (sql, params = []) => pool.query(sql, params);
 const execute = (sql, params = []) => pool.execute(sql, params);
+
+let closePromise = null;
+const close = () => {
+  if (!closePromise) closePromise = pool.end();
+  return closePromise;
+};
 
 /** งานหลายคำสั่งที่ต้องสำเร็จพร้อมกัน — fn(conn) ใช้ conn.execute/query · throw = rollback ทั้งหมด */
 const withTx = async (fn) => {
@@ -50,4 +59,4 @@ const ping = async () => {
   }
 };
 
-module.exports = { pool, query, execute, withTx, ping };
+module.exports = { pool, query, execute, withTx, ping, close };

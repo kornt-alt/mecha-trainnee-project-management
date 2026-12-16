@@ -27,8 +27,11 @@ app.get(`${API}/health`, health);
 app.use(`${API}/auth`, require('./routes/auth'));
 app.use(`${API}/users`, require('./routes/users'));
 app.use(`${API}/projects`, require('./routes/projects'));
-app.use(`${API}/telegram/central-bot`, require('./routes/telegramCentralBot').createTelegramCentralBotRouter());
+app.use(`${API}/tasks`, require('./routes/tasks'));
 app.use(`${API}/notifications`, require('./routes/notifications'));
+app.use(`${API}/telegram`, require('./routes/telegram'));
+app.use(`${API}/telegram`, require('./routes/telegramCentralRouting').createCentralTelegramRoutingRouter());
+app.use(`${API}/telegram/central-bot`, require('./routes/telegramCentralBot').createTelegramCentralBotRouter());
 app.use(API, require('./routes/reference')); // /employees, /departments, /teams, /labels
 
 // เส้นเขียนที่ยังไม่ทำตอบ 501 (รอ Phase B) — ต้องอยู่หลัง router จริง

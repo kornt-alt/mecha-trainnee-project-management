@@ -1,6 +1,7 @@
 // frontend/src/components/admin/CentralTelegramBotSettings.js — Admin screen for the single Central Telegram Bot.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Col, Container, Form, Row, Spinner } from 'react-bootstrap';
+import CentralTelegramRoutingPanel from './CentralTelegramRoutingPanel';
 import {
   connectCentralBot,
   disconnectCentralBot,
@@ -152,6 +153,7 @@ export default function CentralTelegramBotSettings() {
               {success && <Alert variant="success" role="status" className="mt-3 mb-0">{success}</Alert>}
             </Card.Body>
           </Card>
+          <CentralTelegramRoutingPanel />
         </Col>
       </Row>
     </Container>

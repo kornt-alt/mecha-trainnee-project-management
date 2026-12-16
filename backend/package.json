@@ -7,6 +7,8 @@
   "scripts": {
     "start": "node index.js",
     "dev": "nodemon index.js",
+    "worker": "node worker.js",
+    "worker:central-delivery": "node worker.js --central-only",
     "db:apply": "node db/migrate.js schema.sql",
     "db:seed": "node scripts/seedMock.js",
     "user:add": "node scripts/user.js add",
