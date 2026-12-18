@@ -25,6 +25,7 @@ import {
 } from './common/Icons';
 import { useMockData } from '../context/MockDataContext';
 import { clearLoginSession, clearRememberedSession, hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
+import { useEmployeeTheme } from '../utils/themePreferences';
 
 const ICONS = {
   House,
@@ -60,6 +61,7 @@ export default function Layout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const session = useLoginSession();
+  useEmployeeTheme(); // App shell remains subscribed so cross-tab theme changes apply on every route.
   const { employees, actorId, access } = useMockData();
   // ผู้ใช้ที่แสดงมุมล่าง = คนที่ login (actorId) ไม่ใช่ CURRENT_USER ตายตัวแบบเดิม
   const isAuthenticated = hasAuthenticatedEmployee(session);
@@ -113,7 +115,7 @@ export default function Layout() {
 
           {/* รายการเมนูหลัก */}
           <nav className="app-nav">
-            {NAV.map((item) => <NavItem key={item.to} item={item} />)}
+            {NAV.filter((item) => item.to !== '/settings' || isAuthenticated).map((item) => <NavItem key={item.to} item={item} />)}
           </nav>
 
           {/* เมนูผู้ดูแลระบบ (แยกกลุ่มจากงานประจำวัน) */}
@@ -159,7 +161,7 @@ export default function Layout() {
                   <Badge bg="primary" className="mt-1">{me.position}</Badge>
                 </div>
               )}
-              {/* ข้อมูลโปรไฟล์ / ตั้งค่า ยังไม่มีหน้าจริง จึงไม่แสดงลิงก์ไปหน้าว่าง */}
+              {/* เมนูโปรไฟล์แสดงข้อมูลบัญชีและการออกจากระบบ; หน้าตั้งค่าอยู่ในเมนูหลักสำหรับผู้ใช้ที่เข้าสู่ระบบ */}
               <Dropdown.Item onClick={logout} className="d-flex align-items-center py-2 text-danger">
                 <LogOut size={16} className="me-2 text-danger" />
                 {isGuest ? 'เข้าสู่ระบบ' : 'ออกจากระบบ'}

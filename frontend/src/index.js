@@ -15,8 +15,10 @@ import './styles/notification-center.css';
 import './styles/boards.css';
 import App from './App';
 import { startScrollbarActivity } from './utils/scrollbarActivity';
+import { initializeTheme } from './utils/themePreferences';
 
 startScrollbarActivity();
+initializeTheme();
 
 const root = ReactDOM.createRoot(document.getElementById('root'));
 root.render(

@@ -7,7 +7,7 @@ import { useMockData } from '../../context/MockDataContext';
 jest.mock('react-router-dom', () => ({
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => jest.fn(),
-}), { virtual: true });
+}));
 
 jest.mock('../../context/MockDataContext', () => ({
   useMockData: jest.fn(),
@@ -65,5 +65,16 @@ describe('ExecutiveOverview', () => {
     expect(container.textContent).toContain('โปรเจกต์บริบท');
     expect(container.textContent).not.toContain('โปรเจกต์อื่น');
     expect(container.textContent).toContain('500 / 1,000 บาท');
+  });
+
+  it('excludes inactive assignee workload when using the active eligible employee list', () => {
+    useMockData.mockReturnValue({
+      ...contextData,
+      tasks: [{ id: 'open-inactive-task', projectId: 1, title: 'Inactive workload', status: 'in_progress', assigneeId: 'inactive', size: 'large', dueDate: '2026-12-31' }],
+      peopleInView: [{ id: 'active', name: 'Active Employee', isActive: true }],
+    });
+    act(() => root.render(<ExecutiveOverview />));
+    expect(container.textContent).toContain('ยังไม่มีสมาชิกงานเกิน');
+    expect(container.textContent).not.toContain('Inactive Employee');
   });
 });

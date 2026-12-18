@@ -6,7 +6,7 @@
 import { useEffect, useState } from 'react';
 
 const KEY = 'mecha.session';
-const EVENT = 'mecha-session-change';
+export const SESSION_CHANGE_EVENT = 'mecha-session-change';
 // เซสชันจำอุปกรณ์ (Remember This Device) เก็บใน localStorage ข้ามการรีเฟรชและปิดเบราว์เซอร์
 // เก็บแค่ employeeId กับเวลาหมดอายุเท่านั้น ห้ามเก็บรหัสผ่านเด็ดขาด
 export const REMEMBERED_KEY = 'mecha.remembered';
@@ -29,7 +29,7 @@ function save(value) {
   } catch {
     // เก็บไม่ได้ก็ยังใช้งานต่อได้ แค่ refresh แล้วต้อง login ใหม่
   }
-  window.dispatchEvent(new Event(EVENT));
+  window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
 
 export const setLoginSession = (employeeId) => save({ employeeId: String(employeeId) });
@@ -62,7 +62,7 @@ export function setRememberedSession(employeeId) {
   } catch {
     // เก็บไม่ได้ก็ให้ใช้งานต่อไป แค่รีเฟรชแล้วต้องจำอุปกรณ์ใหม่
   }
-  window.dispatchEvent(new Event(EVENT));
+  window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
 
 // ลบเซสชันจำอุปกรณ์ออกจาก localStorage (ใช้เมื่อ logout)
@@ -74,7 +74,7 @@ export function clearRememberedSession() {
   } catch {
     // เก็บไม่ได้ก็ไม่ต้องทำอะไร
   }
-  if (hadRecord) window.dispatchEvent(new Event(EVENT));
+  if (hadRecord) window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
 
 // ค่า session ปัจจุบัน + render ใหม่เมื่อ login / ออกจากระบบ
@@ -82,8 +82,8 @@ export function useLoginSession() {
   const [session, setSession] = useState(getLoginSession);
   useEffect(() => {
     const sync = () => setSession(getLoginSession());
-    window.addEventListener(EVENT, sync);
-    return () => window.removeEventListener(EVENT, sync);
+    window.addEventListener(SESSION_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(SESSION_CHANGE_EVENT, sync);
   }, []);
   return session;
 }

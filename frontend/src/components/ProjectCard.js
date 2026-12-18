@@ -15,9 +15,9 @@ import {
   initials,
   priorityOf,
   statsFrom,
-  ymd,
 } from '../utils/projectTrackingUtils';
 import { Calendar, Pencil, Trash2 } from './common/Icons';
+import { formatDateDisplay, useEmployeeDateFormat } from '../utils/datePreferences';
 import '../styles/project-card.css';
 
 // สีพาสเทลสำหรับ Avatar Stack
@@ -49,6 +49,7 @@ const getAvatarStyle = (idx, size = 28, fontSize = 11) => {
 
 export default function ProjectCard({ project, onEdit, onDelete }) {
   const { tasks, projectCosts } = useMockData();
+  const [dateFormat] = useEmployeeDateFormat();
 
   // งานที่เกี่ยวข้องกับโปรเจกต์นี้
   const relatedTasks = useMemo(() => {
@@ -230,11 +231,11 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
           <Calendar size={14} className="project-card-date-icon" />
           <span className="project-card-date-text">
             {project.startDate && project.dueDate
-              ? `${ymd(project.startDate)} → ${ymd(project.dueDate)}${duration ? ` · ${duration} วัน` : ''}`
+              ? `${formatDateDisplay(project.startDate, dateFormat, '-')} → ${formatDateDisplay(project.dueDate, dateFormat, '-')}${duration ? ` · ${duration} วัน` : ''}`
               : project.startDate
-              ? `เริ่ม ${ymd(project.startDate)}`
+              ? `เริ่ม ${formatDateDisplay(project.startDate, dateFormat, '-')}`
               : project.dueDate
-              ? `ส่ง ${ymd(project.dueDate)}`
+              ? `ส่ง ${formatDateDisplay(project.dueDate, dateFormat, '-')}`
               : 'ยังไม่ได้กำหนดวัน'}
           </span>
         </div>

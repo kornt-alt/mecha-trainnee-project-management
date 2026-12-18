@@ -3,7 +3,8 @@ import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Form } from 'react-bootstrap';
 import { currentEmployees } from '../../data/employeeStore';
 import { useMockData } from '../../context/MockDataContext';
-import { daysBetween, shortThaiDate, today } from '../../utils/projectTrackingUtils';
+import { daysBetween, today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { TaskStatusBadge, WorkspaceTaskMetadata } from '../TaskBadges';
 import TaskDetailModal from '../TaskDetailModal';
 import TaskFormModal from './TaskFormModal';
@@ -35,6 +36,7 @@ export default function ProjectTasks({
   actorId,
 }) {
   const { projects, tasks, labels, createTask, updateTask } = useMockData();
+  const [dateFormat] = useEmployeeDateFormat();
   const project = projects.find((item) => String(item.id) === String(projectId));
   const [internalStatusFilter, setInternalStatusFilter] = useState('all');
   const [internalSelectedTaskId, setInternalSelectedTaskId] = useState(null);
@@ -151,7 +153,7 @@ export default function ProjectTasks({
                 </div>
                 <TaskStatusBadge task={task} className="project-tasks-status" />
                 <span className={`project-tasks-row-due${overdue ? ' overdue' : ''}`}>
-                  {task.status === 'completed' ? 'เสร็จแล้ว' : overdue ? `เลย ${Math.abs(daysBetween(currentDay, task.dueDate))} วัน` : shortThaiDate(task.dueDate)}
+                  {task.status === 'completed' ? 'เสร็จแล้ว' : overdue ? `เลย ${Math.abs(daysBetween(currentDay, task.dueDate))} วัน` : formatDateDisplay(task.dueDate, dateFormat)}
                 </span>
               </button>;
                 })}</div>}

@@ -7,7 +7,7 @@ import { useMockData } from '../context/MockDataContext';
 jest.mock('react-router-dom', () => ({
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => jest.fn(),
-}), { virtual: true });
+}));
 
 jest.mock('../context/MockDataContext', () => ({
   useMockData: jest.fn(),

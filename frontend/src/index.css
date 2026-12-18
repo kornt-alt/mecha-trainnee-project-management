@@ -94,10 +94,10 @@ body {
 }
 
 .app-nav-link.active {
-  background: var(--blue) !important;
-  color: #FFFFFF !important;
+  background: var(--surface-selected) !important;
+  color: var(--surface-selected-ink) !important;
   font-weight: 500;
-  box-shadow: 0 2px 6px rgba(27, 79, 160, 0.2);
+  box-shadow: 0 2px 6px rgba(var(--blue-rgb), 0.2);
 }
 
 .app-nav-link.active .nav-icon {
@@ -131,7 +131,7 @@ body {
   display: inline-block;
   font-size: 0.7rem;
   padding: 1px 6px;
-  background: #F1F5F9;
+  background: var(--paper);
   border: 1px solid var(--line);
   border-radius: 4px;
   color: var(--muted);
@@ -251,14 +251,14 @@ body {
   background: var(--blue-tint);
   border-color: var(--blue);
   color: var(--blue);
-  box-shadow: 0 2px 8px rgba(27, 79, 160, 0.1);
+  box-shadow: 0 2px 8px rgba(var(--blue-rgb), 0.1);
 }
 
 .header-clock-btn.active {
   background: var(--blue-tint);
   border-color: var(--blue);
   color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(27, 79, 160, 0.15);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 .clock-chevron {
@@ -338,7 +338,7 @@ body {
   background: var(--surface);
   border: 1px solid var(--line);
   border-radius: var(--radius-lg);
-  box-shadow: 0 16px 40px -6px rgba(11, 31, 58, 0.14), 0 4px 16px rgba(11, 31, 58, 0.06);
+  box-shadow: var(--shadow-overlay);
   z-index: 1060;
   overflow: hidden;
   animation: calendarSlideDownFade 0.26s cubic-bezier(0.16, 1, 0.3, 1) forwards;
@@ -347,7 +347,7 @@ body {
 
 /* ส่วนหัวนาฬิกาเรียลไทม์ด้านบนสุดของปฏิทิน */
 .calendar-clock-banner {
-  background: linear-gradient(135deg, #F0F4FA 0%, #FFFFFF 100%);
+  background: linear-gradient(135deg, var(--paper) 0%, var(--surface) 100%);
   border-bottom: 1px solid var(--line);
   padding: 12px 16px 10px;
 }
@@ -487,13 +487,13 @@ body {
 }
 
 .calendar-today-btn:hover {
-  background: var(--blue);
-  color: #FFFFFF;
+  background: var(--surface-selected);
+  color: var(--surface-selected-ink);
 }
 
 /* เมนูเลือกเดือน/ปีแบบเร็ว (Quick Selector) */
 .calendar-quick-selector {
-  background: #FAFBFD;
+  background: var(--paper);
   border-bottom: 1px solid var(--line);
   padding: 10px 12px;
 }
@@ -524,9 +524,9 @@ body {
 }
 
 .quick-month-btn.active {
-  background: var(--blue);
+  background: var(--surface-selected);
   border-color: var(--blue);
-  color: #FFFFFF;
+  color: var(--surface-selected-ink);
   font-weight: 600;
 }
 
@@ -595,15 +595,15 @@ body {
   border: 2px solid var(--blue);
   color: var(--blue);
   font-weight: 700;
-  background: rgba(27, 79, 160, 0.04);
+  background: rgba(var(--blue-rgb), 0.04);
 }
 
 .calendar-day-btn.is-selected {
-  background: var(--blue) !important;
-  color: #FFFFFF !important;
+  background: var(--surface-selected) !important;
+  color: var(--surface-selected-ink) !important;
   font-weight: 700;
   border-color: var(--blue);
-  box-shadow: 0 3px 8px rgba(27, 79, 160, 0.32);
+  box-shadow: 0 3px 8px rgba(var(--blue-rgb), 0.32);
   transform: scale(1.08);
   z-index: 3;
 }
@@ -629,7 +629,7 @@ body {
 
 /* แถบรายละเอียดวันที่เลือกด้านล่าง */
 .calendar-footer-panel {
-  background: #F8FAFC;
+  background: var(--paper);
   border-top: 1px solid var(--line);
   padding: 10px 14px;
 }
@@ -746,7 +746,7 @@ body {
 }
 
 .notifications-header {
-  background: #FAFAFA;
+  background: var(--paper);
 }
 
 .notifications-list {
@@ -759,7 +759,7 @@ body {
 }
 
 .notification-item.unread {
-  background: #F8FAFC;
+  background: var(--paper);
 }
 
 .notification-item:hover {
@@ -835,7 +835,7 @@ body {
 }
 
 .user-menu-header {
-  background: #FAFAFA;
+  background: var(--paper);
 }
 
 .app-main {
@@ -853,11 +853,11 @@ body {
 /* ── ส่วนต้อนรับ (Welcome Banner) ─────────────────────────────────────── */
 
 .welcome-banner {
-  background: linear-gradient(135deg, var(--blue) 0%, #153E7E 100%);
+  background: linear-gradient(135deg, var(--blue) 0%, var(--blue-hover) 100%);
   border-radius: var(--radius-lg);
   padding: 24px 28px;
   color: #FFFFFF;
-  box-shadow: 0 4px 14px rgba(27, 79, 160, 0.15);
+  box-shadow: 0 4px 14px rgba(var(--blue-rgb), 0.15);
 }
 
 .welcome-tag {
@@ -903,7 +903,7 @@ body {
 
 .summary-card:hover {
   transform: translateY(-2px);
-  box-shadow: 0 6px 16px rgba(11, 31, 58, 0.08) !important;
+  box-shadow: 0 6px 16px rgba(var(--ink-rgb, 11, 31, 58), 0.08) !important;
 }
 
 .summary-card-title {
@@ -1244,7 +1244,7 @@ body {
 
 .task-search-input:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 0.2rem rgba(var(--blue-rgb), 0.15);
+  box-shadow: 0 0 0 0.2rem var(--focus-ring);
 }
 
 .task-search-clear {
@@ -1259,7 +1259,7 @@ body {
   padding: 4px 12px;
   border-radius: 20px;
   color: var(--muted) !important;
-  background: #F8FAFC;
+  background: var(--paper);
   border: 1px solid var(--line);
   transition: all 0.15s ease;
   /* ปุ่มไม่ห่อข้อความและไม่ยืด/ยุบตาม flex — แนวนอนของแถวแท็บจะเลื่อนเองเมื่อจอแคบ */
@@ -1276,8 +1276,8 @@ body {
 }
 
 .filter-nav .nav-link.active {
-  background: var(--blue) !important;
-  color: #FFFFFF !important;
+  background: var(--surface-selected) !important;
+  color: var(--surface-selected-ink) !important;
   border-color: var(--blue);
 }
 
@@ -1286,7 +1286,7 @@ body {
 }
 
 .table-header th {
-  background: #FAFAFA !important;
+  background: var(--surface) !important;
   color: var(--muted);
   font-size: 0.8rem;
   font-weight: 600;
@@ -1304,7 +1304,7 @@ body {
 }
 
 .task-row:hover {
-  background-color: #F8FAFD !important;
+  background-color: var(--blue-tint) !important;
 }
 
 .task-title {
@@ -1315,7 +1315,7 @@ body {
 
 .task-progress-bar {
   height: 6px;
-  background-color: #EEF2F6;
+  background-color: var(--line);
   border-radius: 4px;
 }
 
@@ -1471,7 +1471,7 @@ body {
 }
 
 .task-row-normal td {
-  background-color: #FFFFFF;
+  background-color: var(--surface);
 }
 
 /* ── การ์ดงานบนมือถือ / แท็บเล็ต (<1200px) ────────────────────────── */
@@ -1505,7 +1505,7 @@ body {
 
 .task-card-normal {
   border-left: 3px solid var(--task-urgent-normal);
-  background-color: #FFFFFF;
+  background-color: var(--surface);
 }
 
 .task-card-due {
@@ -1597,7 +1597,7 @@ body {
 }
 
 .category-default {
-  background: #F8FAFC;
+  background: var(--paper);
   color: var(--muted);
   border: 1px solid var(--line);
 }
@@ -1809,7 +1809,7 @@ body {
 
 .projects-table {
   --bs-table-bg: var(--surface);
-  --bs-table-hover-bg: rgba(var(--blue-rgb), 0.06);
+  --bs-table-hover-bg: var(--table-hover);
   --bs-table-hover-color: var(--ink);
 }
 
@@ -1836,7 +1836,7 @@ body {
 
 /* แถวสลับ: ฟ้าเทาจางมากให้แนวตาไล่ลงได้ แต่ยังดูเป็นขาว */
 .projects-table tbody tr:nth-child(even) td {
-  background: rgba(var(--blue-rgb), 0.015);
+  background: var(--table-stripe);
 }
 
 .projects-table tbody tr:last-child td {
@@ -1846,7 +1846,7 @@ body {
 /* hover แถว: ฟ้าอ่อนจาง เรียบนุ่ม */
 .projects-table tbody tr:hover td {
   color: var(--ink);
-  background: rgba(var(--blue-rgb), 0.06);
+  background: var(--table-hover);
 }
 
 /* ข้อความหลัก / รอง */
@@ -1965,7 +1965,7 @@ body {
 .projects-toolbar .form-control:focus,
 .projects-toolbar .form-select:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 0.2rem rgba(var(--blue-rgb), 0.12);
+  box-shadow: 0 0 0 0.2rem var(--focus-ring);
 }
 
 .project-empty-icon {
@@ -2605,7 +2605,7 @@ body {
 
 .tracking-table {
   --bs-table-bg: var(--surface);
-  --bs-table-hover-bg: rgba(var(--blue-rgb), 0.05);
+  --bs-table-hover-bg: var(--table-hover);
   --bs-table-hover-color: var(--ink);
 }
 
@@ -2933,7 +2933,7 @@ body {
 
 .project-form-control:focus {
   border-color: var(--blue);
-  box-shadow: 0 0 0 3px rgba(var(--blue-rgb), 0.12);
+  box-shadow: 0 0 0 3px var(--focus-ring);
 }
 
 /* ── Project Team List ── */
@@ -3031,7 +3031,7 @@ body {
 .my-work-group-title { display: flex; align-items: center; gap: 6px; font-size: 0.95rem; font-weight: 600; color: var(--ink); margin-bottom: 8px; }
 .my-work-count { margin-left: auto; min-width: 24px; padding: 0 8px; border-radius: 999px; background: var(--blue-tint); color: var(--blue); font-size: 0.8rem; text-align: center; }
 .my-work-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; }
-.my-work-item { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.my-work-item { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
 .my-work-item:hover, .my-work-item:focus-visible { border-color: var(--blue); background: var(--blue-tint); }
 .my-work-item-title { font-weight: 600; color: var(--ink); overflow-wrap: anywhere; }
 .my-work-item-meta { font-size: 0.8rem; color: var(--muted, #64748b); }
@@ -3039,7 +3039,7 @@ body {
 
 /* ── หน้ารายงาน: ภาพรวมผู้บริหาร (components/reports/ExecutiveOverview.js) ── */
 .executive-decision-list { list-style: none; padding: 0; margin: 0; display: flex; flex-direction: column; gap: 6px; max-height: 360px; overflow-y: auto; }
-.executive-decision-list button { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: #fff; padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
+.executive-decision-list button { width: 100%; text-align: left; border: 1px solid var(--line); border-radius: 8px; background: var(--surface); padding: 8px 10px; display: flex; flex-direction: column; gap: 2px; }
 .executive-decision-list button:hover, .executive-decision-list button:focus-visible { border-color: var(--blue); background: var(--blue-tint); }
 .executive-decision-list small { color: var(--muted, #64748b); overflow-wrap: anywhere; }
 .executive-decision-kind { align-self: flex-start; font-size: 0.72rem; font-weight: 700; padding: 1px 8px; border-radius: 999px; background: var(--amber-tint); color: #92400E; }
@@ -3049,12 +3049,26 @@ body {
 
 /* ฟอร์มโปรเจกต์: การมองเห็น + Section ที่เกี่ยวข้อง (utils/access.js) */
 .project-form-visibility { display: inline-flex; gap: 6px; flex-wrap: wrap; }
-.project-form-visibility button { border: 1.5px solid var(--line, #cbd5e1); background: #fff; border-radius: 10px; padding: 6px 14px; font-size: 13.5px; font-weight: 600; color: var(--ink, #0f172a); }
-.project-form-visibility button.is-selected { border-color: var(--blue, #2f5bd0); background: #e3ecff; color: #1b3a8a; }
+.project-form-visibility button { border: 1.5px solid var(--line, #cbd5e1); background: var(--surface); border-radius: 10px; padding: 6px 14px; font-size: 13.5px; font-weight: 600; color: var(--ink, #0f172a); }
+.project-form-visibility button.is-selected { border-color: var(--blue, #2f5bd0); background: var(--blue-tint); color: var(--blue); }
 .project-form-sections { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 8px 16px; }
 .project-form-division { display: flex; flex-direction: column; gap: 4px; }
 .project-form-division-name { font-size: 12px; font-weight: 700; color: var(--muted, #64748b); text-transform: uppercase; letter-spacing: .02em; }
 .project-form-section { display: flex; align-items: center; gap: 6px; font-size: 13.5px; cursor: pointer; }
+
+/* Shared focus treatment for native and Bootstrap form controls in both light themes. */
+.form-control:focus,
+.form-select:focus,
+.form-check-input:focus,
+.form-range:focus::-webkit-slider-thumb,
+.form-range:focus::-moz-range-thumb {
+  border-color: var(--blue);
+  box-shadow: 0 0 0 0.2rem var(--focus-ring);
+}
+
+:where(button, a, input, select, textarea, [tabindex]):focus-visible {
+  outline-color: var(--blue);
+}
 
 /* Company holiday controls extend the existing calendar dropdown in place. */
 .calendar-dropdown-menu.calendar-expanded { position: fixed; inset: 5vh 5vw auto auto; width: min(90vw, 920px); max-width: 90vw; max-height: 90vh; overflow-y: auto; z-index: 1090; }

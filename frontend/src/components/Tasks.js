@@ -21,7 +21,10 @@ import { today } from '../utils/localDate';
 import { useMockData } from '../context/MockDataContext';
 import TaskFormModal from './project-detail/TaskFormModal';
 import { PRIORITY_LABELS, TASK_STATUS_LABELS, priorityLabel } from '../utils/labels';
-import { checklistProgressPercent, ymd, dueDateShort } from '../utils/projectTrackingUtils';
+import { checklistProgressPercent } from '../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../utils/datePreferences';
+import { getTasksDefaultView } from '../utils/browserViewPreferences';
+import { useLoginSession } from '../utils/session';
 import {
   CalendarDays,
   CircleCheck,
@@ -52,10 +55,13 @@ const SCOPES = [
 const taskProgress = (task) => (task.status === 'completed' ? 100 : checklistProgressPercent(task.checklist || []));
 
 export default function Tasks() {
+  const session = useLoginSession();
+  const [dateFormat] = useEmployeeDateFormat();
   const location = useLocation();
   const navigate = useNavigate();
   const { tasks: taskList, projects, actorId, createTask } = useMockData();
-  const [currentView, setCurrentView] = useState('list'); // 'list' หรือ 'kanban'
+  const [currentView, setCurrentView] = useState(getTasksDefaultView); // 'list' หรือ 'kanban'; browser-local initial default
+  useEffect(() => { setCurrentView(getTasksDefaultView()); }, [session?.employeeId]);
   const [scope, setScope] = useState('mine');
   const [projectFilter, setProjectFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
@@ -318,7 +324,7 @@ export default function Tasks() {
                         <td>{renderPriorityBadge(task.priority)}</td>
                         <td>
                           <span className={`small ${isTaskOverdue ? 'text-danger fw-semibold' : 'text-muted'}`}>
-                            {ymd(task.dueDate)}
+                            {formatDateDisplay(task.dueDate, dateFormat, '-')}
                             {isTaskOverdue && ' (เลยกำหนด)'}
                           </span>
                         </td>
@@ -424,7 +430,7 @@ export default function Tasks() {
                                 <div className="d-flex align-items-center gap-1">
                                   <CalendarDays size={12} className={isTaskOverdue ? 'text-danger' : 'text-muted'} />
                                   <span className={isTaskOverdue ? 'text-danger fw-semibold' : 'text-muted'}>
-                                    {dueDateShort(task.dueDate)}
+                                    {formatDateDisplay(task.dueDate, dateFormat)}
                                   </span>
                                 </div>
 

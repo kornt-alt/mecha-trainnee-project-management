@@ -18,6 +18,8 @@ import { api, useLoad } from '../utils/api';
 import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/config';
 import { PRIORITY_LABELS } from '../utils/labels';
 import { today } from '../utils/localDate';
+import { useLoginSession } from '../utils/session';
+import { getProjectsDefaultView } from '../utils/browserViewPreferences';
 import { useMockData } from '../context/MockDataContext';
 import { currentEmployees } from '../data/employeeStore';
 import { MOCK_DEPARTMENTS, MOCK_DIVISIONS } from '../data/mockData';
@@ -76,11 +78,13 @@ const sortProjectsByUrgency = (projects) => {
 };
 
 export default function Projects() {
+  const session = useLoginSession();
   const location = useLocation();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
-  const [viewMode, setViewMode] = useState('card'); // 'table' | 'card'
+  const [viewMode, setViewMode] = useState(getProjectsDefaultView); // 'table' | 'card'; browser-local initial default
+  useEffect(() => { setViewMode(getProjectsDefaultView()); }, [session?.employeeId]);
   const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`);
   const [editing, setEditing] = useState(null); // null = ปิด Modal · {} ไม่มี id = เพิ่มใหม่
   const [deleting, setDeleting] = useState(null); // โปรเจกต์ที่รอยืนยันการลบ

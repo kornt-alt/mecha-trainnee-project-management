@@ -2,7 +2,8 @@
 import { useMemo } from 'react';
 import { Card } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
-import { today, ymd } from '../../utils/projectTrackingUtils';
+import { today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 
 const parseDay = (value) => {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -20,6 +21,7 @@ const statusColor = {
 
 export default function ProjectTimeline({ projectId, onOpenTask }) {
   const { projects, tasks } = useMockData();
+  const [dateFormat] = useEmployeeDateFormat();
   const project = projects.find((item) => String(item.id) === String(projectId));
   const rangeStart = project ? project.startDate || today() : today();
   const rangeEnd = project ? project.dueDate || rangeStart : rangeStart;
@@ -78,7 +80,7 @@ export default function ProjectTimeline({ projectId, onOpenTask }) {
                 <div className="workspace-reference-timeline-track">
                   {ticks.slice(1).map((tick) => <i key={tick.timestamp} style={{ left: `${tick.left}%` }} aria-hidden="true" />)}
                   {currentPosition !== null && <i className="workspace-reference-today" style={{ left: `${currentPosition}%` }} aria-label="วันนี้" />}
-                  <span className={overdue ? 'is-overdue' : ''} style={{ left: `${left}%`, width: `${width}%`, backgroundColor: statusColor[task.status] || statusColor.not_started }} title={`${task.title}: ${start ? ymd(start) : 'ไม่ระบุ'} – ${end ? ymd(end) : 'ไม่ระบุ'}`} />
+                  <span className={overdue ? 'is-overdue' : ''} style={{ left: `${left}%`, width: `${width}%`, backgroundColor: statusColor[task.status] || statusColor.not_started }} title={`${task.title}: ${start ? formatDateDisplay(start, dateFormat) : 'ไม่ระบุ'} – ${end ? formatDateDisplay(end, dateFormat) : 'ไม่ระบุ'}`} />
                 </div>
               </div>;
             })}

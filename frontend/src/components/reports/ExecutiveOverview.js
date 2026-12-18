@@ -16,6 +16,7 @@ import { ownerOf } from '../../utils/projectTrackingUtils';
 import HealthBadge from '../common/HealthBadge';
 import { memberWorkload } from '../../utils/workload';
 import useLocalDay from '../../utils/useLocalDay';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 
 const DECISION_LABELS = { closure: 'ขอปิดโปรเจกต์', blocked: 'ติดปัญหา', stale_review: 'รอตรวจนาน' };
 const baht = (value) => Number(value || 0).toLocaleString('th-TH');
@@ -48,6 +49,7 @@ export default function ExecutiveOverview({
   const employees = employeesProp ?? contextEmployees;
   const navigate = useNavigate();
   const now = useLocalDay();
+  const [dateFormat] = useEmployeeDateFormat();
 
   const rows = useMemo(() => projects.map((project) => {
     const related = tasks.filter((task) => String(task.projectId) === String(project.id));
@@ -141,7 +143,7 @@ export default function ExecutiveOverview({
                         <ProgressBar now={row.percent} style={{ height: 6 }} variant={row.percent === 100 ? 'success' : 'primary'} aria-label={`งานเสร็จ ${row.percent}%`} />
                         <span className="small text-muted">{row.done}/{row.total} งาน</span>
                       </td>
-                      <td className="small text-nowrap">{row.project.dueDate ? row.project.dueDate.split('-').reverse().join('/') : '—'}</td>
+                      <td className="small text-nowrap">{row.project.dueDate ? formatDateDisplay(row.project.dueDate, dateFormat) : '—'}</td>
                       <td className={`text-end small text-nowrap ${row.spend.percent > 90 ? 'text-danger fw-semibold' : ''}`}>{row.spend.budget || row.spend.spent ? `${baht(row.spend.spent)} / ${row.spend.budget ? baht(row.spend.budget) : '—'}` : '—'}</td>
                       <td className="text-end small text-nowrap">{row.cycle.count ? <>{formatDuration(row.cycle.total)}<div className="text-muted">รอตรวจ {formatDuration(row.cycle.review)}</div></> : '—'}</td>
                     </tr>

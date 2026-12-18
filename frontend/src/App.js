@@ -13,7 +13,7 @@ import Reports from './components/Reports';
 import Workload from './components/Workload';
 import Boards from './components/boards/BoardsOverview';
 import BoardCanvasPage from './components/boards/BoardCanvasPage';
-import PlaceholderPage from './components/PlaceholderPage';
+import Settings from './components/Settings';
 import NotFound from './components/NotFound';
 import NotificationCenter from './components/notifications/NotificationCenter';
 import NotificationDetail from './components/notifications/NotificationDetail';
@@ -115,17 +115,7 @@ function RoutedApplication() {
             <Route path="audit-log" element={<RequireAdmin><AuditLog /></RequireAdmin>} />
             <Route path="exports" element={<RequireAdmin><ExportHistory /></RequireAdmin>} />
             <Route path="exports/:exportId" element={<RequireAdmin><ExportDetail /></RequireAdmin>} />
-            <Route
-              path="settings"
-              element={
-                <RequireAdmin>
-                  <PlaceholderPage
-                    title="ตั้งค่าระบบ"
-                    description="การตั้งค่าระบบและการเชื่อมต่อฐานข้อมูล"
-                  />
-                </RequireAdmin>
-              }
-            />
+            <Route path="settings" element={<Settings />} />
             <Route path="about" element={<About />} />
             {/* Project Workspace อยู่ใน Layout ด้วย — เดิมอยู่นอก ทำให้ sidebar / Header / กระดิ่งหายเวลาเข้าโปรเจกต์ */}
             <Route path="projects/:projectId" element={<ProjectDetail />} />

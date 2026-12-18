@@ -9,21 +9,51 @@ import React, { useMemo, useState } from 'react';
 import { Card, Col, Form, Row } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
 import { useMockData } from '../context/MockDataContext';
-import { memberWorkloadSummary, TASK_SIZE_POINTS } from '../utils/workload';
+import { deadlineEntriesForView, deadlineRoleFor, isValidDateKey, memberWorkloadSummary, taskDeadlineStatus, TASK_SIZE_POINTS } from '../utils/workload';
 import useLocalDay from '../utils/useLocalDay';
 import { WORKLOAD_LEVEL_LABELS, taskSizeLabel, taskStatusLabel } from '../utils/labels';
-import { TaskBlockedBadge } from './TaskBadges';
+import { TaskBlockedBadge, TaskStatusBadge } from './TaskBadges';
 import './workload.css';
 import { toLocalDateKey } from '../utils/localDate';
+import { formatDateDisplay, useEmployeeDateFormat } from '../utils/datePreferences';
 
 const LEVELS = ['over', 'heavy', 'normal', 'free'];
-const thaiDate = (value) => (value ? value.split('-').reverse().join('/') : '—');
+const thaiDate = (value, format) => formatDateDisplay(value, format);
+
+const DEADLINE_LABELS = { overdue: 'เลยกำหนด', today: 'วันนี้', soon: 'ใกล้ถึงกำหนด', upcoming: 'กำหนดส่ง', undated: 'ยังไม่ระบุกำหนดส่ง' };
+export function uniqueDeadlineTasks(rows) {
+  const tasksById = new Map();
+  rows.flatMap((row) => row.tasks).forEach((task) => {
+    if (!tasksById.has(String(task.id))) tasksById.set(String(task.id), task);
+  });
+  return [...tasksById.values()];
+}
+
+export function deadlineTaskSummary(tasks) {
+  return {
+    overdue: tasks.filter((task) => task.deadlineStatus === 'overdue').length,
+    withinWeek: tasks.filter((task) => ['today', 'soon'].includes(task.deadlineStatus)).length,
+    total: tasks.length,
+  };
+}
+
+export function resolveDeadlineResponsibleEmployees(task, employees) {
+  const employeeById = new Map(employees.map((employee) => [String(employee.id), employee]));
+  const roles = new Map();
+  if (task.assigneeId != null) roles.set(String(task.assigneeId), 'owner');
+  (task.collaborators || []).forEach((id) => {
+    const key = String(id);
+    if (!roles.has(key)) roles.set(key, 'collaborator');
+  });
+  return [...roles].map(([id, role]) => ({ employee: employeeById.get(id), role }))
+    .filter(({ employee }) => employee);
+}
 
 export function WorkloadLevelBadge({ level }) {
   return <span className={`workload-level workload-level-${level}`} data-level={level}>{WORKLOAD_LEVEL_LABELS[level]}</span>;
 }
 
-function MemberTasks({ row, today, onOpen }) {
+function MemberTasks({ row, today, onOpen, dateFormat }) {
   if (!row.tasks.length) return <p className="workload-member-empty">ไม่มีงานค้าง</p>;
   return (
     <ul className="workload-member-tasks" aria-label={`งานค้างของ ${row.employee.name}`}>
@@ -36,7 +66,7 @@ function MemberTasks({ row, today, onOpen }) {
               <span className="workload-task-title">{task.title} <TaskBlockedBadge task={task} /><span className="workload-task-points">{taskSizeLabel(task.size)} · {task.points} แต้ม</span></span>
               <span className="workload-task-meta">
                 {task.projectName} · {taskStatusLabel(task.status)} · {role}
-                {task.dueDate && <> · <span className={overdue ? 'text-danger fw-semibold' : ''}>{overdue ? 'เลยกำหนด ' : 'ส่ง '}{thaiDate(task.dueDate)}</span></>}
+                {task.dueDate && <> · <span className={overdue ? 'text-danger fw-semibold' : ''}>{overdue ? 'เลยกำหนด ' : 'ส่ง '}{thaiDate(task.dueDate, dateFormat)}</span></>}
               </span>
             </button>
           </li>
@@ -46,14 +76,37 @@ function MemberTasks({ row, today, onOpen }) {
   );
 }
 
+function DeadlineTask({ task, onOpen, dateFormat, projectName, responsibleEmployees, employees }) {
+  const dateText = isValidDateKey(task.dueDate) ? thaiDate(task.dueDate, dateFormat) : DEADLINE_LABELS.undated;
+  return <button type="button" className={`workload-deadline-task deadline-${task.deadlineStatus}`} onClick={() => onOpen(task)}>
+    <span className="workload-deadline-main">
+      <strong>{task.title}</strong><TaskBlockedBadge task={task} />
+      <small className="workload-deadline-project">{projectName || 'ไม่ระบุโปรเจกต์'}</small>
+      <span className="workload-deadline-responsible" aria-label="ผู้รับผิดชอบงาน">
+        {responsibleEmployees.map(({ employee, role }) => <span className="workload-deadline-person" key={`${role}:${employee.id}`}>
+          <b>{role === 'owner' ? 'ผู้รับผิดชอบหลัก' : 'ผู้ร่วมงาน'}:</b> {employee.name}
+        </span>)}
+        {task.status === 'pending_review' && task.reviewerId != null && <span className="workload-deadline-person workload-deadline-reviewer">
+          <b>ผู้ตรวจ:</b> {employees.find((person) => String(person.id) === String(task.reviewerId))?.name || 'ไม่ระบุ'}
+        </span>}
+      </span>
+    </span>
+    <span className="workload-deadline-meta"><span className={`workload-deadline-label deadline-label-${task.deadlineStatus}`}>{DEADLINE_LABELS[task.deadlineStatus]}</span><b>{dateText}</b><TaskStatusBadge task={task} /></span>
+  </button>;
+}
+
+
 export default function Workload() {
   // peopleInView = เฉพาะคนที่ผู้ใช้ปัจจุบันมีสิทธิ์เห็น (utils/access.js) · tasks / projects ถูกกรองตามสิทธิ์มาแล้ว
   const { peopleInView: employees, tasks, projects, teams } = useMockData();
+  const [dateFormat] = useEmployeeDateFormat();
   const navigate = useNavigate();
   const [teamId, setTeamId] = useState('all');
   const [projectId, setProjectId] = useState('all');
   const [search, setSearch] = useState('');
-  const [view, setView] = useState('people'); // 'people' | 'teams'
+  const [view, setView] = useState('people'); // Existing Workload presentation mode.
+  const [deadlineView, setDeadlineView] = useState('people'); // Deadline layout selector.
+  const [pageView, setPageView] = useState('workload'); // 'workload' | 'deadlines'
   const [expandedId, setExpandedId] = useState(null);
   const now = useLocalDay();
   const today = toLocalDateKey(now);
@@ -87,6 +140,48 @@ export default function Workload() {
     })
     .filter(({ members }) => !search.trim() || members.length > 0);
   const maxPoints = Math.max(1, ...rows.map((row) => row.points));
+  const weekEndDate = new Date(now);
+  weekEndDate.setDate(weekEndDate.getDate() + 7);
+  const weekEnd = toLocalDateKey(weekEndDate);
+  const deadlinePeople = employees.filter((person) => {
+    const query = search.trim().toLowerCase();
+    const belongsToTeam = teamId === 'all' || teams.some((team) => String(team.id) === teamId
+      && (team.memberEmployeeIds || []).some((id) => String(id) === String(person.id)));
+    return belongsToTeam && (!query || person.name.toLowerCase().includes(query));
+  });
+  const projectById = new Map(projects.map((project) => [String(project.id), project]));
+  const deadlineRows = useMemo(() => deadlinePeople.map((employee) => {
+    const employeeId = String(employee.id);
+    const entries = [];
+    tasks.forEach((task) => {
+      if (task.status === 'completed' || (projectId !== 'all' && String(task.projectId) !== String(projectId))) return;
+      const role = deadlineRoleFor(task, employeeId);
+      if (!role) return;
+      const status = taskDeadlineStatus(task, today, weekEnd);
+      const responsibleEmployees = resolveDeadlineResponsibleEmployees(task, employees);
+      entries.push({ ...task, deadlineStatus: status, responsibleEmployees });
+    });
+    entries.sort((a, b) => {
+      const aValid = isValidDateKey(a.dueDate);
+      const bValid = isValidDateKey(b.dueDate);
+      if (aValid && bValid) return a.dueDate.localeCompare(b.dueDate) || String(a.title).localeCompare(String(b.title));
+      if (aValid) return -1;
+      if (bValid) return 1;
+      return String(a.title).localeCompare(String(b.title));
+    });
+    return { employee, tasks: entries };
+  }), [deadlinePeople, tasks, projectId, today, weekEnd, employees]);
+  const selectedTeams = teams.filter((team) => teamId === 'all' || String(team.id) === teamId);
+  const deadlineTeamRows = selectedTeams.map((team) => ({
+    team,
+    members: deadlineRows.filter((row) => (team.memberEmployeeIds || []).some((id) => String(id) === String(row.employee.id))),
+  })).filter(({ members }) => members.some((row) => row.tasks.length > 0));
+  const selectedTeamMemberIds = new Set(selectedTeams.flatMap((team) => (team.memberEmployeeIds || []).map(String)));
+  const unassignedTeamMembers = deadlineRows.filter((row) => !selectedTeamMemberIds.has(String(row.employee.id)));
+  const taskDeadlineEntries = uniqueDeadlineTasks(deadlineRows);
+  const deadlineEntries = deadlineView === 'tasks' ? taskDeadlineEntries : deadlineEntriesForView(deadlineRows, teams, teamId, deadlineView);
+  const deadlineSummary = deadlineTaskSummary(deadlineEntries);
+  const hasRenderedDeadlines = deadlineEntries.length > 0;
 
   const count = (level) => rows.filter((row) => row.level === level).length;
   const openTask = (task) => navigate(`/projects/${task.projectId}`, { state: { openTaskId: task.id } });
@@ -94,14 +189,20 @@ export default function Workload() {
   return (
     <div className="workload-page">
       <div className="mb-3">
-        <h1 className="page-title mb-1">ภาระงานของทีม (Workload)</h1>
-        <p className="text-muted small mb-0">
+        <h1 className="page-title mb-1">{pageView === 'workload' ? 'ภาระงานของทีม (Workload)' : 'กำหนดส่งงานของทีม'}</h1>
+        {pageView === 'workload' && <p className="text-muted small mb-0">
           ภาระ = แต้มของงานที่ยังเหลือ: งานเล็ก {TASK_SIZE_POINTS.small} · กลาง {TASK_SIZE_POINTS.medium} · ใหญ่ {TASK_SIZE_POINTS.large} แต้ม
           หักส่วนที่ติ๊กเช็กลิสต์แล้ว (ร่วมทำนับครึ่ง · รอเขาตรวจนับ ¼) แล้วเทียบกับค่ากลางของทีม — งานเกิน = 2 เท่าของค่ากลางขึ้นไป · งานหนัก = 1.5 เท่า หรือมีงานเลยกำหนด
-        </p>
+        </p>}
       </div>
 
-      <Row className="g-3 mb-3">
+      <div className="btn-group workload-page-toggle mb-3" role="group" aria-label="มุมมองหน้า">
+        <button type="button" className={`btn btn-sm ${pageView === 'workload' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={pageView === 'workload'} onClick={() => setPageView('workload')}>ภาระงาน</button>
+        <button type="button" className={`btn btn-sm ${pageView === 'deadlines' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={pageView === 'deadlines'} onClick={() => setPageView('deadlines')}>กำหนดส่ง</button>
+      </div>
+
+
+      {pageView === 'workload' && <><Row className="g-3 mb-3">
         {[
           ['สมาชิก', rows.length, 'text-primary'],
           [WORKLOAD_LEVEL_LABELS.over, count('over'), count('over') ? 'text-danger' : 'text-ink'],
@@ -120,21 +221,11 @@ export default function Workload() {
       <Card className="border-0 shadow-sm">
         <Card.Body>
           <div className="workload-toolbar">
-            <Form.Select size="sm" value={teamId} onChange={(event) => setTeamId(event.target.value)} aria-label="กรองทีม">
-              <option value="all">ทุกทีม</option>
-              {teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}
-            </Form.Select>
-            <Form.Select size="sm" value={projectId} onChange={(event) => setProjectId(event.target.value)} aria-label="กรองโปรเจกต์">
-              <option value="all">ทุกโปรเจกต์</option>
-              {projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}
-            </Form.Select>
+            <Form.Select size="sm" value={teamId} onChange={(event) => setTeamId(event.target.value)} aria-label="กรองทีม"><option value="all">ทุกทีม</option>{teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</Form.Select>
+            <Form.Select size="sm" value={projectId} onChange={(event) => setProjectId(event.target.value)} aria-label="กรองโปรเจกต์"><option value="all">ทุกโปรเจกต์</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</Form.Select>
             <Form.Control size="sm" placeholder="ค้นหาชื่อ..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="ค้นหาสมาชิก" />
-            <div className="btn-group workload-view-toggle" role="group" aria-label="มุมมอง">
-              <button type="button" className={`btn btn-sm ${view === 'people' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={view === 'people'} onClick={() => setView('people')}>รายคน</button>
-              <button type="button" className={`btn btn-sm ${view === 'teams' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={view === 'teams'} onClick={() => setView('teams')}>ตามทีม</button>
-            </div>
+            <div className="btn-group workload-view-toggle" role="group" aria-label="มุมมอง"><button type="button" className={`btn btn-sm ${view === 'people' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={view === 'people'} onClick={() => setView('people')}>รายคน</button><button type="button" className={`btn btn-sm ${view === 'teams' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={view === 'teams'} onClick={() => setView('teams')}>ตามทีม</button></div>
           </div>
-
           {view === 'people' ? (
             rows.length === 0 ? <p className="text-muted small mb-0">ไม่พบสมาชิกตามตัวกรอง</p> : (
               <div className="workload-table" role="table" aria-label="ภาระงานรายคน">
@@ -174,7 +265,7 @@ export default function Workload() {
                         <span role="cell" className="num" data-label="รอเขาตรวจ">{row.toReview}</span>
                         <span role="cell" className={`num${row.blocked ? ' text-danger fw-semibold' : ''}`} data-label="ติดปัญหา">{row.blocked}</span>
                       </button>
-                      {expanded && <MemberTasks row={row} today={today} onOpen={openTask} />}
+                      {expanded && <MemberTasks row={row} today={today} onOpen={openTask} dateFormat={dateFormat} />}
                     </div>
                   );
                 })}
@@ -205,8 +296,25 @@ export default function Workload() {
               ))}
             </Row>
           )}
+
         </Card.Body>
-      </Card>
+      </Card></>}
+      {pageView === 'deadlines' && <Card className="border-0 shadow-sm"><Card.Body>
+        <div className="workload-toolbar">
+          <Form.Select size="sm" value={teamId} onChange={(event) => setTeamId(event.target.value)} aria-label="กรองทีม"><option value="all">ทุกทีม</option>{teams.map((team) => <option key={team.id} value={team.id}>{team.name}</option>)}</Form.Select>
+          <Form.Select size="sm" value={projectId} onChange={(event) => setProjectId(event.target.value)} aria-label="กรองโปรเจกต์"><option value="all">ทุกโปรเจกต์</option>{projects.map((project) => <option key={project.id} value={project.id}>{project.name}</option>)}</Form.Select>
+          <Form.Control size="sm" placeholder="ค้นหาชื่อ..." value={search} onChange={(event) => setSearch(event.target.value)} aria-label="ค้นหาสมาชิก" />
+          <div className="btn-group workload-view-toggle" role="group" aria-label="มุมมอง"><button type="button" className={`btn btn-sm ${deadlineView === 'people' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={deadlineView === 'people'} onClick={() => setDeadlineView('people')}>รายคน</button><button type="button" className={`btn btn-sm ${deadlineView === 'teams' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={deadlineView === 'teams'} onClick={() => setDeadlineView('teams')}>ตามทีม</button><button type="button" className={`btn btn-sm ${deadlineView === 'tasks' ? 'btn-primary' : 'btn-outline-primary'}`} aria-pressed={deadlineView === 'tasks'} onClick={() => setDeadlineView('tasks')}>ตามงาน</button></div>
+        </div>
+        <div className="workload-deadline-view"><Row className="g-3 mb-3">
+          {[['งานเลยกำหนด', deadlineSummary.overdue, 'text-danger'], ['ครบกำหนดภายใน 7 วัน', deadlineSummary.withinWeek, 'text-primary'], ['งานที่แสดงทั้งหมด', deadlineSummary.total, 'text-ink']].map(([label, value, tone]) => <Col xs={12} sm={4} key={label}><Card className="border-0 shadow-sm p-3 h-100 workload-kpi"><span className="small text-muted fw-medium">{label}</span><span className={`h3 fw-bold mb-0 ${tone}`}>{value}</span></Card></Col>)}
+        </Row>{!hasRenderedDeadlines ? <p className="text-muted small mb-0" role="status">ไม่พบงานตามตัวกรอง</p> : deadlineView === 'tasks' ? <div className="workload-deadline-task-groups">{taskDeadlineEntries.map((task) => <DeadlineTask key={task.id} task={task} onOpen={openTask} dateFormat={dateFormat} projectName={projectById.get(String(task.projectId))?.name} responsibleEmployees={task.responsibleEmployees} employees={employees} />)}</div> : deadlineView === 'people' ? <div className="workload-deadline-groups">
+          {deadlineRows.filter((row) => row.tasks.length > 0).map(({ employee, tasks: employeeTasks }) => <section className="workload-deadline-group" key={employee.id} aria-label={`กำหนดส่งของ ${employee.name}`}><h2>{employee.name}<small>{(teams.filter((team) => (team.memberEmployeeIds || []).some((id) => String(id) === String(employee.id))).map((team) => team.name).join(', ')) || employee.position || ''}</small></h2>{employeeTasks.map((task) => <DeadlineTask key={`${employee.id}:${task.id}`} task={task} onOpen={openTask} dateFormat={dateFormat} projectName={projectById.get(String(task.projectId))?.name} responsibleEmployees={task.responsibleEmployees} employees={employees} />)}</section>)}
+        </div> : <div className="workload-deadline-groups">
+          {deadlineTeamRows.map(({ team, members }) => <section className="workload-deadline-group" key={team.id} aria-label={`กำหนดส่งทีม ${team.name}`}><h2>{team.name}</h2>{members.filter((row) => row.tasks.length > 0).map(({ employee, tasks: employeeTasks }) => <div className="workload-deadline-member" key={employee.id}><h3>{employee.name}</h3>{employeeTasks.map((task) => <DeadlineTask key={`${employee.id}:${task.id}`} task={task} onOpen={openTask} dateFormat={dateFormat} projectName={projectById.get(String(task.projectId))?.name} responsibleEmployees={task.responsibleEmployees} employees={employees} />)}</div>)}</section>)}
+          {unassignedTeamMembers.some((row) => row.tasks.length > 0) && <section className="workload-deadline-group" aria-label="กำหนดส่งของพนักงานไม่สังกัดทีม"><h2>ไม่สังกัดทีม</h2>{unassignedTeamMembers.filter((row) => row.tasks.length > 0).map(({ employee, tasks: employeeTasks }) => <div className="workload-deadline-member" key={employee.id}><h3>{employee.name}</h3>{employeeTasks.map((task) => <DeadlineTask key={`${employee.id}:${task.id}`} task={task} onOpen={openTask} dateFormat={dateFormat} projectName={projectById.get(String(task.projectId))?.name} responsibleEmployees={task.responsibleEmployees} employees={employees} />)}</div>)}</section>}
+        </div>}</div>
+      </Card.Body></Card>}
     </div>
   );
 }

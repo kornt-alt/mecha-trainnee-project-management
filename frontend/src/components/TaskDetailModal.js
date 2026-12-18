@@ -12,6 +12,7 @@ import { checklistProgressPercent } from '../utils/projectTrackingUtils';
 import { formatDuration, statusDurations } from '../utils/executiveMetrics';
 import { taskSizeLabel, taskStatusLabel } from '../utils/labels';
 import { attachmentService } from '../utils/attachmentService';
+import { formatDateDisplay, useEmployeeDateFormat } from '../utils/datePreferences';
 
 const employee = (id) => currentEmployees().find((item) => String(item.id) === String(id));
 const checklistDate = (value) => {
@@ -30,6 +31,7 @@ export default function TaskDetailModal({
   onAddComment,
   actorId: workspaceActorId,
 }) {
+  const [dateFormat] = useEmployeeDateFormat();
   const {
     projects, tasks, labels, activity, actorId: contextActorId, updateTask, deleteTask,
     access,
@@ -412,7 +414,7 @@ export default function TaskDetailModal({
         <dt>ผู้รับผิดชอบหลัก</dt><dd>{assignee && <span className="project-detail-avatar" data-person-id={assignee.id} aria-hidden="true">{initialsOf(assignee.id)}</span>}{assignee?.name || 'ไม่ระบุ'}{assignee?.isActive === false && <span className="inactive-person-badge">ปิดบัญชี</span>}</dd>
         <dt>ผู้ร่วมงาน</dt><dd>{(task.collaborators || []).map((id) => employee(id)?.name).filter(Boolean).join(', ') || 'ไม่มี'}</dd>
         <dt>ผู้ตรวจ (Reviewer)</dt><dd>{isSelfReview ? 'ตรวจเอง' : reviewer?.name || 'ยังไม่ได้กำหนด'}</dd>
-        <dt>กำหนด</dt><dd>{task.startDate || '—'}{task.dueDate ? ` – ${task.dueDate}` : ''}</dd>
+        <dt>กำหนด</dt><dd>{task.startDate ? formatDateDisplay(task.startDate, dateFormat) : '—'}{task.dueDate ? ` – ${formatDateDisplay(task.dueDate, dateFormat)}` : ''}</dd>
         <dt>ขนาดงาน</dt><dd>{taskSizeLabel(task.size)}</dd>
         {task.priority && <><dt>ความสำคัญ</dt><dd><TaskPriorityBadge priority={task.priority} workspaceMode /></dd></>}
       </dl>
