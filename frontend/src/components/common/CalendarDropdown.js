@@ -18,6 +18,7 @@ import { THAI_MONTH_NAMES_FULL } from '../../utils/thaiMonths';
 import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { toLocalDateKey } from '../../utils/localDate';
 import { addCompanyHoliday, deleteCompanyHoliday, readCompanyHolidays, subscribeCompanyHolidays, updateCompanyHoliday } from '../../utils/companyHolidays';
+import { addPersonalEvent, deletePersonalEvent, readPersonalEvents, subscribePersonalEvents, updatePersonalEvent } from '../../utils/personalCalendarEvents';
 
 const THAI_DAYS = ['อา', 'จ', 'อ', 'พ', 'พฤ', 'ศ', 'ส'];
 
@@ -31,15 +32,19 @@ export default function CalendarDropdown({
   onClose,
   currentTime = new Date(),
 }) {
-  const { tasks, access } = useMockData();
+  const { tasks, access, actorId } = useMockData();
   const isAdmin = Boolean(access?.isAdmin);
   const [holidays, setHolidays] = useState(readCompanyHolidays);
   const [expanded, setExpanded] = useState(false);
+  const [personalEvents, setPersonalEvents] = useState(() => readPersonalEvents(actorId));
+  const [personalDraft, setPersonalDraft] = useState(null);
+  useEffect(() => { setPersonalEvents(readPersonalEvents(actorId)); }, [actorId]);
+  useEffect(() => subscribePersonalEvents(() => setPersonalEvents(readPersonalEvents(actorId))), [actorId]);
   const [holidayDraft, setHolidayDraft] = useState(null);
   const [dateFormat] = useEmployeeDateFormat();
   const containerRef = useRef(null);
   useEffect(() => subscribeCompanyHolidays(() => setHolidays(readCompanyHolidays())), []);
-  useEffect(() => { if (!isOpen) { setExpanded(false); setHolidayDraft(null); } }, [isOpen]);
+  useEffect(() => { if (!isOpen) { setExpanded(false); setHolidayDraft(null); setPersonalDraft(null); } }, [isOpen]);
   const [selectedTask, setSelectedTask] = useState(null);
   useEffect(() => {
     if (!isOpen) {
@@ -113,7 +118,7 @@ export default function CalendarDropdown({
   const tasksByDueDate = useMemo(() => {
     const map = {};
     if (!tasks || !Array.isArray(tasks)) return map;
-    tasks.forEach((t) => {
+    tasks.filter((task) => String(task.assigneeId) === String(actorId)).forEach((t) => {
       if (t.dueDate) {
         if (!map[t.dueDate]) {
           map[t.dueDate] = [];
@@ -122,7 +127,7 @@ export default function CalendarDropdown({
       }
     });
     return map;
-  }, [tasks]);
+  }, [tasks, actorId]);
 
   // คำนวณตารางวันในเดือน
   const calendarCells = useMemo(() => {
@@ -198,6 +203,12 @@ export default function CalendarDropdown({
   const selectedDayTasks = tasksByDueDate[selectedDateIso] || [];
   const holidaysByDate = useMemo(() => holidays.reduce((map, item) => { (map[item.date] ||= []).push(item); return map; }, {}), [holidays]);
   const selectedDayHolidays = holidaysByDate[selectedDateIso] || [];
+  const personalEventsByDate = useMemo(() => personalEvents.reduce((map, item) => { (map[item.date] ||= []).push(item); return map; }, {}), [personalEvents]);
+  const selectedDayPersonalEvents = personalEventsByDate[selectedDateIso] || [];
+  const commitPersonalEvent = () => {
+    const saved = personalDraft?.id ? updatePersonalEvent(actorId, personalDraft.id, personalDraft) : addPersonalEvent(actorId, personalDraft || {});
+    if (saved) { setPersonalEvents(readPersonalEvents(actorId)); setPersonalDraft(null); }
+  };
   const commitHoliday = () => {
     const saved = holidayDraft?.id ? updateCompanyHoliday(holidayDraft.id, holidayDraft) : addCompanyHoliday(holidayDraft || {});
     if (saved) { setHolidays(readCompanyHolidays()); setHolidayDraft(null); }
@@ -353,6 +364,8 @@ export default function CalendarDropdown({
           const isCellToday = isToday(cell.date);
           const isCellSelected = isSelected(cell.date);
           const cellTasks = tasksByDueDate[cell.isoStr] || [];
+          const cellPersonalEvents = personalEventsByDate[cell.isoStr] || [];
+          const hasPersonalEvents = cellPersonalEvents.length > 0;
           const cellHolidays = holidaysByDate[cell.isoStr] || [];
           const hasHoliday = cellHolidays.length > 0;
           const hasTasks = cellTasks.length > 0;
@@ -362,7 +375,7 @@ export default function CalendarDropdown({
             <button
               key={cell.isoStr + (cell.isPrevMonth ? '-prev' : cell.isNextMonth ? '-next' : '')}
               type="button"
-              className={`calendar-day-btn ${!cell.isCurrentMonth ? 'other-month' : ''} ${isCellToday ? 'is-today' : ''} ${isCellSelected ? 'is-selected' : ''} ${hasTasks ? 'has-tasks' : ''} ${hasHoliday ? 'has-holiday' : ''}`}
+              className={`calendar-day-btn ${!cell.isCurrentMonth ? 'other-month' : ''} ${isCellToday ? 'is-today' : ''} ${isCellSelected ? 'is-selected' : ''} ${hasTasks ? 'has-tasks' : ''} ${hasHoliday ? 'has-holiday' : ''} ${hasPersonalEvents ? 'has-personal-events' : ''}`}
               onClick={() => {
                 setSelectedDate(new Date(cell.date));
                 // ถ้าคลิกวันของเดือนก่อนหน้าหรือถัดไป ให้เลื่อนหน้าจอไปยังเดือนนั้นด้วย
@@ -373,9 +386,10 @@ export default function CalendarDropdown({
               title={`${cell.day} ${THAI_MONTH_NAMES_FULL[cell.date.getMonth()]} ${cell.date.getFullYear() + 543}${hasTasks ? ` (${cellTasks.length} งาน)` : ''}${hasHoliday ? ` (${cellHolidays.map((item) => item.name).join(', ')})` : ''}`}
             >
               <span className="day-number">{cell.day}</span>
-              {(hasTasks || hasHoliday) && <span className={`calendar-indicators ${hasTasks && hasHoliday ? 'has-both' : ''}`} aria-hidden="true">
+              {(hasTasks || hasHoliday || hasPersonalEvents) && <span className="calendar-indicators" aria-hidden="true">
                 {hasTasks && <i className={`task-indicator-dot ${hasUrgentTask ? 'dot-urgent' : 'dot-normal'}`} />}
                 {hasHoliday && <i className="holiday-indicator-dot" />}
+                {hasPersonalEvents && <i className="personal-event-indicator-dot" />}
               </span>}
             </button>
           );
@@ -403,7 +417,7 @@ export default function CalendarDropdown({
         </div>
 
         <section className="calendar-holidays" aria-label="วันหยุดบริษัท">
-          <div className="calendar-holiday-heading">วันหยุดบริษัท {isAdmin && <button type="button" className="calendar-holiday-add" onClick={() => setHolidayDraft({ date: selectedDateIso, name: '', description: '' })}><Plus size={14} /> เพิ่มวันหยุด</button>}</div>
+          <div className="calendar-holiday-heading">วันหยุดบริษัท {isAdmin && <button type="button" className="calendar-holiday-add calendar-company-holiday-add" onClick={() => setHolidayDraft({ date: selectedDateIso, name: '', description: '' })}><Plus size={14} /> เพิ่มวันหยุด</button>}</div>
           {selectedDayHolidays.map((holiday) => <div className="calendar-holiday-item" key={holiday.id}>
             <div><strong>{holiday.name}</strong><span>{formatDateDisplay(holiday.date, dateFormat)}{holiday.description ? ` · ${holiday.description}` : ''}</span></div>
             {isAdmin && <div className="calendar-holiday-actions"><button type="button" aria-label={`แก้ไข ${holiday.name}`} onClick={() => setHolidayDraft({ ...holiday })}><Pencil size={14} /></button><button type="button" aria-label={`ลบ ${holiday.name}`} onClick={() => { deleteCompanyHoliday(holiday.id); setHolidays(readCompanyHolidays()); }}><Trash2 size={14} /></button></div>}
@@ -415,6 +429,21 @@ export default function CalendarDropdown({
           <input aria-label="ชื่อวันหยุด" value={holidayDraft.name} onChange={(event) => setHolidayDraft({ ...holidayDraft, name: event.target.value })} placeholder="ชื่อวันหยุด" required />
           <input aria-label="รายละเอียดวันหยุด" value={holidayDraft.description} onChange={(event) => setHolidayDraft({ ...holidayDraft, description: event.target.value })} placeholder="รายละเอียด (ถ้ามี)" />
           <button type="submit">บันทึก</button><button type="button" onClick={() => setHolidayDraft(null)}>ยกเลิก</button>
+        </form>}
+        <section className="calendar-personal-events" aria-label="กิจกรรมส่วนตัว">
+          <div className="calendar-holiday-heading">กิจกรรมส่วนตัว <button type="button" className="calendar-holiday-add" onClick={() => setPersonalDraft({ date: selectedDateIso, title: '', description: '', color: '#7c3aed' })}><Plus size={14} /> เพิ่มกิจกรรม</button></div>
+          {selectedDayPersonalEvents.map((item) => <div className="calendar-personal-event-item" key={item.id} style={{ '--personal-event-color': item.color }}>
+            <div><strong>{item.title}</strong><span>{formatDateDisplay(item.date, dateFormat)}{item.description ? ` · ${item.description}` : ''}</span></div>
+            <div className="calendar-holiday-actions"><button type="button" aria-label={`แก้ไขกิจกรรม ${item.title}`} onClick={() => setPersonalDraft({ ...item })}><Pencil size={14} /></button><button type="button" aria-label={`ลบกิจกรรม ${item.title}`} onClick={() => { deletePersonalEvent(actorId, item.id); setPersonalEvents(readPersonalEvents(actorId)); }}><Trash2 size={14} /></button></div>
+          </div>)}
+          {!selectedDayPersonalEvents.length && <div className="calendar-no-holiday">ไม่มีกิจกรรมส่วนตัวในวันนี้</div>}
+        </section>
+        {personalDraft && <form className="calendar-holiday-form calendar-personal-event-form" onSubmit={(event) => { event.preventDefault(); commitPersonalEvent(); }}>
+          <input aria-label="วันที่กิจกรรม" type="date" value={personalDraft.date} onChange={(event) => setPersonalDraft({ ...personalDraft, date: event.target.value })} required />
+          <input aria-label="ชื่อกิจกรรม" value={personalDraft.title} onChange={(event) => setPersonalDraft({ ...personalDraft, title: event.target.value })} placeholder="ชื่อกิจกรรม" required />
+          <input aria-label="รายละเอียดกิจกรรม" value={personalDraft.description} onChange={(event) => setPersonalDraft({ ...personalDraft, description: event.target.value })} placeholder="รายละเอียด (ถ้ามี)" />
+          <label>สี <input aria-label="สีกิจกรรม" type="color" value={personalDraft.color} onChange={(event) => setPersonalDraft({ ...personalDraft, color: event.target.value })} /></label>
+          <button type="submit">บันทึก</button><button type="button" onClick={() => setPersonalDraft(null)}>ยกเลิก</button>
         </form>}
         {/* รายการงานในวันที่เลือก */}
         <div className="selected-tasks-container">
