@@ -3073,9 +3073,12 @@ body {
 .calendar-holiday-item span, .calendar-no-holiday { color: var(--muted); font-size: .68rem; }
 .calendar-holiday-actions { display: flex; gap: 4px; }
 .calendar-holiday-form { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; padding: 8px; background: var(--paper); }
+.calendar-holiday-form input { min-width: 0; border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px; }
+.calendar-holiday-form button { border: 1px solid var(--line); border-radius: 6px; padding: 5px; background: var(--surface); color: var(--blue); }
+
 /* Distinguishes personal calendar entries from assigned-task and holiday markers. */
 .personal-event-indicator-dot { width: 5px; height: 5px; border-radius: 50%; background: #7c3aed; display: inline-block; }
-.calendar-personal-event-item { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-left: 3px solid var(--personal-event-color, #7c3aed); padding: .4rem .55rem; margin: .25rem 0; background: rgba(124, 58, 237, .06); border-radius: 4px; }
+.calendar-personal-event-item { display: flex; justify-content: space-between; align-items: center; gap: .5rem; border-left: 3px solid var(--personal-event-color, #7c3aed); padding: .4rem .55rem; margin: .25rem 0; background: var(--personal-event-tint, color-mix(in srgb, var(--personal-event-color, #7c3aed) 9%, var(--surface))); border-radius: 4px; }
 .calendar-personal-event-item > div:first-child { display: flex; flex-direction: column; min-width: 0; }
 .calendar-personal-event-item strong, .calendar-personal-event-item span { overflow-wrap: anywhere; }
 .calendar-personal-event-form label { display: flex; align-items: center; gap: .5rem; }
@@ -3088,4 +3091,179 @@ body {
 .calendar-dropdown-menu:not(.calendar-expanded) .calendar-footer-panel {
   max-height: 280px;
   overflow-y: auto;
+}
+
+/* Company holidays use a full-cell coral wash; selection remains the stronger state. */
+.calendar-day-btn.has-holiday:not(.is-selected) {
+  background: color-mix(in srgb, var(--holiday-color, #f08070) 24%, white);
+  color: #70251e;
+  border-color: #f2c2b9;
+}
+.calendar-day-btn.has-holiday:not(.is-selected):hover {
+  background: color-mix(in srgb, var(--holiday-color, #f08070) 34%, white);
+  color: #5b1d17;
+}
+.calendar-day-btn.is-selected.has-holiday {
+  background: var(--surface-selected) !important;
+  color: var(--surface-selected-ink) !important;
+  border-color: var(--blue);
+}
+
+/* Shared company holiday preset colors and per-holiday previews. */
+.calendar-holiday-item { border-left: 4px solid var(--holiday-color, #f08070); }
+.calendar-preset-item { display: flex; align-items: center; gap: 6px; padding: 4px 8px; border-left: 4px solid var(--holiday-color, #f08070); background: var(--surface); margin-bottom: 4px; }
+.calendar-preset-item span { flex: 1; }
+.holiday-color-preview { display: flex; align-items: center; gap: 5px; padding: 4px 7px; border-radius: 6px; color: #3d1713; font-size: .75rem; }
+.calendar-holiday-form select { min-width: 0; border: 1px solid var(--line-strong); border-radius: 6px; padding: 6px; }
+
+/* Compact inline preset controls inside the existing holiday color field. */
+.holiday-color-controls { grid-column: 1 / -1; display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.holiday-preset-swatches { display: inline-flex; align-items: center; gap: 4px; }
+.holiday-preset-swatch-wrap { display: inline-flex; align-items: center; gap: 2px; }
+.holiday-preset-swatch { width: 18px; height: 18px; padding: 0; border: 2px solid transparent; border-radius: 50%; cursor: pointer; }
+.holiday-preset-swatch.is-selected { border-color: var(--ink); box-shadow: 0 0 0 2px var(--surface); }
+.holiday-preset-mini-action { border: 0; background: transparent; color: var(--muted); padding: 1px; cursor: pointer; }
+.calendar-preset-save-link { border: 0; background: transparent; color: var(--blue); font-size: .7rem; padding: 2px 4px; cursor: pointer; }
+.holiday-preset-name-entry { display: inline-flex; gap: 4px; align-items: center; }
+.holiday-preset-name-entry input { width: 110px; }
+.holiday-preset-name-entry button { font-size: .7rem; }
+
+/* Compact template cards keep the preset name and holiday title visible in the form. */
+.holiday-template-list { grid-column: 1 / -1; display: grid; gap: 4px; width: 100%; }
+.holiday-template-item { display: flex; align-items: center; gap: 4px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); padding: 3px 5px; }
+.holiday-template-item.is-selected { border-color: var(--blue); background: var(--blue-tint); }
+.holiday-template-select { flex: 1; min-width: 0; display: flex; align-items: center; gap: 7px; border: 0; background: transparent; padding: 3px; text-align: left; color: var(--ink); cursor: pointer; }
+.holiday-template-select span { display: flex; flex-direction: column; min-width: 0; }
+.holiday-template-select strong, .holiday-template-select small { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.holiday-template-select small { color: var(--muted); font-size: .68rem; }
+.holiday-template-color { width: 12px; height: 12px; flex: 0 0 auto; border-radius: 50%; }
+.holiday-template-actions { display: inline-flex; gap: 1px; }
+
+/* Recent holiday colors are compact circular choices beside the color input. */
+.holiday-recent-colors { display: inline-flex; align-items: center; gap: 4px; }
+.holiday-recent-color { width: 18px; height: 18px; padding: 0; border: 1px solid var(--line); border-radius: 50%; cursor: pointer; }
+.holiday-recent-color.is-selected { outline: 2px solid var(--blue); outline-offset: 1px; }
+
+/* Cohesive holiday form layout: template, fields, color, description, and actions. */
+.calendar-holiday-form { display: flex; flex-direction: column; gap: 10px; padding: 12px; }
+.holiday-template-row, .holiday-form-fields, .holiday-color-controls, .holiday-form-actions { display: flex; align-items: center; gap: 8px; }
+.holiday-template-row { flex-direction: column; align-items: stretch; gap: 4px; }
+.holiday-template-row label, .holiday-form-fields label, .holiday-description-field { color: var(--muted); font-size: .72rem; font-weight: 600; }
+.holiday-template-select-wrap { display: flex; align-items: center; gap: 5px; }
+.holiday-template-select-wrap select { flex: 1; }
+.holiday-template-admin-actions { display: inline-flex; gap: 2px; }
+.holiday-template-admin-actions button { border: 0; background: transparent; color: var(--muted); padding: 4px; cursor: pointer; }
+.holiday-form-fields > label { flex: 1; }
+.holiday-form-fields input, .holiday-description-field input { display: block; width: 100%; margin-top: 4px; }
+.holiday-description-field input { min-height: 34px; }
+.holiday-color-controls { flex-wrap: wrap; }
+.holiday-form-actions { justify-content: flex-end; border-top: 1px solid var(--line); padding-top: 8px; }
+.holiday-form-actions button { white-space: nowrap; }
+.calendar-holiday-submit { border: 1px solid var(--blue); border-radius: var(--radius-sm); background: var(--blue); color: #fff; padding: 6px 10px; font: inherit; cursor: pointer; }
+.holiday-preset-name-entry { display: flex; gap: 6px; align-items: center; }
+.holiday-preset-name-entry input { flex: 1; }
+@media (max-width: 480px) { .holiday-form-fields { flex-direction: column; align-items: stretch; } .holiday-form-actions { justify-content: stretch; flex-wrap: wrap; } .holiday-form-actions button { flex: 1 1 auto; } }
+
+/* Final holiday-form polish: compact controls, visible top spacing, and stable responsive actions. */
+.calendar-dropdown-menu .calendar-holiday-form { position: relative; overflow: visible; }
+.calendar-dropdown-menu .holiday-template-row { padding-top: 2px; }
+.calendar-dropdown-menu .holiday-template-row label { line-height: 1.25; }
+.calendar-dropdown-menu .holiday-template-select-wrap select { height: 32px; padding: 4px 28px 4px 8px; font-size: .78rem; background: var(--surface); }
+.calendar-dropdown-menu .holiday-color-preview { background: transparent !important; color: var(--ink); padding: 0; font-size: .74rem; }
+.calendar-dropdown-menu .holiday-color-preview input[type="color"] { width: 30px; height: 26px; padding: 2px; border: 1px solid var(--line-strong); border-radius: 5px; background: var(--surface); cursor: pointer; }
+.calendar-dropdown-menu .holiday-color-controls { min-height: 30px; align-items: center; }
+.calendar-dropdown-menu .holiday-recent-colors { padding-left: 2px; }
+.calendar-dropdown-menu .holiday-recent-color { width: 16px; height: 16px; flex: 0 0 auto; }
+.calendar-dropdown-menu .holiday-form-actions { gap: 8px; margin-top: 2px; }
+.calendar-dropdown-menu .holiday-form-actions .btn-link { color: var(--muted); text-decoration: none; padding: 6px 8px; }
+.calendar-dropdown-menu .calendar-preset-save-link { border: 1px solid var(--line); border-radius: var(--radius-sm); background: var(--surface); padding: 5px 9px; color: var(--blue); font-size: .76rem; }
+.calendar-dropdown-menu .calendar-holiday-submit { padding: 6px 11px; font-size: .76rem; }
+@media (max-width: 480px) {
+  .calendar-dropdown-menu .holiday-form-actions { gap: 5px; }
+  .calendar-dropdown-menu .holiday-form-actions button { flex: 1 1 30%; min-width: 0; padding-inline: 5px; font-size: .72rem; }
+  .calendar-dropdown-menu .holiday-preset-name-entry { flex-wrap: wrap; }
+  .calendar-dropdown-menu .holiday-preset-name-entry input { min-width: 0; }
+}
+
+/* Align the neutral Cancel action with the secondary and primary footer buttons. */
+.calendar-dropdown-menu .holiday-form-actions > button {
+  box-sizing: border-box;
+  min-height: 32px;
+  padding: 6px 10px;
+  border-radius: var(--radius-sm);
+  font: inherit;
+  font-size: .76rem;
+  line-height: 1.25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+.calendar-dropdown-menu .holiday-form-actions > .btn-link {
+  border: 1px solid var(--line);
+  background: transparent;
+  color: var(--muted);
+}
+@media (max-width: 480px) {
+  .calendar-dropdown-menu .holiday-form-actions > button { min-height: 32px; padding-inline: 5px; }
+}
+
+/* Personal Event form: share the holiday form rhythm while giving labels room. */
+.calendar-dropdown-menu .calendar-personal-event-form {
+  gap: 12px;
+  padding: 12px;
+  min-width: 0;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-template-row {
+  width: 100%;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-template-select-wrap {
+  width: 100%;
+  min-width: 0;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-form-fields {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  align-items: start;
+  gap: 12px;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-form-fields > label,
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-description-field {
+  display: block;
+  min-width: 0;
+  color: var(--muted);
+  font-size: .72rem;
+  font-weight: 600;
+  line-height: 1.35;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-form-fields input,
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-description-field input {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  margin-top: 5px;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-color-controls {
+  justify-content: flex-start;
+  gap: 10px;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-color-preview {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  white-space: nowrap;
+}
+.calendar-dropdown-menu .calendar-personal-event-form .holiday-recent-colors {
+  flex-wrap: wrap;
+}
+@media (max-width: 480px) {
+  .calendar-dropdown-menu .calendar-personal-event-form .holiday-form-fields {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+  }
+  .calendar-dropdown-menu .calendar-personal-event-form .holiday-color-controls {
+    gap: 8px;
+  }
+  .calendar-dropdown-menu .calendar-personal-event-form .holiday-form-actions {
+    flex-wrap: wrap;
+  }
 }

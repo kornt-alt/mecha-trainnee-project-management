@@ -1,5 +1,5 @@
 // Verifies safe date-only company holiday persistence without touching task records.
-import { addCompanyHoliday, COMPANY_HOLIDAYS_KEY, deleteCompanyHoliday, readCompanyHolidays, updateCompanyHoliday } from './companyHolidays';
+import { addCompanyHoliday, addCompanyHolidayPreset, COMPANY_HOLIDAYS_KEY, COMPANY_HOLIDAY_PRESETS_KEY, deleteCompanyHoliday, deleteCompanyHolidayPreset, readCompanyHolidays, readCompanyHolidayPresets, updateCompanyHoliday, updateCompanyHolidayPreset } from './companyHolidays';
 
 beforeEach(() => window.localStorage.removeItem(COMPANY_HOLIDAYS_KEY));
 
@@ -7,7 +7,7 @@ test('safely parses malformed storage and rejects malformed records', () => {
   window.localStorage.setItem(COMPANY_HOLIDAYS_KEY, '{bad');
   expect(readCompanyHolidays()).toEqual([]);
   window.localStorage.setItem(COMPANY_HOLIDAYS_KEY, JSON.stringify([{ id: 'bad', date: '2026-02-30', name: 'Invalid' }, { id: 'ok', date: '2026-02-28', name: 'Valid' }]));
-  expect(readCompanyHolidays()).toEqual([{ id: 'ok', date: '2026-02-28', name: 'Valid' }]);
+  expect(readCompanyHolidays()).toEqual([{ id: 'ok', date: '2026-02-28', name: 'Valid', color: '#f08070', presetId: '' }]);
 });
 
 test('supports multiple holidays per day and add/edit/delete CRUD', () => {
@@ -25,4 +25,29 @@ test('rejects invalid date/name and safely handles storage write errors', () => 
   const setItem = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('blocked'); });
   expect(addCompanyHoliday({ date: '2026-01-01', name: 'Holiday' })).toBeNull();
   setItem.mockRestore();
+});
+
+
+test('manages shared presets and updates or safely detaches linked holidays', () => {
+  const preset = addCompanyHolidayPreset({ name: 'Company coral', title: 'Coral day', description: 'Annual', color: '#ef765f' });
+  expect(preset).toMatchObject({ name: 'Company coral', color: '#ef765f' });
+  expect(addCompanyHolidayPreset({ name: ' company CORAL ', title: 'Duplicate', color: '#ffffff' })).toBeNull();
+  const holiday = addCompanyHoliday({ date: '2026-03-01', name: 'Founding day', color: preset.color, presetId: preset.id });
+  expect(updateCompanyHolidayPreset(preset.id, { name: 'Updated coral', title: 'Updated day', description: 'Changed', color: '#cc5544' })).toBe(true);
+  expect(readCompanyHolidays().find(({ id }) => id === holiday.id)).toMatchObject({ presetId: preset.id, color: '#ef765f' });
+  expect(deleteCompanyHolidayPreset(preset.id)).toBe(true);
+  expect(readCompanyHolidays().find(({ id }) => id === holiday.id)).toMatchObject({ presetId: '', color: '#ef765f' });
+  expect(readCompanyHolidayPresets()).toEqual([]);
+});
+
+test('rejects invalid preset colors and names', () => {
+  expect(addCompanyHolidayPreset({ name: '', title: 'Bad', color: '#ffffff' })).toBeNull();
+  expect(addCompanyHolidayPreset({ name: 'Bad', title: 'Bad', color: 'red' })).toBeNull();
+  window.localStorage.setItem(COMPANY_HOLIDAY_PRESETS_KEY, '{bad');
+  expect(readCompanyHolidayPresets()).toEqual([]);
+});
+
+test('prevents duplicate holiday titles on the same date', () => {
+  expect(addCompanyHoliday({ date: '2026-05-01', name: 'Labour Day', color: '#f08070' })).not.toBeNull();
+  expect(addCompanyHoliday({ date: '2026-05-01', name: ' labour day ', color: '#ef765f' })).toBeNull();
 });

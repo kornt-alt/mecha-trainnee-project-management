@@ -2,6 +2,7 @@
 import { isDateKey } from './companyHolidays';
 
 const EVENT = 'mecha-personal-calendar-change';
+export const DEFAULT_PERSONAL_EVENT_COLOR = '#7c3aed';
 const keyFor = (userId) => `mecha.personal-calendar.v1.${encodeURIComponent(String(userId || ''))}`;
 const makeId = () => `personal-${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 
@@ -11,9 +12,8 @@ export function readPersonalEvents(userId) {
     const value = JSON.parse(window.localStorage.getItem(keyFor(userId)) || '[]');
     if (!Array.isArray(value)) return [];
     return value.filter((item) => item && typeof item.id === 'string' && isDateKey(item.date)
-      && typeof item.title === 'string' && item.title.trim()
-      && typeof item.color === 'string' && /^#[\da-f]{6}$/i.test(item.color))
-      .map((item) => ({ ...item, description: typeof item.description === 'string' ? item.description : '' }));
+      && typeof item.title === 'string' && item.title.trim())
+      .map((item) => ({ ...item, description: typeof item.description === 'string' ? item.description : '', color: /^#[\da-f]{6}$/i.test(String(item.color || '')) ? item.color : DEFAULT_PERSONAL_EVENT_COLOR }));
   } catch { return []; }
 }
 

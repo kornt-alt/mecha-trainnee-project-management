@@ -21,3 +21,15 @@ test('supports multiple personal events on one date', () => {
   addPersonalEvent('user-a', { date: '2026-04-02', title: 'B', color: '#654321' });
   expect(readPersonalEvents('user-a')).toHaveLength(2);
 });
+
+test('reload preserves selected event colors and normalizes missing or invalid colors', () => {
+  addPersonalEvent('user-a', { date: '2026-04-02', title: 'Colored', color: '#12abef' });
+  localStorage.setItem('mecha.personal-calendar.v1.user-a', JSON.stringify([
+    { id: 'legacy-missing', date: '2026-04-02', title: 'Legacy missing' },
+    { id: 'legacy-invalid', date: '2026-04-02', title: 'Legacy invalid', color: 'coral' },
+  ]));
+  expect(readPersonalEvents('user-a')).toEqual([
+    expect.objectContaining({ id: 'legacy-missing', color: '#7c3aed' }),
+    expect.objectContaining({ id: 'legacy-invalid', color: '#7c3aed' }),
+  ]);
+});
