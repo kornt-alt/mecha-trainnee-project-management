@@ -5,6 +5,8 @@
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MockDataContext } from '../context/MockDataContext';
+import { api, useLoad } from '../utils/api';
+import { useLoginSession } from '../utils/session';
 import Projects from './Projects';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,8 +22,9 @@ jest.mock('react-router-dom', () => ({
 
 jest.mock('../utils/api', () => ({
   api: { get: jest.fn(() => Promise.resolve(null)), post: jest.fn(), patch: jest.fn(), del: jest.fn() },
-  useLoad: () => ({ data: null, error: null, loading: false, reload: jest.fn() }),
+  useLoad: jest.fn(() => ({ data: null, error: null, loading: false, reload: jest.fn() })),
 }));
+jest.mock('../utils/session', () => ({ useLoginSession: jest.fn(() => null) }));
 
 // Ensure the Projects list renders cards so the edit control is available.
 jest.mock('react-bootstrap', () => {
@@ -48,6 +51,12 @@ const makeContext = (setProjects) => ({
 });
 
 const flush = async () => { await act(async () => { await Promise.resolve(); }); };
+
+beforeEach(() => {
+  useLoad.mockReturnValue({ data: null, error: null, loading: false, reload: jest.fn() });
+  useLoginSession.mockReturnValue(null);
+  api.post.mockReset();
+});
 
 test('H2: rejected setProjects keeps the form open, does not navigate, and shows the error', async () => {
   const setProjects = jest.fn(() => ({ error: 'คุณไม่มีสิทธิ์จัดการโปรเจกต์นี้' }));
@@ -140,6 +149,128 @@ test('M1: successful deletion closes the confirmation modal', async () => {
   expect(setProjects).toHaveBeenCalled();
   expect(document.body.textContent).not.toContain('ยืนยันการลบโปรเจกต์');
 
+  act(() => root.unmount());
+  container.remove();
+});
+
+test('authenticated Admin sees create action and posts to the API when the project list is empty', async () => {
+  const reload = jest.fn();
+  useLoginSession.mockReturnValue({ token: 'admin-jwt', employeeId: 'admin', role: 'ADMIN' });
+  useLoad.mockReturnValue({ data: [], error: null, loading: false, reload });
+  api.post.mockResolvedValue({ id: 99, name: 'Persisted project', description: '', status: 'planning' });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(<MockDataContext.Provider value={makeContext(jest.fn())}><Projects /></MockDataContext.Provider>);
+  });
+
+  const createBtn = Array.from(container.querySelectorAll('button')).find((button) => button.textContent.includes('เพิ่มโปรเจกต์'));
+  expect(createBtn).toBeDefined();
+  act(() => createBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })));
+  await flush();
+
+  const form = document.querySelector('form');
+  const nameInput = form.querySelector('input[placeholder*="ระบุชื่อโปรเจกต์"]');
+  act(() => {
+    const setter = Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set;
+    setter.call(nameInput, 'Persisted project');
+    nameInput.dispatchEvent(new Event('input', { bubbles: true }));
+  });
+  act(() => form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true })));
+  await flush();
+
+  expect(api.post).toHaveBeenCalledWith('/projects', expect.objectContaining({ name: 'Persisted project' }));
+  expect(reload).toHaveBeenCalled();
+  act(() => root.unmount());
+  container.remove();
+});
+
+test('authenticated Employee cannot create a project even if mock access allows it', () => {
+  useLoginSession.mockReturnValue({ token: 'employee-jwt', employeeId: 'emp-008', role: 'USER' });
+  useLoad.mockReturnValue({ data: [], error: null, loading: false, reload: jest.fn() });
+  const context = makeContext(jest.fn());
+  context.access.canCreateProject = true;
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(<MockDataContext.Provider value={context}><Projects /></MockDataContext.Provider>);
+  });
+
+  expect(Array.from(container.querySelectorAll('button')).some((button) => button.textContent.includes('เพิ่มโปรเจกต์'))).toBe(false);
+  act(() => root.unmount());
+  container.remove();
+});
+
+
+test('authenticated Projects list renders backend projects absent from mock records', () => {
+  useLoginSession.mockReturnValue({ token: 'admin-jwt', employeeId: 'admin', role: 'ADMIN' });
+  useLoad.mockReturnValue({
+    data: [{ id: 99, name: 'Backend-only project', status: 'planning', visibility: 'private', teamMemberIds: [] }],
+    error: null,
+    loading: false,
+    reload: jest.fn(),
+  });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => {
+    root.render(<MockDataContext.Provider value={makeContext(jest.fn())}><Projects /></MockDataContext.Provider>);
+  });
+
+  expect(container.textContent).toContain('Backend-only project');
+  expect(container.textContent).toContain('การแก้ไขและลบโปรเจกต์ยังไม่พร้อมใช้งาน');
+  act(() => root.unmount());
+  container.remove();
+});
+
+
+test('Backend Mode hides Mock projects and keeps the original empty state for an empty API response', () => {
+  useLoginSession.mockReturnValue({ token: 'admin-jwt', employeeId: 'admin', role: 'ADMIN' });
+  useLoad.mockReturnValue({ data: [], error: null, loading: false, reload: jest.fn() });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => root.render(<MockDataContext.Provider value={makeContext(jest.fn())}><Projects /></MockDataContext.Provider>));
+
+  expect(container.textContent).toContain('ยังไม่มีโปรเจกต์ในระบบ');
+  expect(container.textContent).not.toContain('Project One');
+  act(() => root.unmount());
+  container.remove();
+});
+
+test('Backend Mode API errors show an error and never fall back to Mock projects', () => {
+  useLoginSession.mockReturnValue({ token: 'admin-jwt', employeeId: 'admin', role: 'ADMIN' });
+  useLoad.mockReturnValue({ data: null, error: 'backend unavailable', loading: false, reload: jest.fn() });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  act(() => root.render(<MockDataContext.Provider value={makeContext(jest.fn())}><Projects /></MockDataContext.Provider>));
+
+  expect(container.textContent).toContain('backend unavailable');
+  expect(container.textContent).not.toContain('Project One');
+  expect(container.textContent).not.toContain('โหมดข้อมูลจำลอง');
+  act(() => root.unmount());
+  container.remove();
+});
+
+test('switching from Backend Mode to Demo Mode replaces API records with preserved Mock data', () => {
+  useLoginSession.mockReturnValue({ token: 'admin-jwt', employeeId: 'admin', role: 'ADMIN' });
+  useLoad.mockReturnValue({ data: [{ id: 99, name: 'Private API project', status: 'planning' }], error: null, loading: false, reload: jest.fn() });
+  const container = document.createElement('div');
+  document.body.appendChild(container);
+  const root = createRoot(container);
+  const context = makeContext(jest.fn());
+  act(() => root.render(<MockDataContext.Provider value={context}><Projects /></MockDataContext.Provider>));
+  expect(container.textContent).toContain('Private API project');
+  expect(container.textContent).not.toContain('Project One');
+
+  useLoginSession.mockReturnValue(null);
+  useLoad.mockReturnValue({ data: [{ id: 99, name: 'Private API project', status: 'planning' }], error: null, loading: false, reload: jest.fn() });
+  act(() => root.render(<MockDataContext.Provider value={context}><Projects /></MockDataContext.Provider>));
+  expect(container.textContent).toContain('Project One');
+  expect(container.textContent).not.toContain('Private API project');
   act(() => root.unmount());
   container.remove();
 });

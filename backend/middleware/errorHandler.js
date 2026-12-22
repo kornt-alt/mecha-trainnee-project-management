@@ -30,8 +30,16 @@ const resolveErrorResponse = (err) => {
 // ต้อง mount หลัง route ทั้งหมด
 const errorHandler = (err, req, res, _next) => {
   const { status, message } = resolveErrorResponse(err);
-  if (status >= 500) {
-    console.error(`[error] ${req.method} ${req.originalUrl} →`, err);
+  if (req.reviewFailureLogged) {
+    // The task review route already emitted the correlated, sanitized failure record.
+  } else if (req.correlationId && req.baseUrl?.endsWith('/tasks') && req.params?.id) {
+    console.info(JSON.stringify({
+      component: 'task-review', event: 'task_review_request_failed', correlationId: req.correlationId,
+      taskId: req.params.id, elapsedMs: Math.max(0, Date.now() - req.reviewStartedAt),
+      status, errorCategory: `http_${status}`,
+    }));
+  } else if (status >= 500) {
+    console.error(`[error] ${req.method} ${req.originalUrl} → http_${status}`);
   } else {
     console.warn(`[warn] ${req.method} ${req.originalUrl} → ${status} ${message}`);
   }

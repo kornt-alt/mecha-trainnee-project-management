@@ -45,7 +45,10 @@ router.patch('/:userid', wrap(async (req, res) => {
     if (departmentId && !(await users.departmentExists(departmentId))) throw new AppError('ไม่พบแผนกที่เลือก', 400);
     fields.department_id = departmentId;
   }
-  if (b.isActive !== undefined) fields.is_active = b.isActive ? 1 : 0;
+  if (b.isActive !== undefined) {
+    if (typeof b.isActive !== 'boolean') throw new AppError('สถานะการใช้งานไม่ถูกต้อง', 400);
+    fields.is_active = b.isActive ? 1 : 0;
+  }
   if (b.rfid !== undefined) {
     const rfid = normalizeRfid(b.rfid);
     if (rfid && await users.findByRfidExcept(rfid, userid)) throw new AppError('รหัสบัตรนี้ผูกกับบัญชีอื่นแล้ว', 409);

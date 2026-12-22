@@ -60,11 +60,12 @@ export default function Layout() {
   const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const session = useLoginSession();
-  const { employees, actorId, access } = useMockData();
+  const { employees, actorId } = useMockData();
+  const isAdmin = session?.user?.role === 'ADMIN';
   // ผู้ใช้ที่แสดงมุมล่าง = คนที่ login (actorId) ไม่ใช่ CURRENT_USER ตายตัวแบบเดิม
   const isAuthenticated = hasAuthenticatedEmployee(session);
   const me = isAuthenticated
-    ? employees.find((person) => String(person.id) === String(actorId))
+    ? employees.find((person) => String(person.id) === String(actorId)) || session.user
     : null;
   const isGuest = !isAuthenticated;
 
@@ -117,7 +118,7 @@ export default function Layout() {
           </nav>
 
           {/* เมนูผู้ดูแลระบบ (แยกกลุ่มจากงานประจำวัน) */}
-          {access.isAdmin && ( /* role ADMIN เท่านั้น (utils/access.js) */
+          {isAdmin && ( /* role มาจาก JWT ที่ backend ออกให้ */
             <nav className="app-nav app-nav-admin" aria-label="เมนูผู้ดูแลระบบ">
               <div className="app-nav-section-title">ผู้ดูแลระบบ (ADMIN)</div>
               {ADMIN_NAV.map((item) => <NavItem key={item.to} item={item} />)}
@@ -154,9 +155,9 @@ export default function Layout() {
             <Dropdown.Menu className="sidebar-profile-menu shadow-sm">
               {!isGuest && me && (
                 <div className="px-3 py-2 border-bottom user-menu-header">
-                  <div className="fw-semibold text-ink">{me.name}</div>
-                  <div className="small text-muted text-truncate">{me.email}</div>
-                  <Badge bg="primary" className="mt-1">{me.position}</Badge>
+                  <div className="fw-semibold text-ink">{me.name || me.userid}</div>
+                  <div className="small text-muted text-truncate">{me.email || me.position || ''}</div>
+                  {me.position && <Badge bg="primary" className="mt-1">{me.position}</Badge>}
                 </div>
               )}
               {/* ข้อมูลโปรไฟล์ / ตั้งค่า ยังไม่มีหน้าจริง จึงไม่แสดงลิงก์ไปหน้าว่าง */}

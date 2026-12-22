@@ -1,9 +1,10 @@
-// frontend/src/components/Home.js — หน้าหลัก: งานของฉัน (บนสุด) + ภาพรวมโปรเจกต์ / workload / งบประมาณ
+// frontend/src/components/Home.js — หน้าหลัก: การ์ดสรุปโปรเจกต์ + งานของฉัน + ภาพรวมโปรเจกต์ / workload / งบประมาณ
 import React, { useMemo, useState } from 'react';
 import { Alert, Row, Col, Spinner } from 'react-bootstrap';
 import { useLoad } from '../utils/api';
 import { currentEmployees } from '../data/employeeStore';
 import { useMockData } from '../context/MockDataContext';
+import { useLoginSession } from '../utils/session';
 import MyWork from './dashboard/MyWork';
 import SummaryCards from './dashboard/SummaryCards';
 import DonutChart from './DonutChart/DonutChart';
@@ -17,6 +18,7 @@ import { Info, CircleAlert } from './common/Icons';
 export default function Home() {
   // Projects + Tasks จาก MockDataContext — dashboard จะอัปเดตตามการแก้ไขในหน้าอื่นทันที (mock-only phase)
   // API integration ยังเป็น phase ถัดไป ตอนนี้ context คือแหล่งข้อมูลจริงของ Dashboard
+  const session = useLoginSession();
   const { projects, tasks, actorId, projectCosts } = useMockData();
   const actor = currentEmployees().find((person) => String(person.id) === String(actorId));
 
@@ -35,6 +37,8 @@ export default function Home() {
     () => buildBudgetCategories(projects, projectCosts, budgetRangeMonths),
     [projects, projectCosts, budgetRangeMonths],
   );
+
+  if (session?.token) return <Alert variant="info" role="status">แดชบอร์ดนี้ยังไม่พร้อมใช้งานในโหมด Backend และจะไม่แสดงข้อมูลตัวอย่าง</Alert>;
 
   return (
     <div className="dashboard-container">
@@ -82,11 +86,11 @@ export default function Home() {
         </Alert>
       )}
 
-      {/* ── งานของฉัน (บนสุด — สิ่งแรกที่ผู้ใช้ต้องรู้คือวันนี้ต้องทำอะไร) ── */}
-      <MyWork tasks={tasks} actorId={actorId} />
-
       {/* ── การ์ดสรุปโปรเจกต์ ─────────── */}
       <SummaryCards projects={projects} />
+
+      {/* ── งานของฉัน ─────────── */}
+      <MyWork tasks={tasks} actorId={actorId} />
 
       {/* ── ภาพรวม: สถานะโปรเจกต์ · Workload พนักงาน · หมวดหมู่ (รายการงานทั้งหมดดูที่เมนู "ตารางงาน" — เอากล่องงานค้างที่ซ้ำออกแล้ว) ── */}
       <Row className="g-4 dashboard-blocks-row">

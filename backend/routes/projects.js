@@ -1,8 +1,8 @@
 // backend/routes/projects.js — อ่านโปรเจกต์ + ข้อมูลใน workspace (tasks / deliverables / activities)
 //
 // mount ที่ `${APP_BASE}/api/projects` · guest อ่านได้เฉพาะ public (optionalLogin + services/visibility.js)
-// เส้นเขียน (POST / PATCH / DELETE) ยังไม่ทำ — Phase B ย้ายกฎจาก frontend/src/context/MockDataContext.js มา
-// ตามตารางใน docs/api-contract.md · ระหว่างนี้ middleware/notImplemented.js ตอบ 501
+// เส้นเขียนที่รองรับใน workflow: สร้างโปรเจกต์และสร้าง/มอบหมายงาน
+// การแก้ไข/ลบชนิดอื่นยังให้ middleware/notImplemented.js ตอบ 501
 'use strict';
 
 const express = require('express');
@@ -12,11 +12,23 @@ const workspace = require('../db/workspace');
 const { STATUSES, view } = require('../services/projects');
 const taskService = require('../services/tasks');
 const { deliverableView, activityView } = require('../services/views');
-const { optionalLogin } = require('../middleware/auth');
+const { optionalLogin, requireAdmin } = require('../middleware/auth');
+const { createWorkflowService } = require('../services/workflow');
 const { AppError, wrap } = require('../middleware/errorHandler');
 
 const router = express.Router();
+const workflow = createWorkflowService();
 router.use(optionalLogin);
+
+const registerProjectCreationRoute = (targetRouter, workflowService) => targetRouter.post('/', requireAdmin, wrap(async (req, res) => {
+  res.status(201).json(await workflowService.createProject({ actorId: req.user.userid, body: req.body }));
+}));
+
+registerProjectCreationRoute(router, workflow);
+
+router.post('/:id/tasks', requireAdmin, wrap(async (req, res) => {
+  res.status(201).json(await workflow.createTask({ actorId: req.user.userid, projectId: req.params.id, body: req.body }));
+}));
 
 const NOT_FOUND = 'ไม่พบโปรเจกต์';
 
@@ -63,3 +75,4 @@ router.get('/:id/activities', wrap(async (req, res) => {
 }));
 
 module.exports = router;
+module.exports.registerProjectCreationRoute = registerProjectCreationRoute;

@@ -10,7 +10,9 @@ const express = require('express');
 const cors = require('cors');
 
 const env = require('./config/env');
-const { ping } = require('./db/pool');
+const { loadRuntimePool } = require('./config/runtimeDatabase');
+const runtimePool = loadRuntimePool(env, 'api');
+const { ping } = runtimePool;
 const { errorHandler, notFoundApi } = require('./middleware/errorHandler');
 const { notImplemented } = require('./middleware/notImplemented');
 
@@ -27,7 +29,11 @@ app.get(`${API}/health`, health);
 app.use(`${API}/auth`, require('./routes/auth'));
 app.use(`${API}/users`, require('./routes/users'));
 app.use(`${API}/projects`, require('./routes/projects'));
+app.use(`${API}/tasks`, require('./routes/tasks'));
 app.use(`${API}/notifications`, require('./routes/notifications'));
+app.use(`${API}/telegram`, require('./routes/telegram'));
+app.use(`${API}/telegram`, require('./routes/telegramCentralRouting').createCentralTelegramRoutingRouter());
+app.use(`${API}/telegram/central-bot`, require('./routes/telegramCentralBot').createTelegramCentralBotRouter());
 app.use(API, require('./routes/reference')); // /employees, /departments, /teams, /labels
 
 // เส้นเขียนที่ยังไม่ทำตอบ 501 (รอ Phase B) — ต้องอยู่หลัง router จริง
@@ -44,10 +50,39 @@ async function health(req, res) {
 
 // ── start ─────────────────────────────────────────────────────────────────
 
-app.listen(env.PORT, async () => {
+const validationIpcEnabled = process.argv.slice(2).length === 1 && process.argv[2] === '--runtime-db-identity-ipc';
+let ipc;
+let shutdownPromise;
+const server = app.listen(env.PORT, async () => {
   console.log(`[server] พร้อมใช้งานที่ port ${env.PORT} · API อยู่ที่ ${API}`);
-  // เตือนอย่างเดียว ไม่ล้ม startup — DB ล่มชั่วคราวแล้วกลับมา server ใช้ต่อได้เอง (pool ต่อใหม่ให้)
   const dbErr = await ping();
   if (dbErr) console.warn(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ไม่ได้: ${dbErr} — ทุก API ที่แตะ DB จะตอบ 500`);
   else console.log(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ได้`);
+  if (validationIpcEnabled) {
+    try {
+      const { createRuntimeIdentityIpc } = require('./services/runtimeDatabaseIdentityIpc');
+      ipc = createRuntimeIdentityIpc({ pool: runtimePool.pool, env });
+      await ipc.start();
+    } catch (error) {
+      const { classifyStartupError } = require('./services/runtimeDatabaseIdentityIpc');
+      console.error(`[identity-diagnostic] IPC unavailable: ${classifyStartupError(error)}`);
+      await shutdown();
+      process.exitCode = 1;
+    }
+  }
 });
+
+async function shutdown() {
+  if (shutdownPromise) return shutdownPromise;
+  shutdownPromise = (async () => {
+    await ipc?.close().catch(() => {});
+    await new Promise((resolve) => server.close(resolve));
+    await runtimePool.close?.().catch(() => {});
+  })();
+  return shutdownPromise;
+}
+
+if (validationIpcEnabled) {
+  process.once('SIGINT', () => { void shutdown(); });
+  process.once('SIGTERM', () => { void shutdown(); });
+}

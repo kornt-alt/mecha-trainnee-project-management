@@ -17,7 +17,10 @@ function Capture() {
 function mountAs(employeeId) {
   window.sessionStorage.clear();
   window.localStorage.clear();
-  if (employeeId) window.sessionStorage.setItem('mecha.session', JSON.stringify({ employeeId }));
+  if (employeeId) {
+    const token = `header.${window.btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}.signature`;
+    window.sessionStorage.setItem('mecha.session', JSON.stringify({ token, user: { userid: employeeId, role: 'USER' }, employeeId, role: 'USER' }));
+  }
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);

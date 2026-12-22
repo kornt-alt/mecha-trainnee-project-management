@@ -3,7 +3,7 @@
 // แบ่ง 3 กลุ่มตามคนที่ login อยู่ (actorId): ที่ฉันรับผิดชอบ · รอฉันตรวจ · ใกล้/เลยกำหนด
 // คลิกงาน → เปิดงานนั้นใน Project Workspace (navigate พร้อม state { openTaskId })
 // แยกเป็นฟังก์ชัน pure (groupMyTasks) ไว้ให้หน้าอื่น/เทสใช้ซ้ำได้
-import React from 'react';
+import React, { useLayoutEffect, useRef } from 'react';
 import { Card } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
 import { taskStatusLabel } from '../../utils/labels';
@@ -11,7 +11,7 @@ import { CircleAlert, ClipboardCheck, ClipboardList } from '../common/Icons';
 import { TaskBlockedBadge } from '../TaskBadges';
 import { toLocalDateKey } from '../../utils/localDate';
 
-const MAX_ITEMS = 5;
+const VISIBLE_ITEMS = 4;
 
 // คืน { assigned, review, due } — งานที่เสร็จแล้วไม่นับ · due = งานของฉันที่เลยกำหนดหรือถึงกำหนดภายใน 7 วัน
 export function groupMyTasks(tasks, actorId, now = new Date()) {
@@ -32,12 +32,37 @@ export function groupMyTasks(tasks, actorId, now = new Date()) {
 }
 
 function TaskGroup({ id, title, icon, items, emptyText, onOpen }) {
+  const listRef = useRef(null);
+
+  useLayoutEffect(() => {
+    if (items.length <= VISIBLE_ITEMS) return;
+    const list = listRef.current;
+    const fourthItem = list.children[VISIBLE_ITEMS - 1];
+
+    // Measure the actual rows so wrapped titles and deadlines fit at every width.
+    const updateMaxHeight = () => {
+      const height = fourthItem.getBoundingClientRect().bottom
+        - list.getBoundingClientRect().top + list.scrollTop;
+      list.style.setProperty('--my-work-list-max-height', `${Math.ceil(height)}px`);
+    };
+    updateMaxHeight();
+
+    const observer = new ResizeObserver(updateMaxHeight);
+    for (let index = 0; index < VISIBLE_ITEMS; index += 1) {
+      observer.observe(list.children[index]);
+    }
+    return () => {
+      observer.disconnect();
+      list.style.removeProperty('--my-work-list-max-height');
+    };
+  }, [items]);
+
   return (
     <section className="my-work-group" aria-labelledby={id}>
       <h3 id={id} className="my-work-group-title">{icon}<span>{title}</span><span className="my-work-count">{items.length}</span></h3>
       {items.length === 0 ? <p className="my-work-empty">{emptyText}</p> : (
-        <ul className="my-work-list">
-          {items.slice(0, MAX_ITEMS).map((task) => (
+        <ul className="my-work-list" ref={listRef}>
+          {items.map((task) => (
             <li key={task.id}>
               <button type="button" className="my-work-item" onClick={() => onOpen(task)}>
                 <span className="my-work-item-title">{task.title} <TaskBlockedBadge task={task} /></span>
@@ -48,7 +73,6 @@ function TaskGroup({ id, title, icon, items, emptyText, onOpen }) {
               </button>
             </li>
           ))}
-          {items.length > MAX_ITEMS && <li className="my-work-more">และอีก {items.length - MAX_ITEMS} งาน — ดูทั้งหมดที่เมนู “ตารางงาน”</li>}
         </ul>
       )}
     </section>

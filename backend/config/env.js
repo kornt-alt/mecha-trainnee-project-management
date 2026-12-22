@@ -4,13 +4,15 @@
 // เพิ่มค่าใหม่ใน .env เมื่อไหร่ ให้เพิ่มที่ไฟล์นี้ + .env.example ด้วยเสมอ (ห้ามอ่าน process.env ที่ไฟล์อื่น)
 'use strict';
 
-require('dotenv').config();
+const { loadRuntimeEnvironment } = require('./runtimeEnvironment');
+const { parseTelegramWorkerSettings } = require('./telegramWorkerSettings');
+const source = loadRuntimeEnvironment();
 
 // DB_PASSWORD ไม่อยู่ในลิสต์เพราะ user ที่ตั้งแบบไม่มีรหัสผ่านก็มีจริง
 // JWT_SECRET ห้ามมีค่า default ที่เดาได้ (บทเรียนจาก MECHA1_DAILY_RECORD)
 const REQUIRED = ['DB_HOST', 'DB_USER', 'DB_NAME', 'JWT_SECRET'];
 
-const missing = REQUIRED.filter((key) => !process.env[key]);
+const missing = REQUIRED.filter((key) => !source[key]);
 if (missing.length > 0) {
   console.error(`[env] ขาดค่าใน backend/.env : ${missing.join(', ')}`);
   console.error('[env] ดูเทมเพลตได้ที่ backend/.env.example');
@@ -18,24 +20,29 @@ if (missing.length > 0) {
 }
 
 const env = {
-  PORT: parseInt(process.env.PORT, 10) || 3011,
+  PORT: parseInt(source.PORT, 10) || 3011,
 
   // prefix ที่แอปถูก mount ไว้หลัง Apache reverse proxy
   // ⚠️ ต้องตรงกับ APP_BASE ใน frontend/src/utils/config.js และ homepage ใน frontend/package.json
-  APP_BASE: (process.env.APP_BASE || '/PROJECT-MANAGEMENT').replace(/\/+$/, ''),
+  APP_BASE: (source.APP_BASE || '/PROJECT-MANAGEMENT').replace(/\/+$/, ''),
 
   // Database (MariaDB)
-  DB_HOST: process.env.DB_HOST,
-  DB_PORT: parseInt(process.env.DB_PORT, 10) || 3306,
-  DB_USER: process.env.DB_USER,
-  DB_PASSWORD: process.env.DB_PASSWORD || '',
-  DB_NAME: process.env.DB_NAME,
-  DB_POOL_MAX: parseInt(process.env.DB_POOL_MAX, 10) || 10,
+  DB_HOST: source.DB_HOST,
+  DB_PORT: parseInt(source.DB_PORT, 10) || 3306,
+  DB_USER: source.DB_USER,
+  DB_PASSWORD: source.DB_PASSWORD || '',
+  DB_NAME: source.DB_NAME,
+  DB_POOL_MAX: parseInt(source.DB_POOL_MAX, 10) || 10,
 
   // ลายเซ็น JWT — เปลี่ยนค่านี้ = ทุกคนต้อง login ใหม่
-  JWT_SECRET: process.env.JWT_SECRET,
+  JWT_SECRET: source.JWT_SECRET,
   // อายุ token (ชั่วโมง) — 12 = หนึ่งกะ
-  JWT_HOURS: Number(process.env.JWT_HOURS) > 0 ? Number(process.env.JWT_HOURS) : 12,
+  JWT_HOURS: Number(source.JWT_HOURS) > 0 ? Number(source.JWT_HOURS) : 12,
+
+  // กุญแจเข้ารหัส Telegram Bot Token (Base64 ของ 32 bytes — ตรวจสอบแบบ fail-closed ใน telegramTokenCrypto.js)
+  TELEGRAM_TOKEN_ENCRYPTION_KEY: source.TELEGRAM_TOKEN_ENCRYPTION_KEY || '',
+
+  ...parseTelegramWorkerSettings(source),
 };
 
 module.exports = env;
