@@ -16,7 +16,8 @@
     "user:disable": "node scripts/user.js disable",
     "user:card": "node scripts/user.js card",
     "user:role": "node scripts/user.js role",
-    "user:list": "node scripts/user.js list"
+    "user:list": "node scripts/user.js list",
+    "worker:polling": "node scripts/runTelegramPollingWorker.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

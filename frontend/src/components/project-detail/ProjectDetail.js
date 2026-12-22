@@ -2,9 +2,10 @@
 //
 // หน้าอื่นเปิดงานที่นี่ได้ด้วย navigate('/projects/:id', { state: { openTaskId } }) — รายละเอียดงานมีที่เดียวคือใน workspace (UX-10)
 import { useEffect, useId, useState } from 'react';
-import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { currentEmployees } from '../../data/employeeStore';
 import { useMockData } from '../../context/MockDataContext';
+import { useLoginSession } from '../../utils/session';
 import { priorityOf, statsFrom } from '../../utils/projectTrackingUtils';
 import { projectHealth } from '../../utils/executiveMetrics';
 import ProjectHeader from './ProjectHeader';
@@ -16,6 +17,7 @@ import ProjectTeam from './ProjectTeam';
 import ProjectDeliverables from './ProjectDeliverables';
 import ProjectTimeline from './ProjectTimeline';
 import ProjectActivity from './ProjectActivity';
+import BackendProjectDetail from './BackendProjectDetail';
 import '../../styles/project-detail.css';
 
 const SECTIONS = [
@@ -26,6 +28,7 @@ const SECTIONS = [
 ];
 
 export default function ProjectDetail() {
+  const session = useLoginSession();
   const { projectId } = useParams();
   const workspaceId = useId();
   const { projects, tasks, deliverables, activity, actorId, taskWork, addTaskWorkEntry, projectCosts, access } = useMockData();
@@ -37,7 +40,8 @@ export default function ProjectDetail() {
   const [teamNotice, setTeamNotice] = useState(null);
   const location = useLocation();
   const navigate = useNavigate();
-  const requestedTaskId = location.state?.openTaskId;
+  const [searchParams] = useSearchParams();
+  const requestedTaskId = searchParams.get('taskId') || location.state?.openTaskId;
   useEffect(() => {
     setSelectedTask(null);
     setTaskAction('');
@@ -46,7 +50,7 @@ export default function ProjectDetail() {
   }, [projectId]);
   // ⚠️ ต้องอยู่หลัง effect ล้างค่าตอนเปลี่ยนโปรเจกต์ข้างบน — effect รันตามลำดับ ถ้าอยู่ก่อนจะถูกล้างทิ้งทันที
   useEffect(() => {
-    if (requestedTaskId === undefined || requestedTaskId === null) return;
+    if (session?.token || requestedTaskId === undefined || requestedTaskId === null) return;
     const target = tasks.find((task) => String(task.id) === String(requestedTaskId) && String(task.projectId) === String(projectId));
     if (target) {
       setSelectedTask({ projectId: String(projectId), taskId: String(target.id) });
@@ -54,8 +58,13 @@ export default function ProjectDetail() {
       setActiveSection('tasks');
     }
     // ล้าง state ออกจาก history — refresh / กดย้อนกลับแล้วไม่เปิดงานเดิมซ้ำ
-    navigate(location.pathname, { replace: true, state: null });
-  }, [requestedTaskId, projectId, tasks, navigate, location.pathname]);
+    if (searchParams.has('taskId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('taskId');
+      navigate({ pathname: location.pathname, search: next.toString() ? `?${next.toString()}` : '' }, { replace: true, state: null });
+    } else navigate(location.pathname, { replace: true, state: null });
+  }, [requestedTaskId, projectId, tasks, navigate, location.pathname, searchParams, session?.token]);
+  if (session?.token) return <BackendProjectDetail />;
   const project = projects.find((item) => String(item.id) === String(projectId));
   if (!project) return <section className="project-detail project-detail-not-found" aria-labelledby="project-not-found-title"><h1 id="project-not-found-title" className="page-title">ไม่พบโปรเจกต์</h1><p className="text-muted">โปรเจกต์นี้อาจถูกลบหรือไม่มีอยู่ในข้อมูลปัจจุบัน</p><Link to="/projects" className="btn btn-primary">กลับไปหน้าโปรเจกต์</Link></section>;
 

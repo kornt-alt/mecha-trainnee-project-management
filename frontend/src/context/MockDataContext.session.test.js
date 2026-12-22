@@ -6,6 +6,11 @@ import { hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
 
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
+const authenticatedSession = (employeeId) => ({
+  token: `x.${window.btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 600 }))}.x`,
+  user: { userid: employeeId, employeeId, role: 'USER' },
+});
+
 function IdentityProbe() {
   const { actorId, viewer } = useMockData();
   const session = useLoginSession();
@@ -38,7 +43,7 @@ describe('MockDataProvider session identity restoration', () => {
   test.each(['emp-009', 'emp-001', 'emp-008'])(
     'restores tab session identity for %s consistently',
     (employeeId) => {
-      window.sessionStorage.setItem('mecha.session', JSON.stringify({ employeeId }));
+      window.sessionStorage.setItem('mecha.session', JSON.stringify({ ...authenticatedSession(employeeId), employeeId, role: 'USER' }));
 
       act(() => {
         root.render(
@@ -55,7 +60,7 @@ describe('MockDataProvider session identity restoration', () => {
 
   test('keeps emp-009 identity after remount when Remember Device and tab session are both present', () => {
     const expiresAt = Date.now() + 12 * 60 * 60 * 1000;
-    window.sessionStorage.setItem('mecha.session', JSON.stringify({ employeeId: 'emp-009' }));
+    window.sessionStorage.setItem('mecha.session', JSON.stringify({ ...authenticatedSession('emp-009'), employeeId: 'emp-009', role: 'USER' }));
     window.localStorage.setItem('mecha.remembered', JSON.stringify({ employeeId: 'emp-009', expiresAt }));
 
     act(() => {
@@ -103,6 +108,7 @@ describe('MockDataProvider session identity restoration', () => {
   test('only an employee session is treated as authenticated presentation state', () => {
     expect(hasAuthenticatedEmployee(null)).toBe(false);
     expect(hasAuthenticatedEmployee({ guest: true })).toBe(false);
-    expect(hasAuthenticatedEmployee({ employeeId: 'emp-009' })).toBe(true);
+    expect(hasAuthenticatedEmployee({ employeeId: 'emp-009' })).toBe(false);
+    expect(hasAuthenticatedEmployee({ token: 'jwt', employeeId: 'emp-009', role: 'USER' })).toBe(true);
   });
 });

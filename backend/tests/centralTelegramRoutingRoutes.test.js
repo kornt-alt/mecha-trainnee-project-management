@@ -11,6 +11,7 @@ const { createCentralTelegramRoutingRouter } = require('../routes/telegramCentra
 function admin(req, _res, next) {
   if (!req.get('x-role')) return next(new AppError('กรุณาเข้าสู่ระบบก่อน', 401));
   if (req.get('x-role') !== 'ADMIN') return next(new AppError('ต้องเป็น ADMIN', 403));
+  req.user = { userid: req.get('x-userid') || 'admin', role: 'ADMIN' };
   next();
 }
 async function withServer(app, run) {
@@ -45,5 +46,53 @@ test('destination discovery returns only observed group/topic IDs without acknow
     const body = await response.json();
     assert.equal(response.status, 200); assert.equal(body.items[0].chatId, '-100123456789'); assert.equal(body.items[0].messageThreadId, '7');
     assert.equal(getUpdatesOptions.offset, undefined); assert.equal(JSON.stringify(body).includes('not-exposed-token'), false);
+  });
+});
+
+
+test('Central test-message endpoint is Admin-only and derives actor identity from authenticated session', async () => {
+  const app = express(); app.use(express.json());
+  const calls = [];
+  const service = { sendTestMessage: async (id, actorId) => { calls.push({ id, actorId }); return { sent: true, messageId: '44', destination: { id: Number(id), name: 'MECHA Notification' } }; } };
+  app.use('/api/telegram', createCentralTelegramRoutingRouter({ requireAdmin: admin, service })); app.use(errorHandler);
+  await withServer(app, async (base) => {
+    const path = base + '/api/telegram/central-destinations/1/test-message';
+    assert.equal((await fetch(path, { method: 'POST' })).status, 401);
+    assert.equal((await fetch(path, { method: 'POST', headers: { 'x-role': 'USER' } })).status, 403);
+    const response = await fetch(path, { method: 'POST', headers: { 'x-role': 'ADMIN', 'x-userid': 'verified-admin' } });
+    assert.equal(response.status, 200);
+    assert.deepEqual(await response.json(), { sent: true, messageId: '44', destination: { id: 1, name: 'MECHA Notification' } });
+    assert.deepEqual(calls, [{ id: '1', actorId: 'verified-admin' }]);
+  });
+});
+
+test('ambiguous reconciliation endpoints require Admin and derive actor from the authenticated session', async () => {
+  const app = express(); app.use(express.json());
+  const calls = [];
+  const reconciliationService = {
+    listAmbiguous: async (params) => ({ items: [], total: 0, ...params }),
+    getDetails: async (id) => ({ id }),
+    reconcile: async (id, body, actor, correlationId) => {
+      calls.push({ id, body, actor, correlationId });
+      return { decisionType: body.decisionType, admin: actor.userid };
+    },
+  };
+  app.use('/api/telegram', createCentralTelegramRoutingRouter({ requireAdmin: admin, service: {}, reconciliationService })); app.use(errorHandler);
+  await withServer(app, async (base) => {
+    const listPath = base + '/api/telegram/central-deliveries/ambiguous';
+    assert.equal((await fetch(listPath)).status, 401);
+    assert.equal((await fetch(listPath, { headers: { 'x-role': 'USER' } })).status, 403);
+    assert.equal((await fetch(listPath, { headers: { 'x-role': 'ADMIN' } })).status, 200);
+    const detailsPath = base + '/api/telegram/central-deliveries/12/reconciliation';
+    assert.equal((await fetch(detailsPath, { headers: { 'x-role': 'ADMIN' } })).status, 200);
+    const response = await fetch(base + '/api/telegram/central-deliveries/12/reconcile', {
+      method: 'POST', headers: { 'content-type': 'application/json', 'x-role': 'ADMIN', 'x-userid': 'session-admin', 'x-correlation-id': 'corr-test' },
+      body: JSON.stringify({ decisionType: 'manual_retry_authorized', reason: 'reviewed', confirmDuplicateRisk: true, userid: 'spoofed' }),
+    });
+    assert.equal(response.status, 201);
+    assert.deepEqual(calls[0], {
+      id: '12', body: { decisionType: 'manual_retry_authorized', reason: 'reviewed', confirmDuplicateRisk: true, userid: 'spoofed' },
+      actor: { userid: 'session-admin', role: 'ADMIN' }, correlationId: undefined,
+    });
   });
 });

@@ -9,10 +9,12 @@ const { createCentralTelegramRoutingService } = require('../services/centralTele
 const pool = require('../db/pool');
 const centralCrypto = require('../utils/telegramTokenCrypto');
 const telegram = require('../services/telegramApiClient');
+const { createCentralTelegramReconciliationService } = require('../services/centralTelegramReconciliationService');
 
 function createCentralTelegramRoutingRouter(deps = {}) {
   const router = express.Router();
   const service = deps.service || createCentralTelegramRoutingService();
+  const reconciliation = deps.reconciliationService || createCentralTelegramReconciliationService();
   const admin = deps.requireAdmin || requireAdmin;
   const query = deps.query || pool.query;
   const getUpdates = deps.getUpdates || telegram.getUpdates;
@@ -22,9 +24,16 @@ function createCentralTelegramRoutingRouter(deps = {}) {
   router.post('/central-destinations', admin, wrap(async (req, res) => res.status(201).json({ id: await service.saveDestination(req.body) })));
   router.put('/central-destinations/:id', admin, wrap(async (req, res) => res.json({ id: await service.saveDestination(req.body, req.params.id) })));
   router.delete('/central-destinations/:id', admin, wrap(async (req, res) => res.json(await service.disableDestination(req.params.id))));
+  router.post('/central-destinations/:id/test-message', admin, wrap(async (req, res) => res.json(await service.sendTestMessage(req.params.id, req.user.userid))));
   router.get('/central-routes', admin, wrap(async (_req, res) => res.json({ items: await service.listRoutes() })));
   router.put('/central-routes/:eventType', admin, wrap(async (req, res) => res.json(await service.saveRoute(req.params.eventType, req.body))));
   router.get('/central-deliveries', admin, wrap(async (req, res) => res.json(await service.listDeliveries(req.query))));
+  router.get('/central-deliveries/ambiguous', admin, wrap(async (req, res) => res.json(await reconciliation.listAmbiguous(req.query))));
+  router.post('/central-deliveries/:id/reconcile', admin, wrap(async (req, res) => {
+    const result = await reconciliation.reconcile(req.params.id, req.body, req.user, req.correlationId);
+    res.status(201).json(result);
+  }));
+  router.get('/central-deliveries/:id/reconciliation', admin, wrap(async (req, res) => res.json(await reconciliation.getDetails(req.params.id))));
   router.get('/central-deliveries/:id', admin, wrap(async (req, res) => res.json(await service.getDelivery(req.params.id))));
 
   router.post('/central-destinations/discover', admin, wrap(async (_req, res) => {

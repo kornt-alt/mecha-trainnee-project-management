@@ -172,20 +172,34 @@ async function readBoundedResponseText(res, maxBytes) {
 
 /**
  * Send a plain-text message via Telegram sendMessage.
- * Returns { ok: true, messageId } or { ok: false, code, permanent, ambiguous, retryAfter }.
+ * Returns a definitive delivery outcome without exposing raw Telegram response data.
  */
+function sendMessageFailure(outcome, code, extra = {}) {
+  return {
+    ok: false,
+    outcome,
+    code,
+    permanent: outcome === 'permanent_failure',
+    ambiguous: outcome === 'ambiguous',
+    retryAfter: null,
+    ...extra,
+  };
+}
+
 async function sendMessage(rawToken, { chatId, messageThreadId, parseMode, text, fetchImpl, timeoutMs, maxBytes } = {}) {
-  const token = validateTokenFormat(rawToken);
+  let token;
+  try { token = validateTokenFormat(rawToken); }
+  catch { return sendMessageFailure('permanent_failure', 'INVALID_BOT_TOKEN'); }
   if (typeof chatId !== 'string' || !/^-?\d{1,32}$/.test(chatId.trim())) {
-    return { ok: false, code: 'INVALID_CHAT_ID', permanent: true, ambiguous: false, retryAfter: null };
+    return sendMessageFailure('permanent_failure', 'INVALID_CHAT_ID');
   }
   if (typeof text !== 'string' || text.trim().length === 0 || text.length > 4096) {
-    return { ok: false, code: 'INVALID_MESSAGE_TEXT', permanent: true, ambiguous: false, retryAfter: null };
+    return sendMessageFailure('permanent_failure', 'INVALID_MESSAGE_TEXT');
   }
 
-  const client = fetchImpl || global.fetch;
+  const client = fetchImpl === undefined ? global.fetch : fetchImpl;
   if (typeof client !== 'function') {
-    return { ok: false, code: 'HTTP_CLIENT_UNAVAILABLE', permanent: false, ambiguous: false, retryAfter: null };
+    return { ...sendMessageFailure('retryable_failure', 'HTTP_CLIENT_UNAVAILABLE'), permanent: false, ambiguous: false };
   }
 
   const controller = new AbortController();
@@ -206,64 +220,51 @@ async function sendMessage(rawToken, { chatId, messageThreadId, parseMode, text,
       signal: controller.signal,
     });
     bodyResult = await readBoundedResponseText(res, maxBytes ?? DEFAULT_MAX_BYTES);
-  } catch (err) {
-    if (err && err.name === 'AbortError') {
-      return { ok: false, code: 'AMBIGUOUS_TIMEOUT', permanent: false, ambiguous: true, retryAfter: null };
-    }
-    return { ok: false, code: 'TRANSIENT_NETWORK', permanent: false, ambiguous: false, retryAfter: null };
+  } catch (error) {
+    return sendMessageFailure('ambiguous', error?.name === 'AbortError' ? 'AMBIGUOUS_TIMEOUT' : 'AMBIGUOUS_NETWORK');
   } finally {
     clearTimeout(timer);
   }
 
-  if (bodyResult.oversized) {
-    return { ok: false, code: 'RESPONSE_TOO_LARGE', permanent: false, ambiguous: true, retryAfter: null };
+  const httpStatus = Number.isInteger(res?.status) && res.status >= 100 && res.status <= 599 ? res.status : null;
+  if (bodyResult.oversized) return sendMessageFailure('ambiguous', 'RESPONSE_TOO_LARGE', { httpStatus });
+  if (bodyResult.bodyMissing) return sendMessageFailure('ambiguous', 'RESPONSE_BODY_MISSING', { httpStatus });
+  if (bodyResult.streamError) return sendMessageFailure('ambiguous', 'RESPONSE_STREAM_FAILURE', { httpStatus });
+
+  let data;
+  try { data = JSON.parse(bodyResult.text); }
+  catch { return sendMessageFailure('ambiguous', 'MALFORMED_RESPONSE', { httpStatus }); }
+
+  if (httpStatus === 429) {
+    if (data?.ok !== false || Number(data.error_code) !== 429
+      || typeof data?.parameters?.retry_after !== 'number' || !Number.isFinite(data.parameters.retry_after)
+      || data.parameters.retry_after <= 0) {
+      return sendMessageFailure('ambiguous', 'MALFORMED_RATE_LIMIT_RESPONSE', { httpStatus });
+    }
+    return sendMessageFailure('retryable_failure', 'RATE_LIMITED', {
+      retryAfter: boundedRetryAfter(data?.parameters?.retry_after, 30), httpStatus,
+    });
   }
-  if (bodyResult.bodyMissing) {
-    return { ok: false, code: 'RESPONSE_BODY_MISSING', permanent: false, ambiguous: false, retryAfter: null };
-  }
-  if (bodyResult.streamError) {
-    return { ok: false, code: 'TRANSIENT_NETWORK', permanent: false, ambiguous: false, retryAfter: null };
+  if (httpStatus !== null && httpStatus >= 500) {
+    return sendMessageFailure('ambiguous', 'AMBIGUOUS_SERVER_RESPONSE', { httpStatus });
   }
 
-  const bodyText = bodyResult.text;
-
-  let data = null;
-  try {
-    data = JSON.parse(bodyText);
-  } catch {
-    return { ok: false, code: 'MALFORMED_RESPONSE', permanent: false, ambiguous: false, retryAfter: null };
+  if (data?.ok === false && httpStatus !== null && Number(data.error_code) === httpStatus) {
+    const code = httpStatus === 400 ? 'INVALID_REQUEST'
+      : httpStatus === 401 ? 'BOT_UNAUTHORIZED'
+        : httpStatus === 403 ? 'BOT_BLOCKED_OR_FORBIDDEN'
+          : httpStatus === 404 ? 'INVALID_DESTINATION' : 'TELEGRAM_REJECTED';
+    return sendMessageFailure('permanent_failure', code, { httpStatus });
   }
 
-  if (res.status === 429) {
-    return {
-      ok: false,
-      code: 'RATE_LIMITED',
-      permanent: false,
-      ambiguous: false,
-      retryAfter: boundedRetryAfter(data?.parameters?.retry_after, 30),
-    };
-  }
-  if (res.status === 401 || res.status === 404) {
-    return { ok: false, code: 'BOT_UNAUTHORIZED', permanent: true, ambiguous: false, retryAfter: null };
-  }
-  if (res.status === 403) {
-    return { ok: false, code: 'BOT_BLOCKED_OR_FORBIDDEN', permanent: true, ambiguous: false, retryAfter: null };
-  }
-  if (res.status === 400) {
-    return { ok: false, code: 'INVALID_REQUEST', permanent: true, ambiguous: false, retryAfter: null };
-  }
-  if (res.status >= 500) {
-    return { ok: false, code: 'TRANSIENT_SERVER', permanent: false, ambiguous: false, retryAfter: null };
+  const messageId = data?.result?.message_id;
+  const validMessageId = (Number.isSafeInteger(messageId) && messageId > 0)
+    || (typeof messageId === 'string' && /^[1-9]\d*$/.test(messageId));
+  if (res.ok === true && data?.ok === true && validMessageId) {
+    return { ok: true, outcome: 'sent', messageId: String(messageId), httpStatus };
   }
 
-  if (!res.ok || !data || data.ok !== true || data.result?.message_id === undefined) {
-    return { ok: false, code: 'TELEGRAM_API_ERROR', permanent: false, ambiguous: false, retryAfter: null };
-  }
-
-  return {
-    ok: true,
-    messageId: String(data.result.message_id),
-  };
+  return sendMessageFailure('ambiguous', 'MALFORMED_RESPONSE', { httpStatus });
 }
 
 /**

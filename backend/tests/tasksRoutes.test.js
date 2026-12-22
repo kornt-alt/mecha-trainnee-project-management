@@ -6,6 +6,7 @@ const assert = require('node:assert/strict');
 const http = require('node:http');
 const express = require('express');
 const { createTasksRouter } = require('../routes/tasks');
+const { AppError, errorHandler } = require('../middleware/errorHandler');
 const { signToken } = require('../services/auth');
 const users = require('../db/users');
 
@@ -24,7 +25,7 @@ const reviewRows = [{
   reviewSubmittedAt: '2026-12-15T02:00:00.000Z',
 }];
 
-async function withServer(handler) {
+async function withServer(handler, overrides = {}) {
   const originalFindById = users.findById;
   const originalList = users.list;
   users.findById = async (userid) => ({
@@ -40,9 +41,12 @@ async function withServer(handler) {
   ];
   const app = express();
   app.use('/PROJECT-MANAGEMENT/api/tasks', createTasksRouter({
-    workflow: { listForReview: async () => reviewRows },
+    workflow: { listForReview: async () => reviewRows, ...overrides.workflow },
+    logger: overrides.logger,
+    now: overrides.now,
     users,
   }));
+  app.use(errorHandler);
   const server = http.createServer(app);
   try {
     await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve));
@@ -87,4 +91,59 @@ test('GET /tasks/assignees is Admin-only and returns only active USER fields', a
     assert.equal(adminResponse.status, 200);
     assert.deepEqual(await adminResponse.json(), [{ id: 'test-emp', name: 'Test Employee', departmentId: 'dept-1', department: 'Engineering', position: 'Engineer' }]);
   });
+});
+
+
+test('POST /tasks/:id/review validates correlation IDs and logs safe lifecycle metadata', async () => {
+  for (const input of [
+    { header: 'revision-42.safe:1', expected: 'revision-42.safe:1' },
+    { header: null, expected: /^[0-9a-f-]{36}$/i },
+    { header: 'bad value', expected: /^[0-9a-f-]{36}$/i },
+  ]) {
+    const logs = [];
+    await withServer(async (baseUrl) => {
+      const response = await fetch(`${baseUrl}/PROJECT-MANAGEMENT/api/tasks/23/review`, {
+        method: 'POST',
+        headers: { Authorization: `Bearer ${signToken({ userid: 'admin-1', role: 'ADMIN' })}`, 'Content-Type': 'application/json', ...(input.header ? { 'X-Correlation-ID': input.header } : {}) },
+        body: JSON.stringify({ action: 'request_revision', reason: 'secret reason must not be logged' }),
+      });
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { id: 23, status: 'in_progress' });
+      if (typeof input.expected === 'string') assert.equal(response.headers.get('x-correlation-id'), input.expected);
+      else assert.match(response.headers.get('x-correlation-id'), input.expected);
+    }, {
+      logger: { info: (line) => logs.push(JSON.parse(line)) },
+      workflow: { reviewTask: async ({ onTransactionStage }) => { onTransactionStage('transaction_started'); onTransactionStage('transaction_committed'); return { id: 23, status: 'in_progress' }; } },
+    });
+    const serialized = JSON.stringify(logs);
+    assert.match(serialized, /task_review_request_received/);
+    assert.match(serialized, /task_review_auth_completed/);
+    assert.match(serialized, /task_review_service_started/);
+    assert.match(serialized, /task_review_transaction_started/);
+    assert.match(serialized, /task_review_transaction_committed/);
+    assert.match(serialized, /task_review_response_completed/);
+    assert.doesNotMatch(serialized, /secret reason|Authorization|Bearer/);
+    const ids = [...new Set(logs.map((entry) => entry.correlationId))];
+    assert.equal(ids.length, 1);
+    if (typeof input.expected === 'string') assert.equal(ids[0], input.expected);
+  }
+});
+
+test('POST /tasks/:id/review logs sanitized failure without changing response behavior', async () => {
+  const logs = [];
+  await withServer(async (baseUrl) => {
+    const response = await fetch(`${baseUrl}/PROJECT-MANAGEMENT/api/tasks/23/review`, {
+      method: 'POST',
+      headers: { Authorization: `Bearer ${signToken({ userid: 'admin-1', role: 'ADMIN' })}`, 'Content-Type': 'application/json', 'X-Correlation-ID': 'revision-failure' },
+      body: JSON.stringify({ action: 'request_revision', reason: 'sensitive reason' }),
+    });
+    assert.equal(response.status, 409);
+    assert.deepEqual(await response.json(), { error: 'state conflict' });
+  }, {
+    logger: { info: (line) => logs.push(JSON.parse(line)) },
+    workflow: { reviewTask: async () => { throw new AppError('state conflict', 409); } },
+  });
+  const serialized = JSON.stringify(logs);
+  assert.match(serialized, /task_review_request_failed/);
+  assert.doesNotMatch(serialized, /sensitive reason|state conflict|Authorization|Bearer/);
 });

@@ -2,10 +2,10 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { Dropdown } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
-import { Clock, Bell, Check, ChevronDown } from './common/Icons';
+import { Clock, Bell, ChevronDown } from './common/Icons';
 import CalendarDropdown from './common/CalendarDropdown';
-import { useMockData } from '../context/MockDataContext';
-import { useNotificationCenter } from '../context/NotificationCenterContext';
+import useNotifications from '../hooks/useNotifications';
+import { getRecentNotifications } from '../utils/notificationAdapter';
 import { formatThaiDateTime } from '../utils/notificationCenterUtils';
 
 const RECENT_LIMIT = 5;
@@ -13,41 +13,8 @@ const RECENT_LIMIT = 5;
 export default function Header() {
   const [currentTime, setCurrentTime] = useState(new Date());
   const [isCalendarOpen, setIsCalendarOpen] = useState(false);
-  // กระดิ่งรวม 2 แหล่ง: แจ้งเตือนงานของผู้ใช้ปัจจุบัน (MockDataContext — มอบงาน / ส่งตรวจ / อนุมัติ / ขอแก้ / เปลี่ยนผู้รับผิดชอบ)
-  // + แจ้งเตือนระบบ (NotificationCenterContext — มีหน้ารายละเอียดที่ /notifications/:id)
-  const { notifications: taskNotificationsAll, actorId, markNotificationsRead } = useMockData();
-  const { notifications: systemNotifications, markNotifications } = useNotificationCenter();
-  const { unreadCount, recentNotifications } = useMemo(() => {
-    const taskNotifications = taskNotificationsAll.filter((item) => String(item.employeeId) === String(actorId));
-
-    // แปลงเป็นรูปเดียวกันก่อนแสดง — แจ้งเตือนงานไม่มี createdAt และไม่มีหน้า detail จึงลิงก์ไปเปิดงานในหน้าโปรเจกต์แทน
-    // แจ้งเตือนงานเพิ่งเกิดใน session นี้เสมอ จึงวางไว้ก่อนแจ้งเตือนระบบ (ซึ่งเรียงใหม่ → เก่ามาแล้ว)
-    const notifications = [
-      ...taskNotifications.map((item) => ({
-        key: `task-${item.id}`,
-        // กดแล้วเปิดงานนั้นใน workspace เลย (ProjectDetail อ่าน state.openTaskId)
-        to: item.projectId ? `/projects/${item.projectId}` : '/notifications',
-        state: item.taskId ? { openTaskId: item.taskId } : undefined,
-        title: item.title,
-        message: item.message,
-        timeLabel: item.time || '—',
-        unread: item.unread,
-      })),
-      ...systemNotifications.map((item) => ({
-        key: `system-${item.id}`,
-        to: `/notifications/${item.id}`,
-        title: item.title,
-        message: item.message,
-        timeLabel: formatThaiDateTime(item.createdAt),
-        unread: item.unread,
-      })),
-    ];
-
-    return {
-      unreadCount: notifications.filter((item) => item.unread).length,
-      recentNotifications: notifications.slice(0, RECENT_LIMIT),
-    };
-  }, [taskNotificationsAll, actorId, systemNotifications]);
+  const { notifications, unreadCount } = useNotifications();
+  const recentNotifications = useMemo(() => getRecentNotifications(notifications, RECENT_LIMIT), [notifications]);
 
   const previousUnreadCount = useRef(unreadCount);
   const [unreadAnnouncement, setUnreadAnnouncement] = useState('');
@@ -86,10 +53,7 @@ export default function Header() {
 
   const { dateStr, timeStr } = formatDateTime(currentTime);
 
-  const markAllAsRead = () => {
-    markNotificationsRead(actorId);
-    markNotifications(systemNotifications.filter((item) => item.unread).map((item) => item.id), false);
-  };
+
 
   return (
     <header className="app-header">
@@ -140,29 +104,18 @@ export default function Header() {
           <Dropdown.Menu className="notifications-menu shadow-sm">
             <div className="notifications-header d-flex justify-content-between align-items-center px-3 py-2 border-bottom">
               <span className="fw-semibold text-ink">การแจ้งเตือน</span>
-              {unreadCount > 0 && (
-                <button
-                  type="button"
-                  className="btn btn-link btn-sm p-0 text-decoration-none mark-read-btn"
-                  onClick={markAllAsRead}
-                >
-                  <Check size={14} className="me-1" />
-                  อ่านทั้งหมด
-                </button>
-              )}
             </div>
             <div className="notifications-list">
               {recentNotifications.map((item) => (
                 <Dropdown.Item
                   as={Link}
-                  to={item.to}
-                  state={item.state}
-                  key={item.key}
+                  to={`/notifications/${item.id}`}
+                  key={item.id}
                   className={`notification-item px-3 py-2 border-bottom ${item.unread ? 'unread' : ''}`}
                 >
                   <div className="d-flex justify-content-between align-items-baseline gap-2">
                     <span className="notification-title fw-medium">{item.title}</span>
-                    <span className="notification-time">{item.timeLabel}</span>
+                    <span className="notification-time">{item.createdAt ? formatThaiDateTime(item.createdAt) : '—'}</span>
                   </div>
                   <p className="notification-desc mb-0 small text-muted">{item.message}</p>
                 </Dropdown.Item>

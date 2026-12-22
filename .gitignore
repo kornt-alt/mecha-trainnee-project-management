@@ -12,3 +12,8 @@ frontend/div,${JSON.stringify(title)})`)),"APP",JSON.stringify(await a.evaluate(
 
 CHANGELOG.md
 CLAUDE.md
+# Private operational credentials; loaded only by their explicit commands.
+.env.migration
+.env.seed
+.env.legacy-local
+backend/.env.user-admin

@@ -17,6 +17,8 @@ import {
   Table,
 } from 'react-bootstrap';
 import { currentEmployees } from '../data/employeeStore';
+import WorkflowWorkspace from './WorkflowWorkspace';
+import { useLoginSession } from '../utils/session';
 import { today } from '../utils/localDate';
 import { useMockData } from '../context/MockDataContext';
 import TaskFormModal from './project-detail/TaskFormModal';
@@ -51,7 +53,7 @@ const SCOPES = [
 // % เช็กลิสต์ — งานที่เสร็จแล้วนับ 100 เสมอ (สูตรเดียวกับ workspace)
 const taskProgress = (task) => (task.status === 'completed' ? 100 : checklistProgressPercent(task.checklist || []));
 
-export default function Tasks() {
+function MockTasks() {
   const location = useLocation();
   const navigate = useNavigate();
   const { tasks: taskList, projects, actorId, createTask } = useMockData();
@@ -464,4 +466,9 @@ export default function Tasks() {
       )}
     </div>
   );
+}
+
+export default function Tasks() {
+  const session = useLoginSession();
+  return session?.token ? <WorkflowWorkspace mode="tasks" /> : <MockTasks />;
 }

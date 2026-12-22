@@ -34,15 +34,25 @@ const close = () => {
 };
 
 /** งานหลายคำสั่งที่ต้องสำเร็จพร้อมกัน — fn(conn) ใช้ conn.execute/query · throw = rollback ทั้งหมด */
-const withTx = async (fn) => {
+const withTx = async (fn, observer) => {
+  const observe = (stage) => {
+    try { observer?.(stage); } catch { /* diagnostics must not affect transactions */ }
+  };
   const conn = await pool.getConnection();
+  let transactionStarted = false;
   try {
     await conn.beginTransaction();
+    transactionStarted = true;
+    observe('transaction_started');
     const out = await fn(conn);
     await conn.commit();
+    observe('transaction_committed');
     return out;
   } catch (err) {
-    await conn.rollback().catch(() => {});
+    if (transactionStarted) {
+      try { await conn.rollback(); } catch { /* preserve the original transaction error */ }
+      observe('transaction_rolled_back');
+    }
     throw err;
   } finally {
     conn.release();

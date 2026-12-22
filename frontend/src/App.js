@@ -17,6 +17,7 @@ import PlaceholderPage from './components/PlaceholderPage';
 import NotFound from './components/NotFound';
 import NotificationCenter from './components/notifications/NotificationCenter';
 import NotificationDetail from './components/notifications/NotificationDetail';
+import TelegramNotificationSettings from './components/notifications/TelegramNotificationSettings';
 import SecurityIncidents from './components/notifications/SecurityIncidents';
 import SecurityIncidentDetail from './components/notifications/SecurityIncidentDetail';
 import AuditLog from './components/notifications/AuditLog';
@@ -80,6 +81,7 @@ function RoutedApplication() {
             <Route path="reports" element={<Reports />} />
             <Route path="notifications" element={<NotificationCenter />} />
             <Route path="notifications/:notificationId" element={<NotificationDetail />} />
+            <Route path="notifications/telegram" element={<TelegramNotificationSettings />} />
             {/* หน้าผู้ดูแลระบบ — ไม่ใช่ ADMIN เห็นข้อความแทน (เมนูก็ซ่อนใน Layout) */}
             <Route path="admin/users" element={<RequireAdmin><UserManagement /></RequireAdmin>} />
             <Route path="admin/telegram" element={<RequireAdmin><CentralTelegramBotSettings /></RequireAdmin>} />

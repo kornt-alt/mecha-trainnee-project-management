@@ -43,6 +43,18 @@ function createWorkflowService(deps = {}) {
     return centralRouting.enqueueEvent(conn, event);
   }
 
+  async function actorSnapshot(conn, actorId) {
+    if (typeof actorId !== 'string' || !actorId.trim()) {
+      return { displayName: 'System', userId: null, role: null };
+    }
+    const [rows] = await conn.execute('SELECT userid, name, role FROM users WHERE userid = ?', [actorId]);
+    const user = rows[0];
+    const displayName = typeof user?.name === 'string' && user.name.trim() ? user.name.trim() : 'ไม่ระบุชื่อ';
+    const userId = typeof user?.userid === 'string' && user.userid.trim() ? user.userid.trim() : actorId;
+    const role = ['ADMIN', 'USER'].includes(user?.role) ? user.role : null;
+    return { displayName, userId, role };
+  }
+
   async function createProject({ actorId, body = {} }) {
     const name = text(body.name, 'ชื่อโปรเจกต์', 200, true);
     const description = text(body.description, 'รายละเอียด', 10000);
@@ -55,6 +67,8 @@ function createWorkflowService(deps = {}) {
       const projectId = result.insertId;
       await addActivity(conn, { projectId, actorId, type: 'project_created', description: 'สร้างโปรเจกต์ “' + name + '”' });
       await notify(conn, { userId: actorId, title: 'สร้างโปรเจกต์แล้ว', message: 'สร้างโปรเจกต์ “' + name + '”', projectId });
+      const actor = await actorSnapshot(conn, actorId);
+      await centralEvent(conn, { eventId: 'workflow-project-' + projectId + '-created', eventType: 'PROJECT_CREATED', payload: { projectName: name, actor, actorName: actor.displayName, status } });
       return { id: projectId, name, description: description || '', status };
     });
   }
@@ -70,7 +84,7 @@ function createWorkflowService(deps = {}) {
     return withTx(async (conn) => {
       const [projectRows] = await conn.execute('SELECT id, name FROM projects WHERE id = ? FOR UPDATE', [id]);
       if (!projectRows[0]) throw new AppError('ไม่พบโปรเจกต์', 404);
-      const [users] = await conn.execute(`SELECT userid FROM users WHERE userid = ? AND role = 'USER' AND is_active = 1`, [assigneeId]);
+      const [users] = await conn.execute(`SELECT userid, name FROM users WHERE userid = ? AND role = 'USER' AND is_active = 1`, [assigneeId]);
       if (!users[0]) throw new AppError('ไม่พบพนักงานที่ใช้งานได้', 400);
       const timestamp = now();
       const assignmentHistory = [{ previousAssigneeId: null, newAssigneeId: assigneeId, actorId, reason: 'มอบหมายเมื่อสร้างงาน', timestamp }];
@@ -82,7 +96,10 @@ function createWorkflowService(deps = {}) {
       await conn.execute('INSERT IGNORE INTO project_members (project_id, userid, sort) VALUES (?, ?, 0)', [id, assigneeId]);
       await addActivity(conn, { projectId: id, taskId: task.id, actorId, type: 'task_created', description: 'สร้างงาน “' + title + '”' });
       await notify(conn, { userId: assigneeId, title: 'คุณได้รับมอบหมายงานใหม่', message: '“' + title + '” · ' + projectRows[0].name, projectId: id, taskId: task.id });
-      await telegramEvent(conn, { task, recipientUserId: assigneeId, eventType: 'TASK_ASSIGNED', eventId: 'workflow-task-' + task.id + '-assigned' });
+      const eventId = 'workflow-task-' + task.id + '-assigned';
+      await telegramEvent(conn, { task, recipientUserId: assigneeId, eventType: 'TASK_ASSIGNED', eventId });
+      const actor = await actorSnapshot(conn, actorId);
+      await centralEvent(conn, { eventId, eventType: 'TASK_ASSIGNED', payload: { projectName: projectRows[0].name, taskTitle: title, actor, actorName: actor.displayName, assigneeName: users[0].name || null, dueDate, status: 'not_started' } });
       return { id: task.id, projectId: id, projectName: projectRows[0].name, title, description: description || '', status: 'not_started', assigneeId, reviewerId: actorId, dueDate, createdBy: actorId };
     });
   }
@@ -121,13 +138,15 @@ function createWorkflowService(deps = {}) {
       await conn.execute(`UPDATE tasks SET status = 'pending_review', progress = 100, review_history = ?, review_submitted_by = ?, review_submitted_at = NOW(), review_last_reason = NULL, updated_at = NOW() WHERE id = ?`, [JSON.stringify(history), actorId, task.id]);
       await addActivity(conn, { projectId: task.project_id, taskId: task.id, actorId, type: 'task_review_submitted', description: 'ส่งงาน “' + task.title + '” ให้ตรวจ', meta: { workDescription } });
       await notify(conn, { userId: task.reviewer_id, title: 'มีงานรอตรวจ', message: '“' + task.title + '” ถูกส่งให้ตรวจ', projectId: task.project_id, taskId: task.id });
-      await telegramEvent(conn, { task, recipientUserId: task.reviewer_id, eventType: 'TASK_SUBMITTED_FOR_REVIEW', eventId: 'workflow-task-' + task.id + '-submission-' + history.length });
-      await centralEvent(conn, { eventId: 'workflow-task-' + task.id + '-submission-' + history.length, eventType: 'TASK_SUBMITTED_FOR_REVIEW', payload: { projectName: task.project_name, taskTitle: task.title, actorName: actorId, status: 'รอตรวจ' } });
+      const eventId = 'workflow-task-' + task.id + '-submission-' + history.length;
+      await telegramEvent(conn, { task, recipientUserId: task.reviewer_id, eventType: 'TASK_SUBMITTED_FOR_REVIEW', eventId });
+      const actor = await actorSnapshot(conn, actorId);
+      await centralEvent(conn, { eventId, eventType: 'TASK_SUBMITTED_FOR_REVIEW', payload: { projectName: task.project_name, taskTitle: task.title, actor, actorName: actor.displayName, status: 'รอตรวจ' } });
       return { id: task.id, status: 'pending_review', reviewHistory: history };
     });
   }
 
-  async function reviewTask({ actorId, taskId, body = {} }) {
+  async function reviewTask({ actorId, taskId, body = {}, onTransactionStage }) {
     const action = body.action;
     if (!['approve', 'request_revision'].includes(action)) throw new AppError('การดำเนินการตรวจงานไม่ถูกต้อง', 400);
     const reason = action === 'request_revision' ? text(body.reason, 'เหตุผลการแก้ไข', 2000, true) : text(body.reason, 'หมายเหตุ', 2000);
@@ -144,9 +163,10 @@ function createWorkflowService(deps = {}) {
       const eventId = 'workflow-task-' + task.id + '-' + action + '-' + history.length;
       const centralEventType = action === 'approve' ? 'TASK_APPROVED' : 'TASK_REVISION_REQUESTED';
       await telegramEvent(conn, { task, recipientUserId: task.assignee_id, eventType: centralEventType, eventId });
-      await centralEvent(conn, { eventId, eventType: centralEventType, payload: { projectName: task.project_name, taskTitle: task.title, actorName: actorId, status: status === 'completed' ? 'อนุมัติแล้ว' : 'ขอแก้ไข', reason } });
+      const actor = await actorSnapshot(conn, actorId);
+      await centralEvent(conn, { eventId, eventType: centralEventType, payload: { projectName: task.project_name, taskTitle: task.title, actor, actorName: actor.displayName, status: status === 'completed' ? 'อนุมัติแล้ว' : 'ขอแก้ไข', reason } });
       return { id: task.id, status, reviewLastReason: reason || null, reviewHistory: history };
-    });
+    }, onTransactionStage);
   }
 
   return { createProject, createTask, listMine, listForReview, submitTask, reviewTask };

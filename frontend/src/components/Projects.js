@@ -19,6 +19,7 @@ import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/conf
 import { PRIORITY_LABELS } from '../utils/labels';
 import { today } from '../utils/localDate';
 import { useMockData } from '../context/MockDataContext';
+import { useLoginSession } from '../utils/session';
 import { currentEmployees } from '../data/employeeStore';
 import { MOCK_DEPARTMENTS, MOCK_DIVISIONS } from '../data/mockData';
 import ProjectsTrackingTable from './ProjectsTrackingTable';
@@ -81,7 +82,8 @@ export default function Projects() {
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
   const [viewMode, setViewMode] = useState('card'); // 'table' | 'card'
-  const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`);
+  const session = useLoginSession();
+  const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`, session?.token);
   const [editing, setEditing] = useState(null); // null = ปิด Modal · {} ไม่มี id = เพิ่มใหม่
   const [deleting, setDeleting] = useState(null); // โปรเจกต์ที่รอยืนยันการลบ
   const [deleteError, setDeleteError] = useState(''); // Policy B / ลบไม่สำเร็จ — แสดงใน modal เอง (คง popup เปิดไว้ให้ผู้ใช้เห็นบริบท)
@@ -97,10 +99,11 @@ export default function Projects() {
   // Mock Mode ใช้ชุดข้อมูลกลางจาก MockDataContext (แชร์ข้ามหน้า กับ Tasks) — ไม่มี local copy อีกต่อไป
   const { projects, setProjects, tasks, deliverables, actorId, access } = useMockData();
   // ซ่อนปุ่มแก้ไข/ลบตาม baseline (mutation layer ตรวจซ้ำอยู่แล้ว — UI เป็นเพียงชั้นแรก)
-  const canEditProject = (project) => access.canManage(project);
-  const canDeleteProject = (project) => access.canDeleteProject(project);
-  // สร้างโปรเจกต์: ADMIN หรือ MANAGEMENT (USER / guest ปฏิเสธ)
-  const canCreateProject = access.canCreateProject;
+  const isBackendMode = Boolean(session?.token);
+  const canEditProject = (project) => !isBackendMode && access.canManage(project);
+  const canDeleteProject = (project) => !isBackendMode && access.canDeleteProject(project);
+  // API writes use the authenticated account; the backend independently rechecks the role from the database.
+  const canCreateProject = session?.token ? session.role === 'ADMIN' : access.canCreateProject;
 
   useEffect(() => {
     const requestedId = location.state?.editProjectId;
@@ -114,17 +117,11 @@ export default function Projects() {
     navigate(location.pathname, { replace: true, state: null });
   }, [location.pathname, location.state, location.key, navigate, projects]);
 
-  // Empty API responses do not replace the existing mock records in frontend-only mode.
-  // A non-empty array is the only API result that can become the current project source.
-  // The workspace renders from the shared mock workspace records (visibleProjects), so the
-  // list must not link to projects the workspace cannot open — otherwise a click lands on
-  // "ไม่พบโปรเจกต์". When the backend is connected, surface only API projects that also
-  // exist in the shared mock workspace, using the mock records as the single source of truth.
-  const isApiConnected = Array.isArray(data) && data.length > 0;
-  const apiProjectIds = new Set(Array.isArray(data) ? data.map((d) => String(d.id)) : []);
-  const baseProjects = isApiConnected
-    ? projects.filter((p) => apiProjectIds.has(String(p.id)))
-    : projects.filter((p) => !filter || p.status === filter);
+  // A successful empty API list is still connected; it must not silently route writes to mock state.
+  const isApiConnected = !loading && !error && Array.isArray(data);
+  const baseProjects = isBackendMode
+    ? (Array.isArray(data) ? data.filter((project) => !filter || project.status === filter) : [])
+    : projects.filter((project) => !filter || project.status === filter);
 
   // ค้นหา (ชื่อและผู้รับผิดชอบ) — ค้นหาแบบ client-side ทับทั้งแถวที่มาจาก API และ mock
   const q = search.trim().toLowerCase();
@@ -150,7 +147,7 @@ export default function Projects() {
     if (!p) return;
     setActionError('');
     setDeleteError('');
-    if (!isApiConnected) {
+    if (!isBackendMode) {
       // Policy B (ผ่านการอนุมัติ): มีงาน (Tasks) ผูกกับโปรเจกต์นี้อยู่ → ห้ามลบ ให้จัดการงานก่อน
       // (เช็คเฉพาะ Mock Mode เพราะ tasks ใน Context คือ mock; ฝั่ง API ต้องตรวจที่ backend — deferred)
       // (id เทียบแบบ String เพราะ project.id และ task.projectId ผ่านฟอร์ม input เป็น string ได้)
@@ -183,7 +180,10 @@ export default function Projects() {
   };
 
   // สถานะของลิสต์: ยังไม่มีโปรเจกต์เลยในระบบ (ไม่มี mock ก็คือไม่มีข้อมูล API ด้วย)
-  const noProjectsAtAll = !isApiConnected && projects.length === 0;
+  const noProjectsAtAll = isBackendMode
+    ? isApiConnected && data.length === 0
+    : projects.length === 0;
+  const canRenderProjectList = isBackendMode ? isApiConnected && data.length > 0 : projects.length > 0;
 
   return (
     <>
@@ -201,13 +201,16 @@ export default function Projects() {
         )}
       </div>
 
-      {!isApiConnected && error && (
+      {isBackendMode && error && <Alert variant="danger" role="alert">โหลดโปรเจกต์จาก Backend ไม่สำเร็จ: {error}</Alert>}
+      {isBackendMode && isApiConnected && data.length > 0 && <Alert variant="info" role="status">การแก้ไขและลบโปรเจกต์ยังไม่พร้อมใช้งานในโหมด Backend</Alert>}
+      {isBackendMode && loading && !data && <div className="py-3"><Spinner animation="border" size="sm" role="status" /><span className="visually-hidden">กำลังโหลดโปรเจกต์</span></div>}
+      {!isBackendMode && error && (
         <Alert variant="info" dismissible className="py-2 small">
           โหมดข้อมูลจำลอง: กำลังแสดงชุดข้อมูลตัวอย่าง — จะซิงก์กับฐานข้อมูลจริงเมื่อเปิด Backend
         </Alert>
       )}
 
-      {noProjectsAtAll ? (
+      {isBackendMode && (!isApiConnected || error) ? null : noProjectsAtAll ? (
         // ── Empty state: ยังไม่มีโปรเจกต์เลย ─────────────────────────
         <Card className="border-0 shadow-sm">
           <Card.Body className="text-center py-5">
@@ -224,7 +227,7 @@ export default function Projects() {
             )}
           </Card.Body>
         </Card>
-      ) : (
+      ) : canRenderProjectList ? (
         <>
           {/* ── แถบค้นหาและตัวกรอง + สลับมุมมอง ───────────────────── */}
           <Card className="border-0 shadow-sm mb-3 projects-toolbar">
@@ -338,7 +341,7 @@ export default function Projects() {
             )
           )}
         </>
-      )}
+      ) : null}
 
       {/* ── Modal เพิ่ม / แก้ไข ───────────────────────────────────── */}
       {editing && (
@@ -351,9 +354,9 @@ export default function Projects() {
             setSaveError('');
             if (returnTo) navigate(returnTo);
           }}
-          mockMode={!isApiConnected}
+          mockMode={!isBackendMode}
           onSaved={(savedProject) => {
-            if (isApiConnected) {
+            if (isBackendMode) {
               setEditing(null);
               if (returnTo) navigate(returnTo);
               reload();

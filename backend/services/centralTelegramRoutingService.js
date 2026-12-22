@@ -3,16 +3,28 @@
 
 const defaultPool = require('../db/pool');
 const { AppError } = require('../middleware/errorHandler');
+const { decryptCentralTelegramToken: defaultDecryptToken } = require('../utils/telegramTokenCrypto');
+const { sendMessage: defaultSendMessage } = require('./telegramApiClient');
 
 const EVENT_TYPES = Object.freeze([
-  'TASK_ASSIGNED', 'TASK_SUBMITTED_FOR_REVIEW', 'TASK_APPROVED',
+  'PROJECT_CREATED', 'TASK_ASSIGNED', 'TASK_SUBMITTED_FOR_REVIEW', 'TASK_APPROVED',
   'TASK_REVISION_REQUESTED', 'TASK_REASSIGNED',
 ]);
+const EVENT_METADATA = Object.freeze({
+  PROJECT_CREATED: { category: 'PROJECT', categoryLabel: 'โปรเจกต์', label: 'สร้างโปรเจกต์', description: 'เมื่อผู้ดูแลสร้างโปรเจกต์', producerStatus: 'implemented' },
+  TASK_ASSIGNED: { category: 'TASK_ASSIGNMENT', categoryLabel: 'มอบหมายงาน', label: 'สร้างและมอบหมายงาน', description: 'เมื่อผู้ดูแลสร้างงานและมอบหมายให้พนักงาน', producerStatus: 'implemented' },
+  TASK_REASSIGNED: { category: 'TASK_ASSIGNMENT', categoryLabel: 'มอบหมายงาน', label: 'มอบหมายงานใหม่', description: 'ยังไม่มี API เปลี่ยนผู้รับผิดชอบใน Backend ปัจจุบัน', producerStatus: 'no_producer' },
+  TASK_SUBMITTED_FOR_REVIEW: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'ส่งงานให้ตรวจ', description: 'เมื่อพนักงานส่งงานที่ทำเสร็จเพื่อให้ผู้ดูแลตรวจ', producerStatus: 'implemented' },
+  TASK_APPROVED: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'อนุมัติงาน', description: 'เมื่อผู้ดูแลอนุมัติงานที่รอตรวจ', producerStatus: 'implemented' },
+  TASK_REVISION_REQUESTED: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'ขอแก้ไขงาน', description: 'เมื่อผู้ดูแลขอให้พนักงานแก้ไขงาน', producerStatus: 'implemented' },
+});
 const DESTINATION_SELECT = `SELECT id, display_name AS displayName, chat_id AS chatId,
   message_thread_id AS messageThreadId, description, is_enabled AS isEnabled,
   destination_version AS version, created_at AS createdAt, updated_at AS updatedAt
   FROM central_telegram_destinations`;
 const MAX_TEXT = 4000;
+const TEST_MESSAGE = 'MECHA Central Bot connection test';
+const TEST_SEND_COOLDOWN_MS = 60000;
 
 function validateDestination(input = {}) {
   const displayName = String(input.displayName || '').trim();
@@ -30,6 +42,10 @@ function createCentralTelegramRoutingService(deps = {}) {
   const query = deps.query || defaultPool.query;
   const withTx = deps.withTx || defaultPool.withTx;
   const now = deps.now || (() => new Date().toISOString());
+  const nowMs = deps.nowMs || Date.now;
+  const decryptToken = deps.decryptCentralTelegramToken || defaultDecryptToken;
+  const sendMessage = deps.sendMessage || defaultSendMessage;
+  const testSendTimes = deps.testSendTimes || new Map();
 
   async function listDestinations() {
     const [rows] = await query(`${DESTINATION_SELECT} ORDER BY display_name, id`);
@@ -71,17 +87,63 @@ function createCentralTelegramRoutingService(deps = {}) {
     return { id: numericId, isEnabled: false };
   }
 
+  async function sendTestMessage(destinationId, actorId) {
+    const id = Number(destinationId);
+    if (!Number.isSafeInteger(id) || id < 1) throw new AppError('ไม่พบปลายทาง', 404);
+    if (typeof actorId !== 'string' || !actorId.trim()) throw new AppError('กรุณาเข้าสู่ระบบก่อน', 401);
+    const [destinationResult, botResult] = await Promise.all([
+      query('SELECT id, display_name, chat_id, message_thread_id, is_enabled FROM central_telegram_destinations WHERE id = ?', [id]),
+      query('SELECT connection_status, token_ciphertext, token_iv, token_tag FROM central_telegram_bot_config WHERE singleton_id = 1'),
+    ]);
+    const destination = destinationResult[0][0];
+    const bot = botResult[0][0];
+    if (!destination) throw new AppError('ไม่พบปลายทาง', 404);
+    if (Number(destination.is_enabled) !== 1) throw new AppError('เปิดใช้งานปลายทางก่อนส่งข้อความทดสอบ', 409);
+    if (!bot || bot.connection_status !== 'connected') throw new AppError('กรุณาเชื่อมต่อ Central Bot ก่อนส่งข้อความทดสอบ', 409);
+    const timestamp = nowMs();
+    for (const [key, lastSentAt] of testSendTimes) if (timestamp - lastSentAt >= TEST_SEND_COOLDOWN_MS) testSendTimes.delete(key);
+    const cooldownKey = `${actorId.trim()}:${id}`;
+    const lastSentAt = testSendTimes.get(cooldownKey);
+    if (lastSentAt !== undefined && timestamp - lastSentAt < TEST_SEND_COOLDOWN_MS) {
+      const seconds = Math.ceil((TEST_SEND_COOLDOWN_MS - (timestamp - lastSentAt)) / 1000);
+      throw new AppError(`โปรดรออีก ${seconds} วินาทีก่อนส่งข้อความทดสอบซ้ำ`, 429);
+    }
+    let token;
+    try { token = decryptToken({ ciphertext: bot.token_ciphertext, iv: bot.token_iv, tag: bot.token_tag }); }
+    catch { throw new AppError('อ่านการตั้งค่า Central Bot ไม่สำเร็จ กรุณาเชื่อมต่อ Bot ใหม่', 503); }
+    testSendTimes.set(cooldownKey, timestamp);
+    let result;
+    try { result = await sendMessage(token, { chatId: String(destination.chat_id), messageThreadId: String(destination.message_thread_id), parseMode: 'HTML', text: TEST_MESSAGE }); }
+    catch { throw new AppError('เรียก Telegram API ไม่สำเร็จ โปรดตรวจสอบ Bot และปลายทางก่อนลองอีกครั้ง', 502); }
+    if (result?.ok !== true) {
+      if (result?.code === 'BOT_UNAUTHORIZED') throw new AppError('Central Bot Token ไม่ถูกต้องหรือหมดอายุ กรุณาเชื่อมต่อใหม่', 502);
+      if (result?.code === 'BOT_BLOCKED_OR_FORBIDDEN') throw new AppError('Bot ถูกนำออกจากกลุ่มหรือไม่มีสิทธิ์ส่งข้อความใน Topic นี้', 502);
+      if (result?.code === 'INVALID_REQUEST') throw new AppError('Telegram ปฏิเสธ Chat ID หรือ Topic Thread ID โปรดตรวจสอบปลายทาง', 422);
+      if (result?.code === 'RATE_LIMITED') throw new AppError('Telegram จำกัดการส่งชั่วคราว โปรดรอสักครู่ก่อนลองใหม่', 429);
+      if (result?.ambiguous) throw new AppError('Telegram ไม่ยืนยันผลการส่ง โปรดตรวจสอบ Topic ก่อนลองใหม่เพื่อหลีกเลี่ยงข้อความซ้ำ', 502);
+      throw new AppError('ส่งข้อความทดสอบผ่าน Telegram ไม่สำเร็จ โปรดตรวจสอบ Bot และสิทธิ์ของ Topic', 502);
+    }
+    if (typeof result.messageId !== 'string' || !result.messageId) throw new AppError('Telegram ไม่ได้ยืนยันหมายเลขข้อความที่ส่ง', 502);
+    return { sent: true, messageId: result.messageId, destination: { id, name: destination.display_name } };
+  }
   async function listRoutes() {
     const [rows] = await query(`SELECT s.event_type AS eventType, s.is_enabled AS routeEnabled, r.destination_id AS destinationId,
-      d.display_name AS destinationName, d.is_enabled AS destinationEnabled
+      d.display_name AS destinationName, d.message_thread_id AS messageThreadId, d.is_enabled AS destinationEnabled
       FROM central_telegram_event_route_settings s LEFT JOIN central_telegram_event_routes r ON r.event_type = s.event_type
       LEFT JOIN central_telegram_destinations d ON d.id = r.destination_id
       ORDER BY s.event_type, d.display_name`);
-    const byEvent = Object.fromEntries(EVENT_TYPES.map((eventType) => [eventType, { eventType, enabled: false, destinationIds: [] }]));
+    const byEvent = Object.fromEntries(EVENT_TYPES.map((eventType) => [eventType, { eventType, ...EVENT_METADATA[eventType], enabled: false, destinationIds: [], destinations: [] }]));
     for (const row of rows) {
       if (!byEvent[row.eventType]) continue;
       byEvent[row.eventType].enabled = Boolean(row.routeEnabled);
-      if (row.destinationId != null) byEvent[row.eventType].destinationIds.push(Number(row.destinationId));
+      if (row.destinationId != null) {
+        byEvent[row.eventType].destinationIds.push(Number(row.destinationId));
+        if (row.destinationName != null) byEvent[row.eventType].destinations.push({
+          id: Number(row.destinationId),
+          destination_name: row.destinationName,
+          message_thread_id: row.messageThreadId,
+        });
+      }
     }
     return Object.values(byEvent);
   }
@@ -112,8 +174,16 @@ function createCentralTelegramRoutingService(deps = {}) {
       throw new AppError('ข้อมูลเหตุการณ์ไม่ถูกต้อง', 400);
     }
     const safePayload = {};
-    for (const key of ['projectName', 'taskTitle', 'actorName', 'status', 'reason', 'appUrl']) {
+    for (const key of ['projectName', 'taskTitle', 'actorName', 'assigneeName', 'dueDate', 'status', 'reason', 'appUrl']) {
       if (typeof payload[key] === 'string') safePayload[key] = payload[key].slice(0, 500);
+    }
+    if (payload.actor && typeof payload.actor === 'object' && !Array.isArray(payload.actor)) {
+      const actor = payload.actor;
+      safePayload.actor = {
+        displayName: typeof actor.displayName === 'string' && actor.displayName.trim() ? actor.displayName.trim().slice(0, 100) : 'ไม่ระบุชื่อ',
+        userId: typeof actor.userId === 'string' && actor.userId.trim() ? actor.userId.trim().slice(0, 20) : null,
+        role: ['ADMIN', 'USER'].includes(actor.role) ? actor.role : null,
+      };
     }
     const [routes] = await conn.execute(`SELECT d.id, d.display_name, d.chat_id, d.message_thread_id,
         d.destination_version, b.bot_version, b.connection_status AS bot_status
@@ -162,7 +232,7 @@ function createCentralTelegramRoutingService(deps = {}) {
     return rows[0];
   }
 
-  return { listDestinations, saveDestination, disableDestination, listRoutes, saveRoute, enqueueEvent, listDeliveries, getDelivery, now };
+  return { listDestinations, saveDestination, disableDestination, sendTestMessage, listRoutes, saveRoute, enqueueEvent, listDeliveries, getDelivery, now };
 }
 
-module.exports = { createCentralTelegramRoutingService, validateDestination, EVENT_TYPES, MAX_TEXT };
+module.exports = { createCentralTelegramRoutingService, validateDestination, EVENT_TYPES, EVENT_METADATA, MAX_TEXT, TEST_MESSAGE, TEST_SEND_COOLDOWN_MS };
