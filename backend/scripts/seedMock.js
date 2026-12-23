@@ -18,7 +18,7 @@ const path = require('path');
 const vm = require('vm');
 const readline = require('readline');
 const mysql = require('mysql2/promise');
-const env = require('../config/env');
+const { loadSeedConfig, parseSeedConfig } = require('../config/seedDatabase');
 const { MIN_PASSWORD, hashPassword } = require('../services/auth');
 const { toJson } = require('../utils/json');
 
@@ -53,23 +53,29 @@ const argValue = (name) => {
 
 const toDate = (v) => (v ? new Date(v) : null);
 
-const main = async () => {
-  if (process.env.NODE_ENV === 'production') throw new Error('ไม่รัน seed บน production (NODE_ENV=production)');
-  const mock = loadMock();
+async function main(options = {}) {
+  const env = options.config ? parseSeedConfig({
+    DB_SEED_HOST: options.config.host, DB_SEED_PORT: String(options.config.port),
+    DB_SEED_NAME: options.config.database, DB_SEED_USER: options.config.user,
+    DB_SEED_PASSWORD: options.config.password,
+    SEED_PASSWORD: options.config.employeePassword,
+  }) : (options.loadConfig || loadSeedConfig)();
+  if ((options.nodeEnv ?? process.env.NODE_ENV) === 'production') throw new Error('ไม่รัน seed บน production (NODE_ENV=production)');
+  const mock = options.mock || loadMock();
   const adminId = argValue('--admin') || 'emp-009';
   if (!mock.MOCK_EMPLOYEES.some((e) => e.id === adminId)) throw new Error(`ไม่พบพนักงาน ${adminId} ใน mock data`);
 
-  if (!process.argv.includes('--yes')) {
-    const answer = await ask(`จะล้างข้อมูลทุกตารางใน ${env.DB_NAME}@${env.DB_HOST} แล้วใส่ข้อมูลตัวอย่าง — พิมพ์ yes เพื่อยืนยัน: `);
+  if (!(options.yes ?? process.argv.includes('--yes'))) {
+    const answer = await ask(`จะล้างข้อมูลทุกตารางใน ${env.database}@${env.host} แล้วใส่ข้อมูลตัวอย่าง — พิมพ์ yes เพื่อยืนยัน: `);
     if (answer.trim().toLowerCase() !== 'yes') { console.log('ยกเลิก'); return; }
   }
-  let password = process.env.SEED_PASSWORD || '';
-  if (!password) password = await ask(`รหัสผ่านสำหรับพนักงานตัวอย่างทุกคน (อย่างน้อย ${MIN_PASSWORD} ตัว): `, true);
+  let password = env.employeePassword || '';
+  if (!password) password = await (options.ask || ask)(`รหัสผ่านสำหรับพนักงานตัวอย่างทุกคน (อย่างน้อย ${MIN_PASSWORD} ตัว): `, true);
   if (password.length < MIN_PASSWORD) throw new Error(`รหัสผ่านต้องยาวอย่างน้อย ${MIN_PASSWORD} ตัว`);
-  const passwordHash = await hashPassword(password);
+  const passwordHash = await (options.hashPassword || hashPassword)(password);
 
-  const conn = await mysql.createConnection({
-    host: env.DB_HOST, port: env.DB_PORT, user: env.DB_USER, password: env.DB_PASSWORD, database: env.DB_NAME,
+  const conn = await (options.createConnection || mysql.createConnection)({
+    host: env.host, port: env.port, user: env.user, password: env.password, database: env.database,
     charset: 'utf8mb4_unicode_ci',
   });
   try {
@@ -159,17 +165,26 @@ const main = async () => {
       const [[row]] = await conn.query(`SELECT COUNT(*) AS n FROM ${table}`);
       counts[table] = row.n;
     }
-    console.log('[seed] สำเร็จ', counts);
-    console.log(`[seed] ADMIN = ${adminId} · พนักงานคนอื่นเป็น USER · รหัสผ่านทุกคนตามที่ตั้ง · project 1 = public ที่เหลือ private`);
+    const logger = options.logger || console;
+    logger.info('[seed] สำเร็จ', counts);
+    logger.info(`[seed] ADMIN = ${adminId} · พนักงานคนอื่นเป็น USER · รหัสผ่านทุกคนตามที่ตั้ง · project 1 = public ที่เหลือ private`);
   } catch (err) {
     await conn.rollback().catch(() => {});
     throw err;
   } finally {
     await conn.end();
   }
-};
+}
 
-main().catch((err) => {
-  console.error(`[seed] ล้มเหลว: ${err.code === 'ER_NO_SUCH_TABLE' ? 'ยังไม่มีตาราง — รัน npm run db:apply ก่อน' : err.message}`);
-  process.exit(1);
-});
+if (require.main === module) {
+  main().catch((error) => {
+    if (error?.code === "SEED_CONFIG_INVALID") console.error(`[seed] ${error.message}`);
+    else {
+      const code = typeof error?.code === "string" && /^[A-Z0-9_]+$/.test(error.code) ? error.code : "SEED_FAILED";
+      console.error(`[seed] failed (${code})`);
+    }
+    process.exitCode = 1;
+  });
+}
+
+module.exports = { main };

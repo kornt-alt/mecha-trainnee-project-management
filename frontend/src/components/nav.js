@@ -17,6 +17,7 @@ export const NAV = [
 // แสดงเฉพาะ role ADMIN (Layout.js ใช้ useMockData().access.isAdmin) · หน้าเหล่านี้ห่อด้วย admin/RequireAdmin.js ใน App.js
 export const ADMIN_NAV = [
   { to: '/admin/users', label: 'จัดการผู้ใช้', icon: 'Users' },
+  { to: '/admin/telegram', label: 'Telegram Bot กลาง', icon: 'Settings' },
   { to: '/security/incidents', label: 'เหตุการณ์ความปลอดภัย', icon: 'CircleAlert' },
   { to: '/audit-log', label: 'บันทึกการตรวจสอบ', icon: 'Activity' },
   { to: '/exports', label: 'ประวัติการส่งออก', icon: 'FileText' },

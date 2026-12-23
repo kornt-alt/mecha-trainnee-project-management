@@ -1,7 +1,9 @@
-// frontend/src/components/Home.js — หน้าหลัก: งานของฉัน (บนสุด) + ภาพรวมโปรเจกต์ / workload / งบประมาณ
+// frontend/src/components/Home.js — หน้าหลัก: การ์ดสรุปโปรเจกต์ + งานของฉัน + ภาพรวมโปรเจกต์ / workload / งบประมาณ
 import React, { useMemo, useState } from 'react';
 import { Alert, Row, Col, Spinner } from 'react-bootstrap';
 import { useLoad } from '../utils/api';
+import { currentEmployees } from '../data/employeeStore';
+import { useMockData } from '../context/MockDataContext';
 import { useLoginSession } from '../utils/session';
 import MyWork from './dashboard/MyWork';
 import SummaryCards from './dashboard/SummaryCards';
@@ -25,6 +27,11 @@ export default function Home() {
   const actor = employees.find((person) => String(person.id || person.userid) === String(actorId));
   const dataLoading = projectsLoading || tasksLoading || employeesLoading;
   const dataError = projectsError || tasksError || employeesError;
+  // Projects + Tasks จาก MockDataContext — dashboard จะอัปเดตตามการแก้ไขในหน้าอื่นทันที (mock-only phase)
+  // API integration ยังเป็น phase ถัดไป ตอนนี้ context คือแหล่งข้อมูลจริงของ Dashboard
+  const session = useLoginSession();
+  const { projects, tasks, actorId, projectCosts } = useMockData();
+  const actor = currentEmployees().find((person) => String(person.id) === String(actorId));
 
   // 1. เรียก API ตรวจสอบสถานะ backend/DB (เก็บไว้ทำ alert สถานะการเชื่อมต่อ — ไม่ใช้เป็นแหล่งข้อมูลจนกว่าจะเข้า Phase API Integration)
   const { data: healthData, error: healthError, loading: healthLoading } = useLoad('/health');
@@ -40,6 +47,8 @@ export default function Home() {
     () => buildBudgetCategories(projects, [], budgetRangeMonths),
     [projects, budgetRangeMonths],
   );
+
+  if (session?.token) return <Alert variant="info" role="status">แดชบอร์ดนี้ยังไม่พร้อมใช้งานในโหมด Backend และจะไม่แสดงข้อมูลตัวอย่าง</Alert>;
 
   return (
     <div className="dashboard-container">
@@ -94,6 +103,9 @@ export default function Home() {
 
       {/* ── การ์ดสรุปโปรเจกต์ ─────────── */}
       <SummaryCards projects={projects} />
+
+      {/* ── งานของฉัน ─────────── */}
+      <MyWork tasks={tasks} actorId={actorId} />
 
       {/* ── ภาพรวม: สถานะโปรเจกต์ · Workload พนักงาน · หมวดหมู่ (รายการงานทั้งหมดดูที่เมนู "ตารางงาน" — เอากล่องงานค้างที่ซ้ำออกแล้ว) ── */}
       <Row className="g-4 dashboard-blocks-row">

@@ -2,19 +2,43 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import ProjectDetail from './ProjectDetail';
+import { useLoginSession } from '../../utils/session';
+
+jest.mock('../../utils/session', () => ({ useLoginSession: jest.fn() }));
+
+let mockQuery = '';
+let mockNavigate;
+let mockProjectTasksProps;
 
 jest.mock('react-router-dom', () => ({
   Link: ({ to, children }) => <a href={to}>{children}</a>,
   useParams: () => ({ projectId: '1' }),
   useLocation: () => ({ pathname: '/projects/1' }),
-  useNavigate: () => jest.fn(),
+  useNavigate: () => mockNavigate,
+  useSearchParams: () => [new URLSearchParams(mockQuery)],
 }));
+
+const mockProjects = [{ id: 1, name: 'Example project', status: 'in_progress' }];
+const mockTasks = [
+  { id: 'task-1', projectId: 1, title: 'Task one' },
+  { id: 'task-2', projectId: 2, title: 'Other project task' },
+];
+const mockEmpty = [];
+const mockTaskWork = {};
+const mockAddTaskWorkEntry = jest.fn();
+const mockAccess = { roleIn: () => '', canManage: () => false };
 
 jest.mock('../../context/MockDataContext', () => ({
   useMockData: () => ({
-    projects: [{ id: 1, name: 'Example project', status: 'in_progress' }],
-    tasks: [], deliverables: [], activity: [], projectCosts: [],
-    access: { roleIn: () => '', canManage: () => false },
+    projects: mockProjects,
+    tasks: mockTasks,
+    deliverables: mockEmpty,
+    activity: mockEmpty,
+    projectCosts: mockEmpty,
+    actorId: 'emp-1',
+    taskWork: mockTaskWork,
+    addTaskWorkEntry: mockAddTaskWorkEntry,
+    access: mockAccess,
   }),
 }));
 
@@ -29,18 +53,27 @@ jest.mock('../../utils/api', () => ({
 
 jest.mock('./ProjectHeader', () => () => null);
 jest.mock('./ProjectOverview', () => () => null);
-jest.mock('./ProjectTasks', () => () => null);
+jest.mock('./ProjectTasks', () => (props) => { mockProjectTasksProps = props; return null; });
 jest.mock('./ProjectBoard', () => () => null);
 jest.mock('./ProjectTeam', () => () => null);
 jest.mock('./ProjectDeliverables', () => () => null);
 jest.mock('./ProjectTimeline', () => () => null);
 jest.mock('./ProjectActivity', () => () => null);
+jest.mock('../../services/workflowApi', () => ({ getProject: jest.fn(() => Promise.resolve(mockProjects[0])), listProjectTasks: jest.fn(() => Promise.resolve(mockTasks)), listAssignableEmployees: jest.fn(() => Promise.resolve([])), listTasksForReview: jest.fn(() => Promise.resolve([])), listMyTasks: jest.fn(() => Promise.resolve([])), createTask: jest.fn(), submitTask: jest.fn(), reviewTask: jest.fn() }));
 
 let container;
 let root;
 let previousActEnvironment;
 
 beforeEach(() => {
+  mockQuery = '';
+  mockNavigate = jest.fn((to) => {
+    if (to && typeof to === 'object' && 'search' in to) {
+      mockQuery = String(to.search || '').replace(/^\?/, '');
+    }
+  });
+  mockProjectTasksProps = null;
+  useLoginSession.mockReturnValue(null);
   previousActEnvironment = window.IS_REACT_ACT_ENVIRONMENT;
   window.IS_REACT_ACT_ENVIRONMENT = true;
   container = document.body.appendChild(document.createElement('div'));
@@ -107,4 +140,29 @@ test('moves focus and selection with arrow keys, Home, and End, including wrapar
   expect(event.defaultPrevented).toBe(false);
   expect(document.activeElement).toBe(outside);
   expectSelected(0);
+});
+
+test('opens a task from a valid project query parameter and removes the parameter', () => {
+  mockQuery = 'taskId=task-1';
+  act(() => root.render(<ProjectDetail />));
+  expectSelected(1);
+  expect(mockProjectTasksProps.selectedTaskId).toBe('task-1');
+  expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/projects/1', search: '' }, { replace: true, state: null });
+});
+
+test.each(['taskId=missing', 'taskId=task-2', ''])('does not open an invalid, cross-project, or missing task query: %s', (query) => {
+  mockQuery = query;
+  act(() => root.render(<ProjectDetail />));
+  expectSelected(0);
+  expect(mockProjectTasksProps).toBeNull();
+  if (query) expect(mockNavigate).toHaveBeenCalledWith({ pathname: '/projects/1', search: '' }, { replace: true, state: null });
+  else expect(mockNavigate).not.toHaveBeenCalled();
+});
+
+test('authenticated project detail does not render mock project data', () => {
+  useLoginSession.mockReturnValue({ token: 'session-token', employeeId: 'emp-1', role: 'USER' });
+  act(() => root.render(<ProjectDetail />));
+  expect(container.textContent).not.toContain('ยังไม่พร้อมใช้งานในโหมด Backend');
+  expect(container.textContent).not.toContain('Example project');
+  expect(mockProjectTasksProps).toBeNull();
 });

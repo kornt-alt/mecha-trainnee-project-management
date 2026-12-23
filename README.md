@@ -84,7 +84,7 @@ JWT_SECRET=xxxx      # สุ่มเอง: node -e "console.log(require('cryp
 
 ```bash
 npm install          # ติดตั้ง library (ครั้งแรก / ตอนมีคนเพิ่ม library)
-npm run db:apply     # สร้างตารางจาก db/schema.sql (รันซ้ำได้ ไม่ลบข้อมูลเดิม)
+npm run db:apply     # สร้าง schema หลักและ migrations Central Telegram ตามลำดับ (รันซ้ำได้)
 npm run db:seed      # ⚠️ ล้างข้อมูลแล้วใส่ข้อมูลตัวอย่างจาก mock (เครื่อง dev เท่านั้น) — ถามรหัสผ่านที่จะตั้งให้พนักงานตัวอย่าง
 npm run dev          # เปิด backend — แก้โค้ดแล้ว restart ให้เอง
 ```
@@ -128,7 +128,7 @@ PROJECT_MANAGEMENT/
 │   │   └── errorHandler.js      ← จัดการ error ให้ตอบกลับแบบเดียวกันทุกที่
 │   ├── db/
 │   │   ├── schema.sql           ← โครงสร้างตาราง (CREATE TABLE)
-│   │   ├── migrate.js           ← ตัวรัน schema.sql (npm run db:apply)
+│   │   ├── migrate.js           ← ตัวรัน schema และ migrations ที่ลงทะเบียน (npm run db:apply)
 │   │   ├── pool.js              ← การเชื่อมต่อ DB
 │   │   └── projects.js          ← คำสั่ง SQL ของตาราง projects
 │   ├── services/
@@ -190,7 +190,7 @@ SELECT status, COUNT(*) AS total FROM projects GROUP BY status;
 
 ### 5.2 ตารางถูกสร้างจากไหน
 
-ทุกตารางเขียนไว้ใน `backend/db/schema.sql` แล้วรัน `npm run db:apply` — **ห้ามไปสร้าง/แก้ตารางใน HeidiSQL ด้วยมือ** เพราะเครื่องคนอื่นและ server จริงจะไม่มีตามไปด้วย
+ตารางหลักเขียนไว้ใน `backend/db/schema.sql` และ migrations เฉพาะระบบอยู่ใน `backend/db/` แล้วรัน `npm run db:apply` ตามลำดับ — **ห้ามไปสร้าง/แก้ตารางใน HeidiSQL ด้วยมือ** เพราะเครื่องคนอื่นและ server จริงจะไม่มีตามไปด้วย
 
 ```sql
 CREATE TABLE IF NOT EXISTS projects (

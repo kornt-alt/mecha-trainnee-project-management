@@ -8,6 +8,8 @@ import { MOCK_PROJECT_COST_ITEMS } from '../data/mockProjectCosts';
 import { USER_ROLES, canManageProject, canSeeProject, peopleInView, projectRoleOf, scopeSectionIds } from '../utils/access';
 import { getLoginSession, useLoginSession } from '../utils/session';
 import { findCurrentEmployee, setCurrentEmployees } from '../data/employeeStore';
+import { dispatchTelegramWorkflowEvent } from '../services/telegram/telegramNotificationService';
+import { TELEGRAM_EVENT_TYPES } from '../utils/telegramNotificationRules';
 
 export const MockDataContext = createContext(null);
 
@@ -192,6 +194,29 @@ export function MockDataProvider({ children }) {
     stateRef.current.notifications = next;
     setNotificationsState(next);
   }, []);
+  const setNotificationReadState = useCallback((employeeId, notificationId, unread) => {
+    const recipientId = getLoginSession()?.employeeId;
+    if (typeof unread !== 'boolean') return { status: 'unsupported' };
+    if (!recipientId || String(employeeId) !== String(recipientId)) return { status: 'forbidden' };
+    const matches = stateRef.current.notifications.filter((item) => (
+      String(item.id) === String(notificationId) && String(item.employeeId) === String(recipientId)
+    ));
+    if (!matches.length) return { status: 'not_found' };
+    if (matches.length > 1) return { status: 'error', reason: `Duplicate task notification ID: ${String(notificationId)}` };
+    if (matches[0].unread === unread) return { status: 'unchanged' };
+    try {
+      const next = stateRef.current.notifications.map((item) => (
+        String(item.id) === String(notificationId) && String(item.employeeId) === String(recipientId)
+          ? { ...item, unread }
+          : item
+      ));
+      stateRef.current.notifications = next;
+      setNotificationsState(next);
+      return { status: 'success' };
+    } catch (error) {
+      return { status: 'error', error };
+    }
+  }, []);
 
   const setProjects = useCallback((updater) => {
     const previous = stateRef.current.projects;
@@ -357,6 +382,14 @@ export function MockDataProvider({ children }) {
     updateTasksAndSyncProjects((tasks) => [task, ...tasks], [task.projectId], { recordEvents: false });
     recordActivity({ projectId: task.projectId, taskId: task.id, type: 'task_created', description: `สร้างงาน “${task.title}”` });
     notifyTaskPerson(task.assigneeId, 'คุณได้รับมอบหมายงานใหม่', task);
+    dispatchTelegramWorkflowEvent({
+      eventId: makeId('tg_evt'),
+      type: TELEGRAM_EVENT_TYPES.TASK_ASSIGNED,
+      projectId: task.projectId,
+      taskId: task.id,
+      taskTitle: task.title,
+      assigneeId: task.assigneeId,
+    }, { employees: stateRef.current.employees, actorId: stateRef.current.actorId });
     return task;
   }, [notifyTaskPerson, recordActivity, updateTasksAndSyncProjects]);
 
@@ -505,6 +538,15 @@ export function MockDataProvider({ children }) {
         projectId: current.projectId,
         taskId: current.id,
       }));
+      dispatchTelegramWorkflowEvent({
+        eventId: makeId('tg_evt'),
+        type: TELEGRAM_EVENT_TYPES.TASK_REASSIGNED,
+        projectId: current.projectId,
+        taskId: current.id,
+        taskTitle: nextTask.title,
+        previousAssigneeId: current.assigneeId,
+        newAssigneeId: nextTask.assigneeId,
+      }, { employees: stateRef.current.employees, actorId: stateRef.current.actorId });
     }
     // จับเวลาแต่ละสถานะอัตโนมัติ — ทุกทางที่เปลี่ยนสถานะผ่าน updateTask (ปุ่ม, ลากบอร์ด, ติ๊กเช็กลิสต์) จึงบันทึกครบ
     if (current.status !== nextTask.status) {
@@ -514,9 +556,39 @@ export function MockDataProvider({ children }) {
     if (event) recordActivity({ projectId: current.projectId, taskId: current.id, ...event });
     if (checklistStatusEvent) recordActivity({ projectId: current.projectId, taskId: current.id, ...checklistStatusEvent });
     // แจ้งคนที่ต้องทำต่อ — ไม่ต้องคอยเข้ามาเช็กเอง
-    if (current.status === 'in_progress' && nextTask.status === 'pending_review') notifyTaskPerson(nextTask.reviewerId, 'มีงานรอคุณตรวจ', nextTask);
-    if (current.status === 'pending_review' && nextTask.status === 'completed') notifyTaskPerson(nextTask.assigneeId, 'งานของคุณผ่านการตรวจแล้ว', nextTask);
-    if (current.status === 'pending_review' && nextTask.status === 'in_progress' && eventType === 'task_changes_requested') notifyTaskPerson(nextTask.assigneeId, 'งานของคุณถูกส่งกลับให้แก้ไข', nextTask);
+    if (current.status === 'in_progress' && nextTask.status === 'pending_review') {
+      notifyTaskPerson(nextTask.reviewerId, 'มีงานรอคุณตรวจ', nextTask);
+      dispatchTelegramWorkflowEvent({
+        eventId: makeId('tg_evt'),
+        type: TELEGRAM_EVENT_TYPES.TASK_SUBMITTED_FOR_REVIEW,
+        projectId: current.projectId,
+        taskId: current.id,
+        taskTitle: nextTask.title,
+        reviewerId: nextTask.reviewerId,
+      }, { employees: stateRef.current.employees, actorId: stateRef.current.actorId });
+    }
+    if (current.status === 'pending_review' && nextTask.status === 'completed') {
+      notifyTaskPerson(nextTask.assigneeId, 'งานของคุณผ่านการตรวจแล้ว', nextTask);
+      dispatchTelegramWorkflowEvent({
+        eventId: makeId('tg_evt'),
+        type: TELEGRAM_EVENT_TYPES.TASK_APPROVED,
+        projectId: current.projectId,
+        taskId: current.id,
+        taskTitle: nextTask.title,
+        assigneeId: nextTask.assigneeId,
+      }, { employees: stateRef.current.employees, actorId: stateRef.current.actorId });
+    }
+    if (current.status === 'pending_review' && nextTask.status === 'in_progress' && eventType === 'task_changes_requested') {
+      notifyTaskPerson(nextTask.assigneeId, 'งานของคุณถูกส่งกลับให้แก้ไข', nextTask);
+      dispatchTelegramWorkflowEvent({
+        eventId: makeId('tg_evt'),
+        type: TELEGRAM_EVENT_TYPES.TASK_REVISION_REQUESTED,
+        projectId: current.projectId,
+        taskId: current.id,
+        taskTitle: nextTask.title,
+        assigneeId: nextTask.assigneeId,
+      }, { employees: stateRef.current.employees, actorId: stateRef.current.actorId });
+    }
     const oldCollaborators = new Set((current.collaborators || []).map(String));
     const nextCollaborators = new Set((nextTask.collaborators || []).map(String));
     nextCollaborators.forEach((id) => {
@@ -678,11 +750,22 @@ export function MockDataProvider({ children }) {
     projectTasks.filter((task) => String(task.assigneeId) === String(employeeId) && task.status !== 'completed').forEach((task) => recordActivity({
       projectId, taskId: task.id, type: 'task_assignee_changed', description: `เปลี่ยนผู้รับผิดชอบของ “${task.title}” จาก ${employeeName(employeeId)} เป็น ${employeeName(replacementId)}`, reason: String(reason).trim(),
     }));
-    projectTasks.filter((task) => String(task.assigneeId) === String(employeeId) && task.status !== 'completed').forEach((task) => [employeeId, replacementId].forEach((recipientId) => addNotification({
-      employeeId: String(recipientId), title: 'มีการเปลี่ยนผู้รับผิดชอบงาน',
-      message: `งาน “${task.title}” มีการเปลี่ยนผู้รับผิดชอบโดย ${employeeName(stateRef.current.actorId)}`,
-      time: new Date().toLocaleString('th-TH'), projectId, taskId: task.id,
-    })));
+    projectTasks.filter((task) => String(task.assigneeId) === String(employeeId) && task.status !== 'completed').forEach((task) => {
+      [employeeId, replacementId].forEach((recipientId) => addNotification({
+        employeeId: String(recipientId), title: 'มีการเปลี่ยนผู้รับผิดชอบงาน',
+        message: `งาน “${task.title}” มีการเปลี่ยนผู้รับผิดชอบโดย ${employeeName(stateRef.current.actorId)}`,
+        time: new Date().toLocaleString('th-TH'), projectId, taskId: task.id,
+      }));
+      dispatchTelegramWorkflowEvent({
+        eventId: makeId('tg_evt'),
+        type: TELEGRAM_EVENT_TYPES.TASK_REASSIGNED,
+        projectId,
+        taskId: task.id,
+        taskTitle: task.title,
+        previousAssigneeId: employeeId,
+        newAssigneeId: replacementId,
+      }, { employees: stateRef.current.employees, actorId: stateRef.current.actorId });
+    });
     projectTasks.filter((task) => task.status !== 'completed' && (task.collaborators || []).some((id) => String(id) === String(employeeId))).forEach((task) => recordActivity({
       projectId, taskId: task.id, type: 'task_collaborator_removed', description: `นำ ${employeeName(employeeId)} ออกจากผู้ร่วมงานใน “${task.title}”`, reason: String(reason).trim(),
     }));
@@ -878,12 +961,12 @@ export function MockDataProvider({ children }) {
     deliverables: visible.deliverables, createDeliverable, updateDeliverable, deleteDeliverable,
     labels: labelsState, createLabel, updateLabel, deleteLabel,
     activity: visible.activity, recordActivity,
-    notifications: visible.notifications, addNotification, markNotificationsRead,
+    notifications: visible.notifications, addNotification, markNotificationsRead, setNotificationReadState,
     taskWork: visible.taskWork, addTaskWorkEntry,
     projectCosts: visible.projectCosts, setProjectMonthlyCost,
     actorId, setActorId,
   }), [access, peopleInViewList, employeesState, org, viewerId, stableCreateUser, stableUpdateUser, visibleProjects, visible, setProjectMonthlyCost, teamsState, setProjects, updateProject, addProjectMember, assignTeamLeader, removeProjectMember, updateTasksAndSyncProjects, createTask, updateTask, deleteTask,
-    createDeliverable, updateDeliverable, deleteDeliverable, labelsState, createLabel, updateLabel, deleteLabel, recordActivity, addNotification, markNotificationsRead, addTaskWorkEntry, actorId, setActorId]);
+    createDeliverable, updateDeliverable, deleteDeliverable, labelsState, createLabel, updateLabel, deleteLabel, recordActivity, addNotification, markNotificationsRead, setNotificationReadState, addTaskWorkEntry, actorId, setActorId]);
 
   return <MockDataContext.Provider value={value}>{children}</MockDataContext.Provider>;
 }

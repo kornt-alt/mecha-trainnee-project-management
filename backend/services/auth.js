@@ -6,7 +6,7 @@
 
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const env = require('../config/env');
+const getRuntimeEnv = () => require('../config/env');
 
 const SALT_ROUNDS = 10;
 const MIN_PASSWORD = 6;
@@ -48,14 +48,16 @@ const publicUser = (u) => ({
   departmentId: u.department_id ?? null,
 });
 
-const signToken = (user) =>
-  jwt.sign({ userid: user.userid, role: user.role }, env.JWT_SECRET, { expiresIn: `${env.JWT_HOURS}h` });
+const signToken = (user) => {
+  const env = getRuntimeEnv();
+  return jwt.sign({ userid: user.userid, role: user.role }, env.JWT_SECRET, { expiresIn: `${env.JWT_HOURS}h` });
+};
 
 // คืน payload เมื่อผ่าน · ลายเซ็นผิด / หมดอายุ / รูปเพี้ยน คืน null
 const verifyToken = (token) => {
   if (typeof token !== 'string' || !token) return null;
   try {
-    return jwt.verify(token, env.JWT_SECRET);
+    return jwt.verify(token, getRuntimeEnv().JWT_SECRET);
   } catch {
     return null;
   }

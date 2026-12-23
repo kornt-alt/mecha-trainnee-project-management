@@ -1,0 +1,24 @@
+# PLACEHOLDERS ONLY — do not paste real values into this file or source control.
+# Provision in the approved production secret manager and inject into API and worker.
+
+DB_RUNTIME_MODE=production
+DB_PRODUCTION_HOST=<approved-production-database-dns-name>
+DB_PRODUCTION_PORT=<approved-database-port>
+DB_PRODUCTION_NAME=<approved-production-database-name>
+DB_PRODUCTION_USER=mecha_runtime_app
+DB_PRODUCTION_PASSWORD=<secret-manager-reference-or-injected-secret>
+DB_PRODUCTION_TLS_CA=<absolute-path-to-protected-ca-bundle>
+DB_PRODUCTION_TLS_VERIFY=true
+
+# Existing API requirements; provision through approved secret management.
+JWT_SECRET=<secret-manager-reference-or-injected-secret>
+TELEGRAM_TOKEN_ENCRYPTION_KEY=<base64-encoded-32-byte-key-from-secret-manager>
+
+# API process. Keep all worker toggles disabled in the API process.
+TELEGRAM_POLLING_WORKER_ENABLED=false
+TELEGRAM_DELIVERY_WORKER_ENABLED=false
+TELEGRAM_CENTRAL_DELIVERY_WORKER_ENABLED=false
+
+# Separate Central-only worker: start via `npm run worker:central-delivery`.
+# That explicit command forces employee polling and legacy delivery off.
+# Do not put DB credentials, bot tokens, or encryption-key material in command arguments.

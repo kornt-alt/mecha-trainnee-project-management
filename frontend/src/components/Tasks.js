@@ -16,6 +16,9 @@ import {
   Row,
   Table,
 } from 'react-bootstrap';
+import { currentEmployees } from '../data/employeeStore';
+import WorkflowWorkspace from './WorkflowWorkspace';
+import { useLoginSession } from '../utils/session';
 import { today } from '../utils/localDate';
 import TaskFormModal from './project-detail/TaskFormModal';
 import { PRIORITY_LABELS, TASK_STATUS_LABELS, priorityLabel } from '../utils/labels';
@@ -56,6 +59,7 @@ const taskProgress = (task) => (task.status === 'completed' ? 100 : checklistPro
 export default function Tasks() {
   const session = useLoginSession();
   const [dateFormat] = useEmployeeDateFormat();
+function MockTasks() {
   const location = useLocation();
   const navigate = useNavigate();
   const actorId = session?.employeeId;
@@ -481,4 +485,9 @@ export default function Tasks() {
       )}
     </div>
   );
+}
+
+export default function Tasks() {
+  const session = useLoginSession();
+  return session?.token ? <WorkflowWorkspace mode="tasks" /> : <MockTasks />;
 }

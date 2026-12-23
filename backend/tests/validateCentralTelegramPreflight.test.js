@@ -1,0 +1,14 @@
+// Verifies Central Telegram preflight uses only fixed read-only checks.
+'use strict';
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { identityPass, run, ALLOWED_TABLES } = require('../scripts/validateCentralTelegramPreflight');
+const good = { databaseName: 'project_management_dev', hostname: 'kie', bindAddress: '127.0.0.1', port: 3306, currentUser: 'mecha_dev_app@127.0.0.1', connectedUser: 'mecha_dev_app@localhost' };
+test('identity accepts only the approved sanitized local identity', () => { assert.equal(identityPass(good), true); assert.equal(identityPass({ ...good, databaseName: 'other' }), false); assert.equal(identityPass({ ...good, connectedUser: 'other@127.0.0.1' }), false); });
+test('fails closed on connection errors and closes no leaked connection', async () => { let created = 0; const result = await run({ createConnection: async () => { created += 1; throw new Error('secret driver detail'); }, log: false }); assert.equal(created, 1); assert.equal(result.error, 'CONNECTION_FAILED'); assert.equal(result.identity, false); });
+test('uses a fixed allowlist of schema tables', () => { assert.equal(ALLOWED_TABLES.includes('users'), false); assert.equal(ALLOWED_TABLES.includes('central_telegram_deliveries'), true); });
+test('does not expose raw query errors in output', async () => { const output = []; const old = console.log; console.log = (value) => output.push(value); try { await run({ createConnection: async () => { throw new Error('password secret'); } }); } finally { console.log = old; } assert.equal(output.join('\n').includes('password secret'), false); });
+test('CLI emits a fixed result when diagnostic rejects', async () => { const output = []; const code = await require('../scripts/validateCentralTelegramPreflight').runCli({ diagnostic: async () => { throw new Error('secret rejection'); }, write: (line) => output.push(line) }); assert.equal(code, 1); assert.equal(output.length, 1); assert.equal(output[0].includes('secret rejection'), false); assert.equal(JSON.parse(output[0]).error, 'DIAGNOSTIC_INTERNAL_ERROR'); });
+test('CLI emits a fixed result for an invalid early return', async () => { const output = []; const code = await require('../scripts/validateCentralTelegramPreflight').runCli({ diagnostic: async () => undefined, write: (line) => output.push(line) }); assert.equal(code, 1); assert.equal(JSON.parse(output[0]).error, 'DIAGNOSTIC_INTERNAL_ERROR'); });
+test('late failures preserve successful identity state', async () => { const { reportFailure } = require('../scripts/validateCentralTelegramPreflight'); assert.equal(reportFailure('SCHEMA_INSPECTION_FAILED', {}, {}).identity, true); });
+test('late failure result keeps identity true', () => { const { reportFailure } = require('../scripts/validateCentralTelegramPreflight'); assert.equal(reportFailure('SCHEMA_INSPECTION_FAILED', {}, {}).identity, true); });

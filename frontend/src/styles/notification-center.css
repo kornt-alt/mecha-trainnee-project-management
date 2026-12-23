@@ -120,7 +120,7 @@
 
 .notification-row {
   display: grid;
-  grid-template-columns: 42px minmax(260px, 1fr) 120px 176px 105px;
+  grid-template-columns: minmax(260px, 1fr) 120px 176px 105px;
   align-items: center;
   gap: 12px;
   min-height: 82px;
@@ -147,10 +147,6 @@
 
 .notification-row.is-unread {
   background: rgba(var(--blue-rgb), 0.035);
-}
-
-.notification-select-cell .form-check {
-  margin: 0;
 }
 
 .notification-main-cell {
@@ -682,24 +678,17 @@
   }
 
   .notification-row {
-    grid-template-columns: 30px minmax(0, 1fr);
+    grid-template-columns: minmax(0, 1fr);
     gap: 8px 10px;
     min-height: 0;
     padding: 14px 12px;
-  }
-
-  .notification-select-cell {
-    grid-column: 1;
-    grid-row: 1 / span 4;
-    align-self: start;
-    padding-top: 2px;
   }
 
   .notification-main-cell,
   .notification-priority-cell,
   .notification-date-cell,
   .notification-read-cell {
-    grid-column: 2;
+    grid-column: 1;
   }
 
   .notification-title-wrap p {

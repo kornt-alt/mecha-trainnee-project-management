@@ -1,11 +1,12 @@
 // frontend/src/components/auth/LoginModal.js — หน้าต่างเข้าสู่ระบบด้วยรหัสพนักงาน + animation บัตรพนักงาน
 //
-// ช่วงยังไม่ต่อ backend: ค้นรหัสจาก currentEmployees() (emp-001 …) รหัสผ่านอะไรก็ได้ → App.js ตั้งผู้ใช้ปัจจุบัน + เก็บ session
-// ⚠️ ต่อ backend แล้วให้เรียก POST /auth/login ใน submitForm แทนการค้น mock (docs/api-contract.md)
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import EmployeeIdCard from './EmployeeIdCard';
 import { api } from '../../utils/api';
 import { setRememberedSession, clearRememberedSession, setAuthenticatedSession } from '../../utils/session';
+import { currentEmployees } from '../../data/employeeStore';
+import { login } from '../../services/authService';
+import { getRememberedSession, setLoginSession, setRememberedSession, clearRememberedSession } from '../../utils/session';
 
 // สีพื้นรูปบนบัตร — วนตามลำดับพนักงาน (mock ไม่มีรูปจริง)
 const CARD_TONES = ['#60a5fa', '#7dd3fc', '#93c5fd', '#a5b4fc', '#67e8f9', '#818cf8', '#38bdf8', '#c4b5fd'];
@@ -57,7 +58,7 @@ const FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), a[hre
 
 export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }) {
   const [isOpen, setIsOpen] = useState(true);
-  const [employeeId, setEmployeeId] = useState('');
+  const [employeeId, setEmployeeId] = useState(() => getRememberedSession()?.employeeId || '');
   const [employee, setEmployee] = useState(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -71,7 +72,8 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
   const [isCardMoving, setIsCardMoving] = useState(false);
   const [isPreviewExpanded, setIsPreviewExpanded] = useState(false);
   const [cardTransform, setCardTransform] = useState('none');
-  const [remember, setRemember] = useState(false);
+  const [remember, setRemember] = useState(Boolean(getRememberedSession()));
+  const [isAuthenticating, setIsAuthenticating] = useState(false);
   const runningRef = useRef(false);
   const lastStateRef = useRef('');
   const employeeIdRef = useRef(null);
@@ -160,6 +162,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
   };
 
   const runSignature = async (matchedEmployee, authenticated) => {
+  const runSignature = async (matchedEmployee, authResponse) => {
     const controller = new AbortController();
     animationControllerRef.current = controller;
     const { signal } = controller;
@@ -213,16 +216,16 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     setIsOpen(false);
     resetDemo();
     if (authenticated) setAuthenticatedSession(authenticated);
+    setLoginSession(authResponse);
     if (onLoggedIn) onLoggedIn(matchedEmployee);
   };
 
-  const submitForm = (event) => {
+  const submitForm = async (event) => {
     event.preventDefault();
-    if (runningRef.current) return;
+    if (runningRef.current || isAuthenticating) return;
 
     const nextErrors = { employeeId: '', password: '' };
     const normalizedId = employeeId.trim().toLowerCase();
-    const isCompleteId = ID_PATTERN.test(normalizedId);
     if (!normalizedId) nextErrors.employeeId = 'กรอกรหัสพนักงาน';
     if (!password) nextErrors.password = 'กรอกรหัสผ่าน';
     setErrors(nextErrors);
@@ -230,9 +233,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     if (nextErrors.employeeId || nextErrors.password) {
       setStatus('');
       (nextErrors.employeeId ? employeeIdRef : null)?.current?.focus();
-      if (!nextErrors.employeeId && nextErrors.password) {
-        modalRef.current?.querySelector('#login-password')?.focus();
-      }
+      if (!nextErrors.employeeId && nextErrors.password) modalRef.current?.querySelector('#login-password')?.focus();
       return;
     }
 
@@ -262,6 +263,27 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
         setErrors((previous) => ({ ...previous, employeeId: error.status === 401 ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : '', password: error.status === 401 ? 'ตรวจสอบข้อมูลแล้วลองใหม่อีกครั้ง' : '' }));
         if (error.status !== 401) setStatus(error.message || 'ไม่สามารถเข้าสู่ระบบได้');
       });
+    setStatus('');
+    setIsAuthenticating(true);
+    try {
+      const authResponse = await login(normalizedId, password);
+      const user = authResponse.user;
+      const authenticatedEmployee = {
+        ...user,
+        id: String(user.employeeId || user.userid),
+        name: user.name || String(user.employeeId || user.userid),
+        department: user.departmentId || '',
+      };
+      setEmployee(authenticatedEmployee);
+      setPassword('');
+      if (remember) setRememberedSession(authenticatedEmployee.id);
+      await runSignature(authenticatedEmployee, authResponse);
+    } catch (error) {
+      setStatus(error.status === 401 ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : (error.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง'));
+      setLiveMessage('เข้าสู่ระบบไม่สำเร็จ');
+    } finally {
+      setIsAuthenticating(false);
+    }
   };
 
   const handleModalKeyDown = (event) => {
@@ -287,9 +309,8 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
   };
 
   const cardView = !employee && Boolean(employeeId.trim());
-  const isCompleteId = ID_PATTERN.test(employeeId.trim().toLowerCase());
-  const isNotFound = cardView && isCompleteId;
-  const partialId = cardView && !isCompleteId ? employeeId : '';
+  const isNotFound = false;
+  const partialId = cardView ? employeeId : '';
   const modalClassName = [
     'login-modal-panel',
     presentation !== 'idle' && 'is-leaving',
@@ -382,15 +403,15 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
                       checked={remember}
                       onChange={() => setRemember((prev) => !prev)}
                     />
-                    <label htmlFor="login-remember-device">จำอุปกรณ์นี้ไว้ 24 ชั่วโมง</label>
+                    <label htmlFor="login-remember-device">จำรหัสพนักงานนี้ไว้ 24 ชั่วโมง</label>
                   </div>
 
-                  <button className={`login-submit${isRunning ? ' is-loading' : ''}`} type="submit" disabled={isRunning} aria-busy={isRunning}>
+                  <button className={`login-submit${isRunning || isAuthenticating ? ' is-loading' : ''}`} type="submit" disabled={isRunning || isAuthenticating} aria-busy={isRunning || isAuthenticating}>
                     <span className="login-spinner" aria-hidden="true" />
-                    <span>{isRunning ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}</span>
+                    <span>{isRunning || isAuthenticating ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}</span>
                   </button>
                   <p className="login-status" id="login-status">{status}</p>
-                  <p className="login-demo-banner">ช่วงทดลอง: ใช้รหัสพนักงาน เช่น emp-001 กับรหัสผ่านอะไรก็ได้ (ยังไม่ได้เชื่อมระบบจริง)</p>
+                  <p className="login-demo-banner">เข้าสู่ระบบด้วยบัญชีพนักงาน MECHA</p>
                 </form>
               </section>
 

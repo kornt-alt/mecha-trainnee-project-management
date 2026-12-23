@@ -1,26 +1,23 @@
 // Notification inbox with URL-backed search, filters, pagination, selection, and bulk actions.
-import React, { useEffect, useMemo, useState } from 'react';
-import { Button, Card, Form, InputGroup, Modal } from 'react-bootstrap';
+import React, { useMemo } from 'react';
+import { Button, Card, Form, InputGroup } from 'react-bootstrap';
 import { Link, useLocation, useSearchParams } from 'react-router-dom';
-import { useNotificationCenter } from '../../context/NotificationCenterContext';
+import useNotifications from '../../hooks/useNotifications';
 import { filterAndPaginate, formatThaiDateTime, updateSearchParams } from '../../utils/notificationCenterUtils';
-import { Check, CircleAlert, Search, Trash2 } from '../common/Icons';
+import { CircleAlert, Search } from '../common/Icons';
 import { EmptyResults, PageHeading, PaginationControl, PriorityBadge } from './NotificationCenterComponents';
 
 const PAGE_SIZE = 8;
 
 export default function NotificationCenter() {
-  const { notifications, markNotifications, deleteNotifications } = useNotificationCenter();
+  const { notifications, unreadCount, isBackendMode, loading, error } = useNotifications();
   const location = useLocation();
   const [searchParams, setSearchParams] = useSearchParams();
-  const [selectedIds, setSelectedIds] = useState([]);
-  const [showDeleteConfirmation, setShowDeleteConfirmation] = useState(false);
   const search = searchParams.get('q') || '';
   const priority = searchParams.get('priority') || '';
   // ⚠️ ชื่อ param ต้องตรงกับที่ updateFilters({ readStatus }) เขียนลง URL (เดิมอ่าน 'read' ตัวกรองจึงไม่ทำงาน)
   const readStatus = searchParams.get('readStatus') || '';
   const requestedPage = Number(searchParams.get('page')) || 1;
-  const unreadCount = notifications.filter((item) => item.unread).length;
 
   const result = useMemo(() => filterAndPaginate(notifications, {
     search,
@@ -30,45 +27,31 @@ export default function NotificationCenter() {
     pageSize: PAGE_SIZE,
   }), [notifications, search, priority, readStatus, requestedPage]);
 
-  useEffect(() => setSelectedIds([]), [search, priority, readStatus, result.currentPage]);
-
   const updateFilters = (updates) => setSearchParams(updateSearchParams(
     searchParams,
     Object.prototype.hasOwnProperty.call(updates, 'page') ? updates : { ...updates, page: null },
   ));
-  const pageIds = result.items.map((item) => String(item.id));
-  const allPageSelected = pageIds.length > 0 && pageIds.every((id) => selectedIds.includes(id));
-  const toggleSelected = (id) => setSelectedIds((previous) => (
-    previous.includes(String(id)) ? previous.filter((value) => value !== String(id)) : [...previous, String(id)]
-  ));
-
-  const togglePageSelection = () => setSelectedIds((previous) => (
-    allPageSelected
-      ? previous.filter((id) => !pageIds.includes(id))
-      : [...new Set([...previous, ...pageIds])]
-  ));
-
   const clearFilters = () => setSearchParams(new URLSearchParams());
-  const markSelected = (unread) => {
-    markNotifications(selectedIds, unread);
-    setSelectedIds([]);
-  };
 
-  const confirmDelete = () => {
-    deleteNotifications(selectedIds);
-    setSelectedIds([]);
-    setShowDeleteConfirmation(false);
-  };
 
   return (
     <div className="notification-page">
       <PageHeading
         title="ศูนย์การแจ้งเตือน"
         description="ติดตามรายการแจ้งเตือน จัดลำดับความสำคัญ และตรวจสอบรายละเอียดที่เกี่ยวข้อง"
-        actions={<div className="notification-unread-summary"><span className="unread-count">{unreadCount}</span><span>ยังไม่อ่าน</span></div>}
+        actions={(
+          <div className="d-flex align-items-center gap-3">
+            <Button as={Link} to="/notifications/telegram" variant="outline-primary" size="sm">
+              {isBackendMode ? 'ตั้งค่า Telegram' : 'ตั้งค่า Telegram (MOCK)'}
+            </Button>
+            <div className="notification-unread-summary"><span className="unread-count">{unreadCount}</span><span>ยังไม่อ่าน</span></div>
+          </div>
+        )}
       />
 
-      <Card className="notification-panel">
+      {loading && <div className="py-3" role="status">กำลังโหลดการแจ้งเตือน…</div>}
+      {error && <div className="alert alert-danger" role="alert">โหลดการแจ้งเตือนจาก Backend ไม่สำเร็จ: {error}</div>}
+      {!loading && !error && <Card className="notification-panel">
         <div className="notification-toolbar">
           <InputGroup className="notification-search">
             <InputGroup.Text><Search size={16} /></InputGroup.Text>
@@ -93,23 +76,9 @@ export default function NotificationCenter() {
           </Form.Select>
         </div>
 
-        {selectedIds.length > 0 && (
-          <div className="notification-bulk-toolbar" aria-live="polite">
-            <span>เลือก {selectedIds.length} รายการ</span>
-            <div className="d-flex flex-wrap gap-2">
-              <Button size="sm" variant="outline-primary" onClick={() => markSelected(false)}><Check size={15} /> ทำเครื่องหมายว่าอ่านแล้ว</Button>
-              <Button size="sm" variant="outline-secondary" onClick={() => markSelected(true)}>ทำเครื่องหมายว่ายังไม่อ่าน</Button>
-              <Button size="sm" variant="outline-danger" onClick={() => setShowDeleteConfirmation(true)}><Trash2 size={15} /> ลบรายการ</Button>
-            </div>
-          </div>
-        )}
-
         <div className="notification-table-wrap">
           <div className="notification-table" role="table" aria-label="รายการแจ้งเตือน">
             <div className="notification-row notification-table-head" role="row">
-              <div className="notification-select-cell" role="columnheader">
-                <Form.Check type="checkbox" aria-label="เลือกการแจ้งเตือนในหน้านี้" checked={allPageSelected} onChange={togglePageSelection} disabled={!result.items.length} />
-              </div>
               <div role="columnheader">รายการ</div>
               <div role="columnheader">ความสำคัญ</div>
               <div role="columnheader">วันที่แจ้ง</div>
@@ -117,15 +86,12 @@ export default function NotificationCenter() {
             </div>
             {result.items.map((item) => (
               <div className={`notification-row ${item.unread ? 'is-unread' : ''}`} role="row" key={item.id}>
-                <div className="notification-select-cell" role="cell">
-                  <Form.Check type="checkbox" aria-label={`เลือกรายการ ${item.title}`} checked={selectedIds.includes(String(item.id))} onChange={() => toggleSelected(item.id)} />
-                </div>
                 <div className="notification-main-cell" role="cell">
                   {item.unread && <span className="notification-unread-mark" aria-label="ยังไม่อ่าน" />}
                   <div className="notification-title-wrap">
                     <Link className="notification-item-link" to={{ pathname: `/notifications/${item.id}`, search: location.search }}>{item.title}</Link>
                     <p>{item.message}</p>
-                    <span className="notification-source">{item.category} · {item.source} · {item.actor}</span>
+                    <span className="notification-source">{item.category} · {item.source} · {item.actor || '—'}</span>
                   </div>
                 </div>
                 <div className="notification-priority-cell" role="cell"><PriorityBadge priority={item.priority} /></div>
@@ -137,7 +103,7 @@ export default function NotificationCenter() {
           {!result.items.length && (
             <EmptyResults
               title={notifications.length ? 'ไม่พบการแจ้งเตือนที่ตรงกับเงื่อนไข' : 'ยังไม่มีการแจ้งเตือน'}
-              description={notifications.length ? 'ลองปรับคำค้นหาหรือตัวกรอง แล้วค้นหาอีกครั้ง' : 'รายการแจ้งเตือนตัวอย่างจะแสดงที่นี่เมื่อมีข้อมูล'}
+              description={notifications.length ? 'ลองปรับคำค้นหาหรือตัวกรอง แล้วค้นหาอีกครั้ง' : (isBackendMode ? 'รายการแจ้งเตือนจะแสดงเมื่อมีเหตุการณ์ในระบบ' : 'รายการแจ้งเตือนตัวอย่างจะแสดงที่นี่เมื่อมีข้อมูล')}
             />
           )}
         </div>
@@ -147,18 +113,10 @@ export default function NotificationCenter() {
           {result.pageCount > 1 && <PaginationControl currentPage={result.currentPage} pageCount={result.pageCount} totalItems={result.totalItems} onPageChange={(page) => updateFilters({ page })} />}
           {(search || priority || readStatus) && <Button variant="link" size="sm" onClick={clearFilters}>ล้างตัวกรอง</Button>}
         </div>
-      </Card>
+      </Card>}
 
       <div className="notification-helper-line"><CircleAlert size={15} /> รายการที่มีจุดสีน้ำเงินยังไม่ได้อ่าน</div>
 
-      <Modal show={showDeleteConfirmation} onHide={() => setShowDeleteConfirmation(false)} centered>
-        <Modal.Header closeButton><Modal.Title>ยืนยันการลบการแจ้งเตือน</Modal.Title></Modal.Header>
-        <Modal.Body>ต้องการลบการแจ้งเตือนที่เลือก {selectedIds.length} รายการหรือไม่? การลบนี้มีผลกับข้อมูลจำลองในหน้านี้เท่านั้น</Modal.Body>
-        <Modal.Footer>
-          <Button variant="outline-secondary" onClick={() => setShowDeleteConfirmation(false)}>ยกเลิก</Button>
-          <Button variant="danger" onClick={confirmDelete}>ยืนยันการลบ</Button>
-        </Modal.Footer>
-      </Modal>
     </div>
   );
 }

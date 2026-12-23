@@ -14,3 +14,11 @@ CHANGELOG.md
 CLAUDE.md
 /frontend/build/asset-manifest.json
 /frontend/build/index.html
+# Private operational credentials; loaded only by their explicit commands.
+.env.migration
+.env.seed
+.env.legacy-local
+backend/.env.user-admin
+/backend/.env.migration-test
+/backend/.env.migration.rotate-*.tmp
+/backend/.env.migration-test.provision-*.recovery

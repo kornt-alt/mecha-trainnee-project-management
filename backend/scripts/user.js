@@ -15,7 +15,9 @@
 
 const readline = require('readline');
 const mysql = require('mysql2/promise');
-const env = require('../config/env');
+const { loadUserAdministrationConfig, validateUserAdministrationTarget } = require('../config/userAdministrationDatabase');
+const { validateDatabaseTarget } = require('../config/databaseTarget');
+const { IDENTITY_QUERY, EXPECTED } = require('../services/runtimeDatabaseIdentity');
 const { ROLES, MIN_PASSWORD, hashPassword, normalizeRfid } = require('../services/auth');
 
 // readline ที่ไม่ echo ตัวอักษร — แสดงแค่ข้อความคำถาม
@@ -40,19 +42,130 @@ const askNewPassword = async () => {
   return hashPassword(a);
 };
 
-const USAGE = 'ใช้: node scripts/user.js add <userid> "<ชื่อ>" [role] [departmentId] ["ตำแหน่ง"] | passwd <userid> | disable <userid> | card <userid> [รหัสบัตร] | role <userid> <ADMIN|USER> | list';
+const USAGE = 'ใช้: node scripts/user.js add <userid> "<ชื่อ>" [role] [departmentId] ["ตำแหน่ง"] | passwd <userid> | disable <userid> | card <userid> [รหัสบัตร] | role <userid> <ADMIN|USER> | list | db-preflight';
 
 const updateOne = async (conn, sql, params, userid) => {
   const [r] = await conn.execute(sql, params);
   if (!r.affectedRows) throw new Error(`ไม่พบ ${userid}`);
 };
 
-const main = async () => {
-  const [cmd, ...args] = process.argv.slice(2);
+const getDatabaseTarget = (config) => ({
+  host: config.DB_HOST || config.host,
+  port: config.DB_PORT || config.port,
+  database: config.DB_NAME || config.database,
+  user: config.DB_USER || config.user,
+});
+
+const configurationFailureLabel = (config) => {
+  const target = getDatabaseTarget(config || {});
+  if (target.host === undefined || target.database === undefined || target.user === undefined || target.port === undefined) return 'CONFIGURATION_VALIDATION_ERROR';
+  if (target.host !== '127.0.0.1') return 'HOST_REJECTED';
+  if (target.database !== 'project_management_dev') return 'DATABASE_REJECTED';
+  if (target.user !== 'mecha_user_admin') return 'USER_REJECTED';
+  if ((typeof target.port !== 'string' && typeof target.port !== 'number') || !/^\d+$/.test(String(target.port)) || !Number.isSafeInteger(Number(target.port)) || Number(target.port) < 1 || Number(target.port) > 65535) return 'PORT_REJECTED';
+  return null;
+};
+
+const evaluateUserAdminIdentity = (row, target) => {
+  const userAt = typeof row?.connectedUser === 'string' ? row.connectedUser.lastIndexOf('@') : -1;
+  const connectedUsername = userAt > 0 ? row.connectedUser.slice(0, userAt) : '';
+  const connectedHost = userAt > 0 ? row.connectedUser.slice(userAt + 1) : '';
+  const identityFieldsValid = Boolean(row && typeof row.databaseName === 'string' && typeof row.currentUser === 'string'
+    && typeof row.connectedUser === 'string' && typeof row.hostname === 'string'
+    && typeof row.bindAddress === 'string' && (typeof row.port === 'string' || typeof row.port === 'number'));
+  const checks = {
+    connectionAvailable: true,
+    databaseMatches: row?.databaseName === EXPECTED.databaseName,
+    principalMatches: row?.currentUser === `${target.user}@127.0.0.1`,
+    connectedUserMatches: connectedUsername === target.user && ['127.0.0.1', 'localhost'].includes(connectedHost),
+    serverHostMatches: row?.hostname === EXPECTED.hostname,
+    bindAddressMatches: row?.bindAddress === EXPECTED.bindAddress,
+    portMatches: Number(row?.port) === EXPECTED.port && row?.port !== null && row?.port !== undefined,
+    identityFieldsValid,
+  };
+  checks.overallPass = Object.values(checks).every(Boolean);
+  return checks;
+};
+
+const runPasswordResetPreflight = async (conn, config) => {
+  const target = getDatabaseTarget(config);
+  if (target.user !== 'mecha_user_admin') throw Object.assign(new Error('DATABASE_TARGET_REJECTED'), { code: 'DATABASE_TARGET_REJECTED' });
+  validateUserAdministrationTarget(target);
+  const [result] = await conn.query(IDENTITY_QUERY);
+  const checks = evaluateUserAdminIdentity(Array.isArray(result) ? result[0] : null, target);
+  if (!checks.overallPass) throw Object.assign(new Error('DATABASE_IDENTITY_MISMATCH'), { code: 'DATABASE_IDENTITY_MISMATCH' });
+};
+
+const userAdminIdentityDiagnose = async (options = {}) => {
+  const config = options.config || loadUserAdministrationConfig();
+  const target = getDatabaseTarget(config);
+  const falseChecks = () => ({ connectionAvailable: false, databaseMatches: false, principalMatches: false, connectedUserMatches: false, serverHostMatches: false, bindAddressMatches: false, portMatches: false, identityFieldsValid: false, overallPass: false });
+  let conn;
+  try {
+    validateUserAdministrationTarget(target);
+    conn = await (options.createConnection || mysql.createConnection)({ host: config.host, port: config.port, user: config.user, password: config.password, database: config.database });
+    const [result] = await conn.query(IDENTITY_QUERY);
+    const checks = evaluateUserAdminIdentity(Array.isArray(result) ? result[0] : null, target);
+    console.log(JSON.stringify(checks));
+    return checks;
+  } catch {
+    const checks = falseChecks();
+    console.log(JSON.stringify(checks));
+    return checks;
+  } finally {
+    if (conn) await conn.end();
+  }
+};
+
+const validatePasswordResetConnection = async (conn, config) => runPasswordResetPreflight(conn, config);
+
+const passwordResetPreflight = async (options = {}) => {
+  const config = options.config || loadUserAdministrationConfig();
+  let conn;
+  try {
+    const failureLabel = configurationFailureLabel(config);
+    if (failureLabel) {
+      console.log(failureLabel);
+      console.log('OVERALL_REJECTED');
+      return false;
+    }
+    try {
+      validateUserAdministrationTarget(getDatabaseTarget(config));
+      console.log('CONFIGURATION_PASS');
+    } catch {
+      console.log('CONFIGURATION_VALIDATION_ERROR');
+      console.log('OVERALL_REJECTED');
+      return false;
+    }
+    conn = await (options.createConnection || mysql.createConnection)({
+      host: config.DB_HOST || config.host, port: config.DB_PORT || config.port, user: config.DB_USER || config.user,
+      password: config.DB_PASSWORD || config.password, database: config.DB_NAME || config.database,
+    });
+    try {
+      await runPasswordResetPreflight(conn, config);
+      console.log('IDENTITY_QUERY_PASS');
+      console.log('OVERALL_PASS');
+      return true;
+    } catch {
+      console.log('IDENTITY_QUERY_MISMATCH');
+      console.log('OVERALL_REJECTED');
+      return false;
+    }
+  } finally {
+    if (conn) await conn.end();
+  }
+};
+
+const main = async (options = {}) => {
+  const [cmd, ...args] = options.args || process.argv.slice(2);
+  if (cmd === 'db-preflight') return passwordResetPreflight(options);
+  if (cmd === 'db-diagnose') return userAdminIdentityDiagnose(options);
   if (!cmd || (cmd !== 'list' && !args[0])) throw new Error(USAGE);
 
-  const conn = await mysql.createConnection({
-    host: env.DB_HOST, port: env.DB_PORT, user: env.DB_USER, password: env.DB_PASSWORD, database: env.DB_NAME,
+  const config = options.config || (cmd === 'passwd' ? loadUserAdministrationConfig() : require('../config/env'));
+  const conn = await (options.createConnection || mysql.createConnection)({
+    host: config.DB_HOST || config.host, port: config.DB_PORT || config.port, user: config.DB_USER || config.user,
+    password: config.DB_PASSWORD || config.password, database: config.DB_NAME || config.database,
   });
   try {
     const userid = args[0];
@@ -69,6 +182,7 @@ const main = async () => {
       );
       console.log(`สร้างบัญชี ${userid} (${role}) แล้ว`);
     } else if (cmd === 'passwd') {
+      await runPasswordResetPreflight(conn, config);
       const hash = await askNewPassword();
       await updateOne(conn, 'UPDATE users SET password = ?, is_active = 1, updated_at = NOW() WHERE userid = ?', [hash, userid], userid);
       console.log(`ตั้งรหัสผ่านใหม่ให้ ${userid} แล้ว (เปิดใช้งานด้วย)`);
@@ -102,7 +216,12 @@ const main = async () => {
   }
 };
 
-main().catch((err) => {
-  console.error(err.code === 'ER_NO_SUCH_TABLE' ? 'ยังไม่มีตาราง users — รัน npm run db:apply ก่อน' : err.message);
+if (require.main === module) main().catch((err) => {
+  const message = err.code === 'ER_NO_SUCH_TABLE' ? 'ยังไม่มีตาราง users — รัน npm run db:apply ก่อน'
+    : err.code === 'DATABASE_TARGET_REJECTED' || err.code === 'DATABASE_IDENTITY_MISMATCH'
+      ? 'ปฏิเสธ: ฐานข้อมูลไม่ใช่เป้าหมาย local ที่อนุมัติ' : err.message;
+  console.error(message);
   process.exit(1);
 });
+
+module.exports = { main, validatePasswordResetConnection, passwordResetPreflight, runPasswordResetPreflight, userAdminIdentityDiagnose, evaluateUserAdminIdentity, configurationFailureLabel };

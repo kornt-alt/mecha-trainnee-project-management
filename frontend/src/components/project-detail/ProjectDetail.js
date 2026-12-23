@@ -6,6 +6,11 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useLoginSession } from '../../utils/session';
 import { useMockData } from '../../context/MockDataContext';
 import { api, useLoad } from '../../utils/api';
+import { useEffect, useId, useState } from 'react';
+import { Link, useLocation, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { currentEmployees } from '../../data/employeeStore';
+import { useMockData } from '../../context/MockDataContext';
+import { useLoginSession } from '../../utils/session';
 import { priorityOf, statsFrom } from '../../utils/projectTrackingUtils';
 import { projectHealth } from '../../utils/executiveMetrics';
 import ProjectHeader from './ProjectHeader';
@@ -17,6 +22,7 @@ import ProjectTeam from './ProjectTeam';
 import ProjectDeliverables from './ProjectDeliverables';
 import ProjectTimeline from './ProjectTimeline';
 import ProjectActivity from './ProjectActivity';
+import BackendProjectDetail from './BackendProjectDetail';
 import '../../styles/project-detail.css';
 
 const SECTIONS = [
@@ -27,6 +33,7 @@ const SECTIONS = [
 ];
 
 export default function ProjectDetail() {
+  const session = useLoginSession();
   const { projectId } = useParams();
   const workspaceId = useId();
   const { actorId, taskWork, addTaskWorkEntry, access } = useMockData();
@@ -50,6 +57,8 @@ export default function ProjectDetail() {
   const workspaceTasks = useMemo(() => (Array.isArray(apiTasks) ? apiTasks : []), [apiTasks]);
   const workspaceDeliverables = Array.isArray(apiDeliverables) ? apiDeliverables : [];
   const workspaceActivity = Array.isArray(apiActivity) ? apiActivity : [];
+  const [searchParams] = useSearchParams();
+  const requestedTaskId = searchParams.get('taskId') || location.state?.openTaskId;
   useEffect(() => {
     setSelectedTask(null);
     setTaskAction('');
@@ -60,6 +69,8 @@ export default function ProjectDetail() {
   useEffect(() => {
     if (requestedTaskId === undefined || requestedTaskId === null) return;
     const target = workspaceTasks.find((task) => String(task.id) === String(requestedTaskId) && String(task.projectId) === String(projectId));
+    if (session?.token || requestedTaskId === undefined || requestedTaskId === null) return;
+    const target = tasks.find((task) => String(task.id) === String(requestedTaskId) && String(task.projectId) === String(projectId));
     if (target) {
       setSelectedTask({ projectId: String(projectId), taskId: String(target.id) });
       setTaskFilter('all');
@@ -71,6 +82,14 @@ export default function ProjectDetail() {
   const project = apiProject || null;
   if (projectLoading) return <section className="project-detail"><p className="text-muted">กำลังโหลดข้อมูลโปรเจกต์...</p></section>;
   if (projectError) return <section className="project-detail"><p className="text-danger" role="alert">{projectError}</p></section>;
+    if (searchParams.has('taskId')) {
+      const next = new URLSearchParams(searchParams);
+      next.delete('taskId');
+      navigate({ pathname: location.pathname, search: next.toString() ? `?${next.toString()}` : '' }, { replace: true, state: null });
+    } else navigate(location.pathname, { replace: true, state: null });
+  }, [requestedTaskId, projectId, tasks, navigate, location.pathname, searchParams, session?.token]);
+  if (session?.token) return <BackendProjectDetail />;
+  const project = projects.find((item) => String(item.id) === String(projectId));
   if (!project) return <section className="project-detail project-detail-not-found" aria-labelledby="project-not-found-title"><h1 id="project-not-found-title" className="page-title">ไม่พบโปรเจกต์</h1><p className="text-muted">โปรเจกต์นี้อาจถูกลบหรือไม่มีอยู่ในข้อมูลปัจจุบัน</p><Link to="/projects" className="btn btn-primary">กลับไปหน้าโปรเจกต์</Link></section>;
 
   const relatedTasks = workspaceTasks.filter((task) => String(task.projectId) === String(project.id));
