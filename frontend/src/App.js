@@ -13,7 +13,7 @@ import Reports from './components/Reports';
 import Workload from './components/Workload';
 import Boards from './components/boards/BoardsOverview';
 import BoardCanvasPage from './components/boards/BoardCanvasPage';
-import PlaceholderPage from './components/PlaceholderPage';
+import Settings from './components/Settings';
 import NotFound from './components/NotFound';
 import NotificationCenter from './components/notifications/NotificationCenter';
 import NotificationDetail from './components/notifications/NotificationDetail';
@@ -30,6 +30,8 @@ import { APP_BASE } from './utils/config';
 import { MockDataProvider, useMockData } from './context/MockDataContext';
 import { NotificationCenterProvider } from './context/NotificationCenterContext';
 import LoginModal from './components/auth/LoginModal';
+import { continueAsGuest, setLoginSession, useLoginSession, getRememberedSession, clearRememberedSession, getSessionToken, clearAuthentication } from './utils/session';
+import { api } from './utils/api';
 import { continueAsGuest, useLoginSession } from './utils/session';
 
 // ⚠️ ไม่ import CSS ที่นี่ — ทั้งแอป import ที่ src/index.js ที่เดียวเพื่อคุมลำดับ
@@ -40,6 +42,38 @@ function RoutedApplication() {
   // เด้งครั้งเดียวต่อ session — login แล้ว หรือกดปิด (ผู้เยี่ยมชม) จะไม่เด้งอีกจนกว่าจะออกจากระบบ (utils/session.js)
   // แสดงได้ทุกหน้า รวมหน้าโปรเจกต์ (ลิงก์ตรงยังดูได้ — กดปิดเป็นผู้เยี่ยมชม) · ออกจากระบบแล้วเด้งทับหน้าเดิม = ใช้เปลี่ยนผู้ใช้
 
+  const [authChecked, setAuthChecked] = useState(() => !getSessionToken());
+
+  // อ่านเซสชันจำอุปกรณ์จาก localStorage แบบ synchronous ระหว่าง render
+  // เพื่อตัดสินใจแสดง LoginModal หรือไม่ ก่อนเบราว์เซอร์จะวาดหน้า (กันแวบขึ้นแล้วหาย)
+  const remembered = !session ? getRememberedSession() : null;
+  const rememberedEmployee = remembered
+    ? employees.find((employee) => String(employee.id) === String(remembered.employeeId))
+    : null;
+  // รับเฉพาะพนักงานที่มีอยู่จริงและยังไม่ปิดบัญชี (isActive ไม่ระบุ = ถือว่ายังใช้งานได้ ตามกฎเดิม)
+  const rememberedValid = Boolean(remembered)
+    && Boolean(rememberedEmployee)
+    && rememberedEmployee.isActive !== false;
+  const showLogin = authChecked && !session && !rememberedValid;
+
+  useEffect(() => {
+    const token = getSessionToken();
+    if (!token) { setAuthChecked(true); return undefined; }
+    let active = true;
+    api.get('/auth/me')
+      .then(({ user }) => {
+        if (!active || !user) return;
+        setLoginSession(user.employeeId || user.userid, token, user);
+        setActorId(user.employeeId || user.userid);
+        setAuthChecked(true);
+      })
+      .catch((error) => {
+        if (!active) return;
+        if (error.status === 401) clearAuthentication();
+        setAuthChecked(true);
+      });
+    return () => { active = false; };
+  }, [setActorId]);
   const showLogin = !session;
 
   const [backgroundState, setBackgroundState] = useState('obscured');
@@ -90,17 +124,7 @@ function RoutedApplication() {
             <Route path="audit-log" element={<RequireAdmin><AuditLog /></RequireAdmin>} />
             <Route path="exports" element={<RequireAdmin><ExportHistory /></RequireAdmin>} />
             <Route path="exports/:exportId" element={<RequireAdmin><ExportDetail /></RequireAdmin>} />
-            <Route
-              path="settings"
-              element={
-                <RequireAdmin>
-                  <PlaceholderPage
-                    title="ตั้งค่าระบบ"
-                    description="การตั้งค่าระบบและการเชื่อมต่อฐานข้อมูล"
-                  />
-                </RequireAdmin>
-              }
-            />
+            <Route path="settings" element={<Settings />} />
             <Route path="about" element={<About />} />
             {/* Project Workspace อยู่ใน Layout ด้วย — เดิมอยู่นอก ทำให้ sidebar / Header / กระดิ่งหายเวลาเข้าโปรเจกต์ */}
             <Route path="projects/:projectId" element={<ProjectDetail />} />

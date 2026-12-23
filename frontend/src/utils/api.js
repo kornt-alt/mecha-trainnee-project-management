@@ -1,6 +1,7 @@
 // frontend/src/utils/api.js — Central authenticated API client for the app.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_ORIGIN, APP_BASE } from './config';
+import { getSessionToken } from './session';
 import { clearLoginSession, getAuthToken } from './session';
 
 export const API_BASE = `${API_ORIGIN}${APP_BASE}/api`;
@@ -14,6 +15,10 @@ async function request(method, url, body, options = {}) {
   try {
     res = await fetch(API_BASE + url, {
       method,
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(!options.public && getSessionToken() ? { Authorization: `Bearer ${getSessionToken()}` } : {}),
+      },
       headers,
       body: body ? JSON.stringify(body) : undefined,
     });
@@ -36,6 +41,7 @@ async function request(method, url, body, options = {}) {
 export const api = {
   get: (url) => request('GET', url),
   post: (url, body, options) => request('POST', url, body ?? {}, options),
+  publicPost: (url, body) => request('POST', url, body ?? {}, { public: true }),
   put: (url, body) => request('PUT', url, body ?? {}),
   patch: (url, body) => request('PATCH', url, body ?? {}),
   del: (url) => request('DELETE', url),

@@ -18,6 +18,8 @@ import { api, useLoad } from '../utils/api';
 import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/config';
 import { PRIORITY_LABELS } from '../utils/labels';
 import { today } from '../utils/localDate';
+import { useLoginSession } from '../utils/session';
+import { getProjectsDefaultView } from '../utils/browserViewPreferences';
 import { useMockData } from '../context/MockDataContext';
 import { useLoginSession } from '../utils/session';
 import { currentEmployees } from '../data/employeeStore';
@@ -77,10 +79,15 @@ const sortProjectsByUrgency = (projects) => {
 };
 
 export default function Projects() {
+  const session = useLoginSession();
   const location = useLocation();
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
+  const [viewMode, setViewMode] = useState(getProjectsDefaultView); // 'table' | 'card'; browser-local initial default
+  useEffect(() => { setViewMode(getProjectsDefaultView()); }, [session?.employeeId]);
+  const { data: tasksData } = useLoad('/tasks');
+  const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`);
   const [viewMode, setViewMode] = useState('card'); // 'table' | 'card'
   const session = useLoginSession();
   const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`, session?.token);
@@ -97,6 +104,12 @@ export default function Projects() {
   const consumedEditKeyRef = useRef(null);
 
   // Mock Mode ใช้ชุดข้อมูลกลางจาก MockDataContext (แชร์ข้ามหน้า กับ Tasks) — ไม่มี local copy อีกต่อไป
+  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
+  const currentUser = session?.user;
+  const canManage = (project) => currentUser?.role === 'ADMIN' || String(project.managerId ?? project.manager_id) === String(currentUser?.userid || actorId) || String(project.teamLeadId ?? project.team_lead_id) === String(currentUser?.userid || actorId);
+  const canEditProject = canManage;
+  const canDeleteProject = canManage;
+  const canCreateProject = currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGEMENT';
   const { projects, setProjects, tasks, deliverables, actorId, access } = useMockData();
   // ซ่อนปุ่มแก้ไข/ลบตาม baseline (mutation layer ตรวจซ้ำอยู่แล้ว — UI เป็นเพียงชั้นแรก)
   const isBackendMode = Boolean(session?.token);
@@ -111,10 +124,15 @@ export default function Projects() {
     const locationKey = location.key;
     if (consumedEditKeyRef.current === locationKey) return; // history entry นี้ถูกประมวลผลไปแล้ว
     consumedEditKeyRef.current = locationKey;
-    const target = projects.find((project) => String(project.id) === String(requestedId));
+    const target = (Array.isArray(data) ? data : []).find((project) => String(project.id) === String(requestedId));
     if (target) { setSaveError(''); setEditing(target); }
     setReturnTo(location.state?.returnTo || null);
     navigate(location.pathname, { replace: true, state: null });
+  }, [location.pathname, location.state, location.key, navigate, data]);
+
+  // The server response is authoritative; an empty successful response means no projects.
+  const isApiConnected = Array.isArray(data);
+  const baseProjects = isApiConnected ? data : [];
   }, [location.pathname, location.state, location.key, navigate, projects]);
 
   // A successful empty API list is still connected; it must not silently route writes to mock state.
@@ -180,6 +198,7 @@ export default function Projects() {
   };
 
   // สถานะของลิสต์: ยังไม่มีโปรเจกต์เลยในระบบ (ไม่มี mock ก็คือไม่มีข้อมูล API ด้วย)
+  const noProjectsAtAll = isApiConnected && data.length === 0;
   const noProjectsAtAll = isBackendMode
     ? isApiConnected && data.length === 0
     : projects.length === 0;
@@ -201,12 +220,13 @@ export default function Projects() {
         )}
       </div>
 
+      {error && (
       {isBackendMode && error && <Alert variant="danger" role="alert">โหลดโปรเจกต์จาก Backend ไม่สำเร็จ: {error}</Alert>}
       {isBackendMode && isApiConnected && data.length > 0 && <Alert variant="info" role="status">การแก้ไขและลบโปรเจกต์ยังไม่พร้อมใช้งานในโหมด Backend</Alert>}
       {isBackendMode && loading && !data && <div className="py-3"><Spinner animation="border" size="sm" role="status" /><span className="visually-hidden">กำลังโหลดโปรเจกต์</span></div>}
       {!isBackendMode && error && (
         <Alert variant="info" dismissible className="py-2 small">
-          โหมดข้อมูลจำลอง: กำลังแสดงชุดข้อมูลตัวอย่าง — จะซิงก์กับฐานข้อมูลจริงเมื่อเปิด Backend
+          โหลดข้อมูลโปรเจกต์จาก Backend ไม่สำเร็จ — กรุณาลองใหม่อีกครั้ง
         </Alert>
       )}
 
@@ -323,6 +343,7 @@ export default function Projects() {
                     <Col key={p.id} xs={12} md={6} lg={4}>
                       <ProjectCard
                         project={p}
+                        tasks={Array.isArray(tasksData) ? tasksData.filter((task) => String(task.projectId) === String(p.id)) : []}
                         onEdit={canEditProject(p) ? (proj) => { setSaveError(''); setEditing(proj); } : undefined}
                         onDelete={canDeleteProject(p) ? (proj) => setDeleting(proj) : undefined}
                       />
@@ -333,6 +354,7 @@ export default function Projects() {
             ) : (
               <ProjectsTrackingTable
                 projects={sortedProjects}
+                tasks={Array.isArray(tasksData) ? tasksData : []}
                 canEdit={canEditProject}
                 canDelete={canDeleteProject}
                 onEdit={(proj) => { setSaveError(''); setEditing(proj); }}
@@ -354,6 +376,7 @@ export default function Projects() {
             setSaveError('');
             if (returnTo) navigate(returnTo);
           }}
+          onSaved={() => {
           mockMode={!isBackendMode}
           onSaved={(savedProject) => {
             if (isBackendMode) {
@@ -378,6 +401,7 @@ export default function Projects() {
             }
             setEditing(null);
             if (returnTo) navigate(returnTo);
+            reload();
           }}
         />
       )}

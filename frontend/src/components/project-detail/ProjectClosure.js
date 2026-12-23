@@ -6,14 +6,11 @@
 import { useState } from 'react';
 import { Alert, Button, Card, Form, Modal } from 'react-bootstrap';
 import { currentEmployees } from '../../data/employeeStore';
-import { useMockData } from '../../context/MockDataContext';
 import { statusLabel } from '../../utils/config';
 
 const personName = (id) => currentEmployees().find((person) => String(person.id) === String(id))?.name || id;
 
-export default function ProjectClosure({ projectId, tasks, deliverables }) {
-  const { projects, actorId, updateProject } = useMockData();
-  const project = projects.find((item) => String(item.id) === String(projectId));
+export default function ProjectClosure({ projectId, project, tasks, deliverables, actorId, onUpdateProject }) {
   const [action, setAction] = useState('');
   const [reason, setReason] = useState('');
   const [error, setError] = useState('');
@@ -39,7 +36,7 @@ export default function ProjectClosure({ projectId, tasks, deliverables }) {
     if (action === 'submit') {
       if (!canSubmit) return setError('ยังไม่ครบเงื่อนไขการส่งปิดโปรเจกต์');
       // ส่ง = ยืนยันว่าตรวจสรุปและสิ่งส่งมอบแล้วในคราวเดียว (ไม่แยกเป็นปุ่มตรวจทีละขั้นแบบเดิม)
-      result = updateProject(project.id, {
+      result = onUpdateProject?.({
         closure: {
           ...closure,
           status: 'pending_approval',
@@ -53,14 +50,14 @@ export default function ProjectClosure({ projectId, tasks, deliverables }) {
       }, { type: 'project_closure_submitted', description: `ส่งโปรเจกต์ “${project.name}” ให้ Team Lead อนุมัติปิด` });
     } else if (action === 'approve') {
       if (!isTeamLead || !pending) return setError('เฉพาะ Team Lead ของโปรเจกต์เท่านั้น');
-      result = updateProject(project.id, {
+      result = onUpdateProject?.({
         status: 'done',
         closure: { ...closure, status: 'closed', approvedAt: timestamp, approvedBy: actorId, closedAt: timestamp, closedBy: actorId },
       }, { type: 'project_closure_approved', description: `Team Lead อนุมัติและปิดโปรเจกต์ “${project.name}” (${statusLabel('done')})` });
     } else if (action === 'return') {
       if (!reason.trim()) return setError('กรุณาระบุเหตุผลที่ส่งกลับ');
       if (!isTeamLead || !pending) return setError('เฉพาะ Team Lead ของโปรเจกต์เท่านั้น');
-      result = updateProject(project.id, {
+      result = onUpdateProject?.({
         closure: {
           ...closure,
           status: 'returned',

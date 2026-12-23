@@ -25,6 +25,16 @@ jest.mock('react-router-dom', () => {
   };
 });
 
+
+jest.mock('../../utils/api', () => ({
+  useLoad: () => ({ data: [], error: null, loading: false, reload: jest.fn() }),
+  api: {
+    publicPost: () => Promise.resolve({ token: 'test-token', user: { userid: 'emp-001', employeeId: 'emp-001', name: 'Employee One', role: 'USER' } }),
+    get: () => Promise.resolve({ userid: 'emp-001', employeeId: 'emp-001', name: 'Employee One', role: 'USER' }),
+    post: () => Promise.resolve({}),
+  },
+}));
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const REMEMBERED_KEY = 'mecha.remembered';
@@ -124,6 +134,7 @@ test('successful remembered login keeps only the remembered identity and expiry'
   setInputValue(view.container.querySelector('#login-employee-id'), 'emp-001');
   setInputValue(view.container.querySelector('#login-password'), 'test-password');
   act(() => view.container.querySelector('#login-remember-device').click());
+  await act(async () => { view.container.querySelector('.login-submit').click(); await Promise.resolve(); });
   await act(async () => {
     view.container.querySelector('.login-submit').click();
     await new Promise((resolve) => window.setTimeout(resolve, 650));
@@ -134,6 +145,7 @@ test('successful remembered login keeps only the remembered identity and expiry'
     expiresAt: expect.any(Number),
   });
 
+  expect(JSON.parse(window.sessionStorage.getItem(SESSION_KEY))).toMatchObject({ employeeId: 'emp-001', token: 'test-token', user: { userid: 'emp-001' } });
   expect(JSON.parse(window.sessionStorage.getItem(SESSION_KEY))).toMatchObject({ employeeId: 'emp-001', role: 'USER', token: expect.any(String) });
   expect(login).toHaveBeenCalledWith('emp-001', 'test-password');
   expect(window.localStorage.getItem(REMEMBERED_KEY)).toBe(rememberedAfterSubmit);
@@ -193,6 +205,8 @@ test('logout through the profile menu removes tab and remembered sessions', asyn
   setInputValue(view.container.querySelector('#login-employee-id'), 'emp-001');
   setInputValue(view.container.querySelector('#login-password'), 'test-password');
   act(() => view.container.querySelector('#login-remember-device').click());
+  await act(async () => { view.container.querySelector('.login-submit').click(); await Promise.resolve(); });
+  await completeReducedMotionLogin();
   await act(async () => {
     view.container.querySelector('.login-submit').click();
     await new Promise((resolve) => window.setTimeout(resolve, 650));

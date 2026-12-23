@@ -17,13 +17,18 @@
 export const BOARD_STORAGE_KEY = 'mecha.boards.v1';
 
 const STORAGE_KEY = BOARD_STORAGE_KEY;
+let lastBoardReadFailed = false;
+let lastBoardDataMalformed = false;
+
+// A failed read must never be followed by a write of an assumed-empty collection.
+export function boardStorageReadFailed() { return lastBoardReadFailed; }
 
 function safeParse(raw) {
   try {
     const parsed = JSON.parse(raw);
-    return Array.isArray(parsed) ? parsed : [];
+    return { boards: Array.isArray(parsed) ? parsed : [], malformed: raw !== null && !Array.isArray(parsed) };
   } catch {
-    return [];
+    return { boards: [], malformed: raw !== null };
   }
 }
 
@@ -37,16 +42,65 @@ function isBoardLike(value) {
 
 export function loadBoards() {
   if (typeof window === 'undefined') return [];
-  return safeParse(window.localStorage.getItem(STORAGE_KEY)).filter(isBoardLike);
+  try {
+    const parsed = safeParse(window.localStorage.getItem(STORAGE_KEY));
+    lastBoardReadFailed = false;
+    lastBoardDataMalformed = parsed.malformed;
+    return parsed.boards.filter(isBoardLike);
+  } catch {
+    lastBoardReadFailed = true;
+    return [];
+  }
 }
 
 export function saveBoards(boards) {
-  if (typeof window === 'undefined') return;
+  if (typeof window === 'undefined' || lastBoardReadFailed || lastBoardDataMalformed) return false;
   try {
     window.localStorage.setItem(STORAGE_KEY, JSON.stringify(Array.isArray(boards) ? boards : []));
+    return true;
   } catch {
-    // Quota or privacy mode; caller keeps in-memory state.
+    // Quota or privacy mode; callers must not report persistence success.
+    return false;
   }
+}
+
+// Update a single board against the latest stored list, avoiding stale in-memory list replacement.
+export function updateStoredBoard(board) {
+  if (!board || !normalizeBoardId(board.id)) return { ok: false, reason: 'invalid-board' };
+  const result = readLatestBoards();
+  if (!result.ok) return result;
+  const latest = result.boards;
+  const index = latest.findIndex((entry) => normalizeBoardId(entry.id) === normalizeBoardId(board.id));
+  if (index < 0) return { ok: false, reason: 'not-found' };
+  const next = [...latest];
+  next[index] = board;
+  return saveBoards(next) ? { ok: true, boards: next } : { ok: false, reason: 'write-failed' };
+}
+
+
+function readLatestBoards() {
+  const boards = loadBoards();
+  if (lastBoardReadFailed) return { ok: false, reason: 'read-failed' };
+  if (lastBoardDataMalformed) return { ok: false, reason: 'malformed-data' };
+  return { ok: true, boards };
+}
+
+export function addStoredBoard(board) {
+  if (!board || !normalizeBoardId(board.id)) return { ok: false, reason: 'invalid-board' };
+  const result = readLatestBoards();
+  if (!result.ok) return result;
+  if (result.boards.some((entry) => normalizeBoardId(entry.id) === normalizeBoardId(board.id))) return { ok: false, reason: 'already-exists' };
+  const next = [board, ...result.boards];
+  return saveBoards(next) ? { ok: true, boards: next } : { ok: false, reason: 'write-failed' };
+}
+
+export function removeStoredBoard(boardId, actorId) {
+  const result = readLatestBoards();
+  if (!result.ok) return { ...result, removed: false };
+  const deletion = deleteBoardByIdForActor(result.boards, boardId, actorId);
+  if (!deletion.removed) return { ok: true, removed: false, boards: result.boards };
+  if (!saveBoards(deletion.boards)) return { ok: false, reason: 'write-failed', removed: false };
+  return { ok: true, removed: true, boards: deletion.boards };
 }
 
 export function createBoardId() {
@@ -98,6 +152,23 @@ export function isOwnedByActor(board, actorId) {
   const owner = String(board.ownerId || '').trim();
   const actor = String(actorId || '').trim();
   return owner !== '' && owner === actor;
+}
+
+// Shared display rules for locally stored boards.
+export function canEditBoard(board, actorId) {
+  if (!board) return false;
+  if (isOwnedByActor(board, actorId)) return true;
+  const actor = String(actorId || '');
+  return Boolean(actor && Array.isArray(board.collaborators)
+    && board.collaborators.some((person) => String(person?.userId || person?.user || '') === actor && person?.role === 'edit'));
+}
+
+export function canViewBoard(board, actorId) {
+  if (!board) return false;
+  const actor = String(actorId || '');
+  return board.visibility === 'public' || isOwnedByActor(board, actorId)
+    || Boolean(actor && Array.isArray(board.collaborators)
+      && board.collaborators.some((person) => String(person?.userId || person?.user || '') === actor));
 }
 
 // Ownership-aware variant of deleteBoardById: an unowned/mismatched board is left in the list untouched.

@@ -782,7 +782,9 @@ export function MockDataProvider({ children }) {
     if (!sectionIds.length) return 'เลือกสังกัดอย่างน้อย 1 Section';
     if (sectionIds.some((id) => !MOCK_DEPARTMENTS.some((section) => section.id === id))) return 'ไม่พบ Section ที่เลือก';
     if (values.departmentId && !sectionIds.includes(String(values.departmentId))) return 'Section หลักต้องอยู่ในสังกัดที่เลือก';
-    if ((values.teamIds || []).some((id) => !stateRef.current.teams.some((team) => String(team.id) === String(id)))) return 'ไม่พบทีมที่เลือก';
+    const selectedTeams = (values.teamIds || []).map((id) => stateRef.current.teams.find((team) => String(team.id) === String(id)));
+    if (selectedTeams.some((team) => !team)) return 'ไม่พบทีมที่เลือก';
+    if (selectedTeams.some((team) => !sectionIds.includes(String(team.sectionId)))) return 'Section ของทีมที่เลือกต้องอยู่ในสังกัดที่เลือก';
     if (values.role === 'MANAGEMENT') {
       const scope = values.scope || {};
       if (!(scope.divisionIds || []).length && !(scope.sectionIds || []).length) return 'Management ต้องเลือกขอบเขตที่เห็นอย่างน้อย 1 Division หรือ Section';

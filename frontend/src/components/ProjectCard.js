@@ -4,7 +4,6 @@
 import React, { useMemo } from 'react';
 import { Badge, ProgressBar } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
-import { useMockData } from '../context/MockDataContext';
 import { projectHealth } from '../utils/executiveMetrics';
 import HealthBadge from './common/HealthBadge';
 import { currentEmployees } from '../data/employeeStore';
@@ -15,9 +14,9 @@ import {
   initials,
   priorityOf,
   statsFrom,
-  ymd,
 } from '../utils/projectTrackingUtils';
 import { Calendar, Pencil, Trash2 } from './common/Icons';
+import { formatDateDisplay, useEmployeeDateFormat } from '../utils/datePreferences';
 import '../styles/project-card.css';
 
 // สีพาสเทลสำหรับ Avatar Stack
@@ -47,8 +46,8 @@ const getAvatarStyle = (idx, size = 28, fontSize = 11) => {
   };
 };
 
-export default function ProjectCard({ project, onEdit, onDelete }) {
-  const { tasks, projectCosts } = useMockData();
+export default function ProjectCard({ project, tasks = [], onEdit, onDelete }) {
+  const [dateFormat] = useEmployeeDateFormat();
 
   // งานที่เกี่ยวข้องกับโปรเจกต์นี้
   const relatedTasks = useMemo(() => {
@@ -65,7 +64,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
   }, [relatedTasks, project]);
 
   // สุขภาพโปรเจกต์ (คำนวณเอง ไม่ต้องกรอก) — ดู utils/executiveMetrics.js
-  const health = useMemo(() => projectHealth(project, relatedTasks, { costs: projectCosts }), [project, relatedTasks, projectCosts]);
+  const health = useMemo(() => projectHealth(project, relatedTasks, { costs: [] }), [project, relatedTasks]);
 
   const delayed = useMemo(() => {
     return isDelayed(project);
@@ -230,11 +229,11 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
           <Calendar size={14} className="project-card-date-icon" />
           <span className="project-card-date-text">
             {project.startDate && project.dueDate
-              ? `${ymd(project.startDate)} → ${ymd(project.dueDate)}${duration ? ` · ${duration} วัน` : ''}`
+              ? `${formatDateDisplay(project.startDate, dateFormat, '-')} → ${formatDateDisplay(project.dueDate, dateFormat, '-')}${duration ? ` · ${duration} วัน` : ''}`
               : project.startDate
-              ? `เริ่ม ${ymd(project.startDate)}`
+              ? `เริ่ม ${formatDateDisplay(project.startDate, dateFormat, '-')}`
               : project.dueDate
-              ? `ส่ง ${ymd(project.dueDate)}`
+              ? `ส่ง ${formatDateDisplay(project.dueDate, dateFormat, '-')}`
               : 'ยังไม่ได้กำหนดวัน'}
           </span>
         </div>

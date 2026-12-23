@@ -32,6 +32,8 @@ app.use(`${API}/users`, require('./routes/users'));
 app.use(`${API}/projects`, require('./routes/projects'));
 app.use(`${API}/tasks`, require('./routes/tasks'));
 app.use(`${API}/notifications`, require('./routes/notifications'));
+app.use(`${API}/company-holidays`, require('./routes/companyHolidays'));
+app.use(`${API}/company-calendar`, require('./routes/companyCalendar'));
 app.use(`${API}/telegram`, require('./routes/telegram'));
 app.use(`${API}/telegram`, require('./routes/telegramCentralRouting').createCentralTelegramRoutingRouter());
 app.use(`${API}/telegram/central-bot`, require('./routes/telegramCentralBot').createTelegramCentralBotRouter());

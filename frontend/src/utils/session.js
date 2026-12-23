@@ -2,6 +2,9 @@
 import { useEffect, useState } from 'react';
 
 const KEY = 'mecha.session';
+export const SESSION_CHANGE_EVENT = 'mecha-session-change';
+// เซสชันจำอุปกรณ์ (Remember This Device) เก็บใน localStorage ข้ามการรีเฟรชและปิดเบราว์เซอร์
+// เก็บแค่ employeeId กับเวลาหมดอายุเท่านั้น ห้ามเก็บรหัสผ่านเด็ดขาด
 const EVENT = 'mecha-session-change';
 export const REMEMBERED_KEY = 'mecha.remembered';
 export const REMEMBERED_TTL_MS = 24 * 60 * 60 * 1000;
@@ -41,9 +44,23 @@ function save(value) {
   } catch {
     // A blocked sessionStorage keeps the app usable as a guest.
   }
-  window.dispatchEvent(new Event(EVENT));
+  window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
 
+export const setLoginSession = (employeeId, token = null, user = null) => save({
+  employeeId: String(employeeId),
+  ...(token ? { token: String(token) } : {}),
+  ...(user ? { user } : {}),
+});
+export const getSessionToken = () => getLoginSession()?.token || null;
+export const getSessionUser = () => getLoginSession()?.user || null;
+export const setAuthenticatedSession = ({ token, user }) => {
+  if (!token || !user?.employeeId && !user?.userid) return false;
+  const employeeId = user.employeeId || user.userid;
+  setLoginSession(employeeId, token, { ...user, employeeId: String(employeeId) });
+  return true;
+};
+export const clearAuthentication = () => clearLoginSession();
 export function setLoginSession(auth) {
   if (!auth || typeof auth.token !== 'string' || !auth.user?.userid || !auth.user?.role) {
     throw new Error('ข้อมูลการเข้าสู่ระบบไม่ถูกต้อง');
@@ -84,7 +101,7 @@ export function setRememberedSession(employeeId) {
   } catch {
     // Remembering an employee ID is optional and never authenticates the session.
   }
-  window.dispatchEvent(new Event(EVENT));
+  window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
 
 export function clearRememberedSession() {
@@ -95,15 +112,15 @@ export function clearRememberedSession() {
   } catch {
     // Storage may be unavailable.
   }
-  if (hadRecord) window.dispatchEvent(new Event(EVENT));
+  if (hadRecord) window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
 
 export function useLoginSession() {
   const [session, setSession] = useState(getLoginSession);
   useEffect(() => {
     const sync = () => setSession(getLoginSession());
-    window.addEventListener(EVENT, sync);
-    return () => window.removeEventListener(EVENT, sync);
+    window.addEventListener(SESSION_CHANGE_EVENT, sync);
+    return () => window.removeEventListener(SESSION_CHANGE_EVENT, sync);
   }, []);
   return session;
 }

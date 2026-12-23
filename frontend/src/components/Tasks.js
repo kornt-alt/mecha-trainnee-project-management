@@ -20,10 +20,13 @@ import { currentEmployees } from '../data/employeeStore';
 import WorkflowWorkspace from './WorkflowWorkspace';
 import { useLoginSession } from '../utils/session';
 import { today } from '../utils/localDate';
-import { useMockData } from '../context/MockDataContext';
 import TaskFormModal from './project-detail/TaskFormModal';
 import { PRIORITY_LABELS, TASK_STATUS_LABELS, priorityLabel } from '../utils/labels';
-import { checklistProgressPercent, ymd, dueDateShort } from '../utils/projectTrackingUtils';
+import { checklistProgressPercent } from '../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../utils/datePreferences';
+import { getTasksDefaultView } from '../utils/browserViewPreferences';
+import { useLoginSession } from '../utils/session';
+import { api, useLoad } from '../utils/api';
 import {
   CalendarDays,
   CircleCheck,
@@ -53,19 +56,36 @@ const SCOPES = [
 // % เช็กลิสต์ — งานที่เสร็จแล้วนับ 100 เสมอ (สูตรเดียวกับ workspace)
 const taskProgress = (task) => (task.status === 'completed' ? 100 : checklistProgressPercent(task.checklist || []));
 
+export default function Tasks() {
+  const session = useLoginSession();
+  const [dateFormat] = useEmployeeDateFormat();
 function MockTasks() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { tasks: taskList, projects, actorId, createTask } = useMockData();
-  const [currentView, setCurrentView] = useState('list'); // 'list' หรือ 'kanban'
+  const actorId = session?.employeeId;
+  const { data: projectsData, error: projectsError } = useLoad('/projects');
+  const { data: globalTasks, loading: globalTasksLoading, error: globalTasksError, reload: reloadGlobalTasks } = useLoad('/tasks');
+  const projects = Array.isArray(projectsData) ? projectsData : [];
+  const { data: employeesData } = useLoad('/employees');
+  const { data: labelsData } = useLoad('/labels');
+  const taskList = useMemo(() => (Array.isArray(globalTasks) ? globalTasks : []), [globalTasks]);
+  const tasksLoading = globalTasksLoading;
+  const tasksError = globalTasksError;
+  const reloadTasks = reloadGlobalTasks;
+  const [currentView, setCurrentView] = useState(getTasksDefaultView); // 'list' หรือ 'kanban'; browser-local initial default
+  useEffect(() => { setCurrentView(getTasksDefaultView()); }, [session?.employeeId]);
   const [scope, setScope] = useState('mine');
   const [projectFilter, setProjectFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState('all');
   const [priorityFilter, setPriorityFilter] = useState('');
   const [searchTerm, setSearchTerm] = useState('');
   const [isAdding, setIsAdding] = useState(false);
+  const [editingTask, setEditingTask] = useState(null);
+  const [mutationError, setMutationError] = useState('');
 
   // เปิดงานใน workspace ของโปรเจกต์ (หน้ารายละเอียดงานมีที่เดียว)
+  const mutateTask = async (task, patch) => { try { const result = await api.patch(`/projects/${task.projectId}/tasks/${task.id}`, patch); await reloadTasks(); return result; } catch (e) { setMutationError(e.message); return null; } };
+  const removeTask = async (task) => { try { const result = await api.del(`/projects/${task.projectId}/tasks/${task.id}`); await reloadTasks(); return result; } catch (e) { setMutationError(e.message); return null; } };
   const openTask = (task) => navigate(`/projects/${task.projectId}`, { state: { openTaskId: task.id } });
 
   // ลิงก์เก่าที่ส่ง { selectedTaskId } มาที่หน้านี้ → ส่งต่อไปที่ workspace
@@ -115,11 +135,6 @@ function MockTasks() {
     // eslint-disable-next-line react-hooks/exhaustive-deps -- isMine / isMyReview อ่าน actorId ซึ่งอยู่ใน deps แล้ว
   }, [taskList, scope, actorId, projectFilter, statusFilter, priorityFilter, searchTerm]);
 
-  const renderStatusBadge = (status) => {
-    const column = TASK_COLUMNS.find((item) => item.key === status);
-    return <span className={`status-pill ${column?.badgeClass || 'status-pill-gray'}`}>{column?.label || status}</span>;
-  };
-
   const renderPriorityBadge = (p) => <Badge bg={PRIORITY_BADGE_BG[p] || 'secondary'}>{priorityLabel(p)}</Badge>;
 
   // นับจำนวนงาน
@@ -129,6 +144,8 @@ function MockTasks() {
 
   return (
     <div className="tasks-page-container">
+      {tasksLoading && <p role="status">กำลังโหลดงาน...</p>}
+      {(mutationError || tasksError || projectsError) && <p className="text-danger" role="alert">{mutationError || tasksError || projectsError}</p>}
       {/* ── แถบหัวข้อและสถิติรวม ─────────────────────────────────── */}
       <div className="d-flex flex-wrap justify-content-between align-items-center gap-3 mb-3">
         <div>
@@ -300,7 +317,7 @@ function MockTasks() {
                 <tbody>
                   {filteredTasks.map((task) => {
                     const isTaskOverdue = task.dueDate && task.dueDate < todayStr && task.status !== 'completed';
-                    const assignee = currentEmployees().find((e) => e.id === task.assigneeId);
+                    const assignee = (employeesData || []).find((e) => String(e.id) === String(task.assigneeId));
 
                     return (
                       <tr key={task.id}>
@@ -320,11 +337,11 @@ function MockTasks() {
                         <td>{renderPriorityBadge(task.priority)}</td>
                         <td>
                           <span className={`small ${isTaskOverdue ? 'text-danger fw-semibold' : 'text-muted'}`}>
-                            {ymd(task.dueDate)}
+                            {formatDateDisplay(task.dueDate, dateFormat, '-')}
                             {isTaskOverdue && ' (เลยกำหนด)'}
                           </span>
                         </td>
-                        <td>{renderStatusBadge(task.status)}</td>
+                        <td><Form.Select size="sm" value={task.status} onChange={(e) => mutateTask(task, { status: e.target.value })}>{TASK_COLUMNS.map((c) => <option key={c.key} value={c.key}>{c.label}</option>)}</Form.Select></td>
                         <td>
                           <div className="d-flex justify-content-between align-items-center mb-1">
                             <span className="small text-muted">{taskProgress(task)}%</span>
@@ -345,6 +362,8 @@ function MockTasks() {
                           >
                             <Eye size={14} />
                           </Button>
+                          <Button variant="outline-secondary" size="sm" className="ms-1" onClick={() => setEditingTask(task)}>แก้ไข</Button>
+                          <Button variant="outline-danger" size="sm" className="ms-1" onClick={() => removeTask(task)}>ลบ</Button>
                         </td>
                       </tr>
                     );
@@ -426,7 +445,7 @@ function MockTasks() {
                                 <div className="d-flex align-items-center gap-1">
                                   <CalendarDays size={12} className={isTaskOverdue ? 'text-danger' : 'text-muted'} />
                                   <span className={isTaskOverdue ? 'text-danger fw-semibold' : 'text-muted'}>
-                                    {dueDateShort(task.dueDate)}
+                                    {formatDateDisplay(task.dueDate, dateFormat)}
                                   </span>
                                 </div>
 
@@ -457,11 +476,11 @@ function MockTasks() {
       )}
 
       {/* ── Modal เพิ่มงานใหม่ (New Task Modal) ─────────────────── */}
+      {editingTask && <TaskFormModal project={projects.find((p) => String(p.id) === String(editingTask.projectId))} task={editingTask} employees={Array.isArray(employeesData) ? employeesData : []} labels={Array.isArray(labelsData) ? labelsData : []} workspaceMode onClose={() => setEditingTask(null)} onSave={async (values) => { const result = await mutateTask(editingTask, values); if (result) setEditingTask(null); return result; }} />}
+
       {isAdding && (
-        <TaskFormModal projects={projects} onClose={() => setIsAdding(false)} onSave={(values) => {
-          const result = createTask({ ...values, status: 'not_started' });
-          if (result) setIsAdding(false);
-          return result;
+        <TaskFormModal projects={projects} employees={Array.isArray(employeesData) ? employeesData : []} labels={Array.isArray(labelsData) ? labelsData : []} onClose={() => setIsAdding(false)} onSave={(values) => {
+          return api.post(`/projects/${values.projectId}/tasks`, { ...values, status: 'not_started' }).then((result) => { setIsAdding(false); reloadTasks(); return result; }).catch((error) => { setMutationError(error.message); return null; });
         }} />
       )}
     </div>

@@ -4,8 +4,9 @@
 // สังกัด = Division → Section → Team (คนหนึ่งอยู่ได้หลายที่) · role MANAGEMENT ติ๊กขอบเขตที่เห็น (กฎการเห็นใน utils/access.js)
 // ⚠️ ต่อ API จริง: GET /users, PATCH /users/:userid, ⏳ POST /users (docs/api-contract.md) — ตอนนี้ยังเป็น mock
 import React, { useMemo, useState } from 'react';
+import { useLoginSession } from '../../utils/session';
 import { Alert, Button, Card, Col, Form, Modal, Row } from 'react-bootstrap';
-import { useMockData } from '../../context/MockDataContext';
+import { api, useLoad } from '../../utils/api';
 import { USER_ROLE_LABELS, USER_ROLE_HINTS } from '../../utils/labels';
 import { USER_ROLES, orgOf } from '../../utils/access';
 import './userManagement.css';
@@ -19,45 +20,35 @@ function RoleBadge({ role }) {
 const toggle = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
 
 // ต้นไม้สังกัด: Division → Section (ติ๊กเป็นสมาชิก) → Team (ติ๊กเป็นสมาชิกทีม)
-function MembershipTree({ org, sectionIds, teamIds, onChange }) {
+function MembershipSection({ section, org, sectionIds, teamIds, onChange }) {
+  const teams = org.teams.filter((team) => String(team.sectionId) === section.id);
+  return <div className="user-org-section">
+    <Form.Check id={`user-section-${section.id}`} label={section.name} checked={sectionIds.includes(section.id)} onChange={() => {
+      const isSelected = sectionIds.includes(section.id);
+      onChange({ sectionIds: toggle(sectionIds, section.id), teamIds: isSelected ? teamIds.filter((teamId) => !teams.some((team) => String(team.id) === String(teamId))) : teamIds });
+    }} />
+    {teams.length > 0 && <div className="user-org-teams">{teams.map((team) => <Form.Check key={team.id} id={`user-team-${team.id}`} label={`ทีม ${team.name}`} checked={teamIds.includes(String(team.id))} onChange={() => {
+      const nextTeams = toggle(teamIds, String(team.id));
+      const nextSections = nextTeams.includes(String(team.id)) && !sectionIds.includes(section.id) ? [...sectionIds, section.id] : sectionIds;
+      onChange({ sectionIds: nextSections, teamIds: nextTeams });
+    }} />)}</div>}
+  </div>;
+}
+
+export function MembershipTree({ org, sectionIds, teamIds, onChange }) {
   return (
     <div className="user-org-tree" role="group" aria-label="สังกัด">
       {org.divisions.map((division) => (
         <fieldset key={division.id} className="user-org-division">
           <legend>{division.name}</legend>
-          {org.sections.filter((section) => section.divisionId === division.id).map((section) => {
-            const teams = org.teams.filter((team) => String(team.sectionId) === section.id);
-            return (
-              <div key={section.id} className="user-org-section">
-                <Form.Check
-                  id={`user-section-${section.id}`}
-                  label={section.name}
-                  checked={sectionIds.includes(section.id)}
-                  onChange={() => onChange({ sectionIds: toggle(sectionIds, section.id), teamIds })}
-                />
-                {teams.length > 0 && (
-                  <div className="user-org-teams">
-                    {teams.map((team) => (
-                      <Form.Check
-                        key={team.id}
-                        id={`user-team-${team.id}`}
-                        label={`ทีม ${team.name}`}
-                        checked={teamIds.includes(String(team.id))}
-                        onChange={() => {
-                          const nextTeams = toggle(teamIds, String(team.id));
-                          // อยู่ทีมไหน = อยู่ Section ของทีมนั้นด้วย
-                          const nextSections = nextTeams.includes(String(team.id)) && !sectionIds.includes(section.id) ? [...sectionIds, section.id] : sectionIds;
-                          onChange({ sectionIds: nextSections, teamIds: nextTeams });
-                        }}
-                      />
-                    ))}
-                  </div>
-                )}
-              </div>
-            );
-          })}
+          {org.sections.filter((section) => section.divisionId === division.id).map((section) => <MembershipSection key={section.id} section={section} org={org} sectionIds={sectionIds} teamIds={teamIds} onChange={onChange} />)}
         </fieldset>
       ))}
+      {org.sections.some((section) => !org.divisions.some((division) => division.id === section.divisionId)) && (
+        <fieldset className="user-org-division"><legend>Sections</legend>
+          {org.sections.filter((section) => !org.divisions.some((division) => division.id === section.divisionId)).map((section) => <MembershipSection key={section.id} section={section} org={org} sectionIds={sectionIds} teamIds={teamIds} onChange={onChange} />)}
+        </fieldset>
+      )}
     </div>
   );
 }
@@ -101,8 +92,11 @@ function ScopeTree({ org, scope, onChange }) {
   );
 }
 
-function UserFormModal({ user, onClose }) {
-  const { org, tasks, actorId, createUser, updateUser } = useMockData();
+function UserFormModal({ user, onClose, org, actorId, reload }) {
+  const tasks = useMemo(() => [], []);
+
+  const createUser = async (values) => api.post('/users', { userid: values.id, ...values });
+  const updateUser = async (id, values) => api.patch(`/users/${id}`, values);
   const isCreate = !user;
   const isSelf = Boolean(user) && String(user.id) === String(actorId);
   const [form, setForm] = useState(() => ({
@@ -111,7 +105,7 @@ function UserFormModal({ user, onClose }) {
     position: user?.position || '',
     email: user?.email || '',
     role: user?.role || 'USER',
-    sectionIds: user ? orgOf(user, { ...org, teams: [] }).sectionIds : [],
+    sectionIds: user ? orgOf(user, org).sectionIds : [],
     departmentId: user?.departmentId || '',
     teamIds: user ? org.teams.filter((team) => (team.memberEmployeeIds || []).map(String).includes(String(user.id))).map((team) => String(team.id)) : [],
     scope: user?.scope || EMPTY_SCOPE,
@@ -126,18 +120,19 @@ function UserFormModal({ user, onClose }) {
   const openTasks = useMemo(() => (user ? tasks.filter((task) => task.status !== 'completed' && String(task.assigneeId) === String(user.id)).length : 0), [tasks, user]);
   const primaryOptions = org.sections.filter((section) => form.sectionIds.includes(section.id));
 
-  const submit = (event) => {
+  const submit = async (event) => {
     event.preventDefault();
     const departmentId = form.sectionIds.includes(form.departmentId) ? form.departmentId : form.sectionIds[0];
     const values = {
-      name: form.name, position: form.position, email: form.email, role: form.role,
-      sectionIds: form.sectionIds, departmentId, teamIds: form.teamIds, scope: form.scope,
+      name: form.name, position: form.position, email: form.email, role: form.role, departmentId,
       rfid: form.rfid, isActive: form.isActive,
       ...(showPassword ? { password: form.password } : {}),
     };
-    const result = isCreate ? createUser({ ...values, id: form.id }) : updateUser(user.id, values);
-    if (result.error) { setError(result.error); return; }
-    onClose(result.user);
+    try {
+      const result = isCreate ? await createUser({ ...values, id: form.id }) : await updateUser(user.id, values);
+      reload();
+      onClose(result);
+    } catch (err) { setError(err.message); }
   };
 
   return (
@@ -147,6 +142,7 @@ function UserFormModal({ user, onClose }) {
           <Modal.Title id="user-form-title" className="fs-5 fw-bold">{isCreate ? 'เพิ่มผู้ใช้' : `แก้ไขผู้ใช้ · ${user.id}`}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
+          <Alert variant="warning" className="py-2 small">การบันทึกครั้งนี้รองรับเฉพาะข้อมูลบัญชีหลักและแผนกหลักจาก Backend เท่านั้น การเลือก Section/ทีม/ขอบเขต Management ยังไม่สามารถบันทึกถาวรได้</Alert>
           <Row className="g-3">
             <Col md={4}>
               <Form.Label htmlFor="user-id">รหัสพนักงาน</Form.Label>
@@ -258,7 +254,13 @@ function UserFormModal({ user, onClose }) {
 }
 
 export default function UserManagement() {
-  const { employees, org, actorId } = useMockData();
+  const { data: employeesData, loading, error, reload } = useLoad('/users');
+  const { data: departmentsData, error: departmentsError, loading: departmentsLoading, reload: reloadDepartments } = useLoad('/departments');
+  const { data: teamsData, error: teamsError, loading: teamsLoading, reload: reloadTeams } = useLoad('/teams');
+  const session = useLoginSession();
+  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
+  const employees = useMemo(() => (Array.isArray(employeesData) ? employeesData.map((u) => ({ ...u, id: u.id || u.userid, isActive: u.isActive !== false })) : []), [employeesData]);
+  const org = useMemo(() => ({ divisions: [], sections: (departmentsData || []).map((d) => ({ ...d, divisionId: d.divisionId || null })), teams: teamsData || [] }), [departmentsData, teamsData]);
   const [search, setSearch] = useState('');
   const [divisionId, setDivisionId] = useState('all');
   const [sectionId, setSectionId] = useState('all');
@@ -339,7 +341,11 @@ export default function UserManagement() {
             </Form.Select>
           </div>
 
-          {filtered.length === 0 ? <p className="text-muted small mb-0">ไม่พบผู้ใช้ตามตัวกรอง</p> : (
+          {loading && <p className="text-muted small">กำลังโหลดข้อมูลผู้ใช้...</p>}
+      {error && <Alert variant="danger">{error}</Alert>}
+      {(departmentsError || teamsError) && <Alert variant="danger">โหลดข้อมูลสังกัดไม่สำเร็จ <Button size="sm" variant="outline-danger" onClick={() => { reloadDepartments(); reloadTeams(); }}>ลองใหม่</Button></Alert>}
+      {(departmentsLoading || teamsLoading) && <p className="text-muted small">กำลังโหลดข้อมูลสังกัด...</p>}
+      {!loading && filtered.length === 0 ? <p className="text-muted small mb-0">ไม่พบผู้ใช้ตามตัวกรอง</p> : (
             <div className="user-admin-table" role="table" aria-label="รายชื่อผู้ใช้">
               <div className="user-admin-head" role="row">
                 <span role="columnheader">ผู้ใช้</span>
@@ -377,7 +383,7 @@ export default function UserManagement() {
         </Card.Body>
       </Card>
 
-      {editing && <UserFormModal user={editing.user} onClose={closeForm} />}
+      {editing && <UserFormModal user={editing.user} org={org} actorId={actorId} reload={reload} onClose={closeForm} />}
     </div>
   );
 }

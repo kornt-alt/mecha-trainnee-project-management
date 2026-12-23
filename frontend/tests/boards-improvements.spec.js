@@ -110,14 +110,15 @@ test.describe('Board overview — delete is owner-only and confirmed', () => {
     await expect(page.getByTestId('board-card-two')).toBeVisible();
   });
 
-  test('the canvas cannot delete a board owned by someone else', async ({ page }) => {
+  test('a direct URL to a private board owned by someone else is blocked behind not-found', async ({ page }) => {
+    // Visibility rule (canViewBoard) applies to the canvas route too: someone else's private board is
+    // not reachable at all — a stronger guarantee than the old "canvas opens but delete is disabled".
     await seedBoards(page, [makeBoard({ id: 'theirs', title: 'ของคนอื่น', ownerId: 'emp-008' })]);
     await page.goto(`${BASE}/boards/theirs`);
-    await expect(page.getByTestId('board-canvas')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId('board-delete-btn')).toBeDisabled();
-    // Even forcing a click must not open the confirmation or touch storage.
-    await page.getByTestId('board-delete-btn').click({ force: true });
-    await expect(page.getByTestId('board-delete-modal')).toHaveCount(0);
+    await expect(page.getByTestId('board-not-found')).toBeVisible({ timeout: 15000 });
+    await expect(page.getByTestId('board-canvas')).toHaveCount(0);
+    // The blocked board must not leak its title, and storage stays untouched.
+    await expect(page.locator('.board-not-found-card')).not.toContainText('ของคนอื่น');
     expect((await readBoards(page)).map((b) => b.id)).toEqual(['theirs']);
   });
 });

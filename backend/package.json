@@ -17,6 +17,8 @@
     "user:card": "node scripts/user.js card",
     "user:role": "node scripts/user.js role",
     "user:list": "node scripts/user.js list",
+    "db:migrate": "node db/migrate.js up",
+    "db:reconcile": "node db/migrate.js reconcile"
     "worker:polling": "node scripts/runTelegramPollingWorker.js",
     "db:migrate-test": "node db/migrateTest.js",
     "db:migrate-production": "node db/productionMigrate.js"

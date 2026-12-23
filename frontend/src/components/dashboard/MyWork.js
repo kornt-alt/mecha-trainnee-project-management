@@ -10,6 +10,7 @@ import { taskStatusLabel } from '../../utils/labels';
 import { CircleAlert, ClipboardCheck, ClipboardList } from '../common/Icons';
 import { TaskBlockedBadge } from '../TaskBadges';
 import { toLocalDateKey } from '../../utils/localDate';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 
 const VISIBLE_ITEMS = 4;
 
@@ -31,6 +32,7 @@ export function groupMyTasks(tasks, actorId, now = new Date()) {
   return { assigned, review, due };
 }
 
+function TaskGroup({ id, title, icon, items, emptyText, onOpen, dateFormat }) {
 function TaskGroup({ id, title, icon, items, emptyText, onOpen }) {
   const listRef = useRef(null);
 
@@ -68,7 +70,7 @@ function TaskGroup({ id, title, icon, items, emptyText, onOpen }) {
                 <span className="my-work-item-title">{task.title} <TaskBlockedBadge task={task} /></span>
                 <span className="my-work-item-meta">
                   {task.projectName} · {taskStatusLabel(task.status)}
-                  {task.dueDate && <> · <span className={task.overdue ? 'text-danger fw-semibold' : ''}>{task.overdue ? 'เลยกำหนด ' : 'ส่ง '}{task.dueDate.split('-').reverse().join('/')}</span></>}
+                  {task.dueDate && <> · <span className={task.overdue ? 'text-danger fw-semibold' : ''}>{task.overdue ? 'เลยกำหนด ' : 'ส่ง '}{formatDateDisplay(task.dueDate, dateFormat)}</span></>}
                 </span>
               </button>
             </li>
@@ -81,6 +83,7 @@ function TaskGroup({ id, title, icon, items, emptyText, onOpen }) {
 
 export default function MyWork({ tasks, actorId }) {
   const navigate = useNavigate();
+  const [dateFormat] = useEmployeeDateFormat();
   const { assigned, review, due } = groupMyTasks(tasks, actorId);
   const openTask = (task) => navigate(`/projects/${task.projectId}`, { state: { openTaskId: task.id } });
 
@@ -89,9 +92,9 @@ export default function MyWork({ tasks, actorId }) {
       <Card.Body>
         <h2 className="h5 fw-bold text-ink mb-3">งานของฉัน</h2>
         <div className="my-work-grid">
-          <TaskGroup id="my-work-assigned" title="ที่ฉันรับผิดชอบ" icon={<ClipboardList size={16} />} items={assigned} emptyText="ยังไม่มีงานที่ต้องทำ" onOpen={openTask} />
-          <TaskGroup id="my-work-review" title="รอฉันตรวจ" icon={<ClipboardCheck size={16} />} items={review} emptyText="ไม่มีงานรอตรวจ" onOpen={openTask} />
-          <TaskGroup id="my-work-due" title="ใกล้ / เลยกำหนด" icon={<CircleAlert size={16} />} items={due} emptyText="ไม่มีงานใกล้กำหนดใน 7 วัน" onOpen={openTask} />
+          <TaskGroup id="my-work-assigned" title="ที่ฉันรับผิดชอบ" icon={<ClipboardList size={16} />} items={assigned} emptyText="ยังไม่มีงานที่ต้องทำ" onOpen={openTask} dateFormat={dateFormat} />
+          <TaskGroup id="my-work-review" title="รอฉันตรวจ" icon={<ClipboardCheck size={16} />} items={review} emptyText="ไม่มีงานรอตรวจ" onOpen={openTask} dateFormat={dateFormat} />
+          <TaskGroup id="my-work-due" title="ใกล้ / เลยกำหนด" icon={<CircleAlert size={16} />} items={due} emptyText="ไม่มีงานใกล้กำหนดใน 7 วัน" onOpen={openTask} dateFormat={dateFormat} />
         </div>
       </Card.Body>
     </Card>

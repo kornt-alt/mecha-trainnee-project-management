@@ -77,7 +77,7 @@ for (const vp of VIEWPORTS) {
       await page.waitForTimeout(300);
       await shot(page, vp.name, 'workspace');
 
-      await expect(page.getByTestId('project-boards-count')).toHaveText('2 บอร์ด');
+      await expect(page.getByTestId('project-boards-count')).toHaveText('2');
       await expect(page.getByTestId('project-boards-create')).toBeVisible();
       await expect(page.getByRole('link', { name: 'เปิด Boards' })).toBeVisible();
 

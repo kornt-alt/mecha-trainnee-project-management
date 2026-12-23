@@ -34,88 +34,80 @@ afterEach(() => {
   window.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
 });
 
-function render(component, operations) {
-  const context = {
-    projects: [project], tasks: [], deliverables: [deliverable], actorId: 'owner',
-    access: { canManage: () => true },
-    ...operations,
-  };
-  act(() => root.render(<MockDataContext.Provider value={context}>{component}</MockDataContext.Provider>));
+function render(component) {
+  act(() => root.render(component));
 }
 
-const click = (element) => act(() => element.click());
+const click = async (element) => { await act(async () => { element.click(); await Promise.resolve(); }); };
 const dialog = () => document.querySelector('[role="dialog"]');
 const confirm = () => click(dialog().querySelector('.modal-footer .btn-primary'));
 const alert = () => document.querySelector('[role="alert"]')?.textContent;
 
-function change(element, value) {
+async function change(element, value) {
   const setter = Object.getOwnPropertyDescriptor(Object.getPrototypeOf(element), 'value').set;
-  act(() => {
-    setter.call(element, value);
-    element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true }));
-  });
+  await act(async () => { setter.call(element, value); element.dispatchEvent(new Event(element.tagName === 'SELECT' ? 'change' : 'input', { bubbles: true })); await Promise.resolve(); });
 }
 
-test('closure keeps the confirmation open on rejection and closes it after a successful retry', () => {
+test('closure keeps the confirmation open on rejection and closes it after a successful retry', async () => {
   const updateProject = jest.fn().mockReturnValueOnce(rejection).mockReturnValue(project);
-  render(<ProjectClosure projectId={1} tasks={[{ status: 'completed' }]} deliverables={[]} />, { updateProject });
-  click(container.querySelector('.workspace-closure-actions button'));
-  confirm();
+  render(<ProjectClosure projectId={1} project={{ ...project, requiresDeliverables: false }} actorId="owner" tasks={[{ status: 'completed' }]} deliverables={[]} onUpdateProject={updateProject} />);
+  await click(container.querySelector('.workspace-closure-actions button'));
+  await confirm();
   expect(alert()).toContain(rejection.error);
-  confirm();
+  await confirm();
   expect(dialog()).toBeNull();
   expect(updateProject).toHaveBeenCalledTimes(2);
 });
 
-test('adding a team member preserves the selection on rejection and clears it on success', () => {
+test('adding a team member preserves the selection on rejection and clears it on success', async () => {
   const addProjectMember = jest.fn().mockReturnValueOnce(rejection).mockReturnValue(project);
-  render(<ProjectTeam projectId={1} />, { addProjectMember });
+  render(<ProjectTeam projectId={1} project={{ ...project, teamMemberIds: [] }} employees={[{ id: 'owner', name: 'Owner' }, { id: 'lead', name: 'Lead' }, { id: 'candidate', name: 'Candidate' }]} onAddMember={addProjectMember} canManage />);
   const select = container.querySelector('#workspace-member-select');
   const add = container.querySelector('.workspace-side-form button');
-  change(select, 'candidate');
-  click(add);
+  await change(select, 'candidate');
+  await click(add);
   expect(alert()).toContain(rejection.error);
   expect(select.value).toBe('candidate');
-  click(add);
+  await click(add);
   expect(alert()).toBeUndefined();
   expect(select.value).toBe('');
 });
 
-test('a team lead rejection keeps the reason available for a successful retry', () => {
+test('a team lead rejection keeps the reason available for a successful retry', async () => {
   const assignTeamLeader = jest.fn().mockReturnValueOnce(rejection).mockReturnValue(project);
-  render(<ProjectTeam projectId={1} />, { assignTeamLeader });
-  change(container.querySelector('.workspace-team-heading select'), 'candidate');
+  render(<ProjectTeam projectId={1} project={{ ...project, teamMemberIds: [] }} employees={[{ id: 'owner', name: 'Owner' }, { id: 'lead', name: 'Lead' }, { id: 'candidate', name: 'Candidate' }]} onAssignTeamLead={assignTeamLeader} canManage />);
+  await change(container.querySelector('.workspace-team-heading select'), 'candidate');
   const reason = dialog().querySelector('input');
-  change(reason, 'New project lead');
-  confirm();
+  await change(reason, 'New project lead');
+  await confirm();
   expect(alert()).toContain(rejection.error);
   expect(reason.value).toBe('New project lead');
-  confirm();
+  await confirm();
   expect(dialog()).toBeNull();
-  expect(assignTeamLeader).toHaveBeenLastCalledWith(1, 'candidate', 'New project lead');
+  expect(assignTeamLeader).toHaveBeenLastCalledWith('candidate', 'New project lead');
 });
 
-test('creating a deliverable retains its title on rejection and clears it on success', () => {
+test('creating a deliverable retains its title on rejection and clears it on success', async () => {
   const createDeliverable = jest.fn().mockReturnValueOnce(rejection).mockReturnValue(deliverable);
-  render(<ProjectDeliverables projectId={1} />, { createDeliverable });
+  render(<ProjectDeliverables projectId={1} project={project} deliverables={[]} onCreate={createDeliverable} />);
   const input = container.querySelector('#deliverable-quick-title');
   const add = container.querySelector('.workspace-side-form button');
-  change(input, 'New deliverable');
-  click(add);
+  await change(input, 'New deliverable');
+  await click(add);
   expect(alert()).toContain(rejection.error);
   expect(input.value).toBe('New deliverable');
-  click(add);
+  await click(add);
   expect(alert()).toBeUndefined();
   expect(input.value).toBe('');
 });
 
-test('updating a deliverable shows rejection and clears the error on success', () => {
+test('updating a deliverable shows rejection and clears the error on success', async () => {
   const updateDeliverable = jest.fn().mockReturnValueOnce(rejection).mockReturnValue(deliverable);
-  render(<ProjectDeliverables projectId={1} />, { updateDeliverable });
+  render(<ProjectDeliverables projectId={1} project={project} deliverables={[deliverable]} onUpdate={updateDeliverable} />);
   const toggle = container.querySelector('.workspace-deliverable-row button');
-  click(toggle);
+  await click(toggle);
   expect(alert()).toContain(rejection.error);
-  click(toggle);
+  await click(toggle);
   expect(alert()).toBeUndefined();
   expect(updateDeliverable).toHaveBeenCalledTimes(2);
 });

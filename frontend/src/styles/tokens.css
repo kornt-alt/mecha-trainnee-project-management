@@ -9,11 +9,20 @@
 
 :root {
   --ink: #0B1F3A;
+  --ink-rgb: 11, 31, 58;
   --muted: #5B6B82;
   --blue: #1B4FA0;
   --blue-rgb: 27, 79, 160;
   --blue-hover: #153E7E;
+  --blue-active: #12356B;
   --blue-tint: #EAF0F9;
+  --focus-ring: rgba(var(--blue-rgb), 0.22);
+  --surface-hover: var(--blue-tint);
+  --surface-selected: var(--blue);
+  --surface-selected-ink: #FFFFFF;
+  --table-stripe: rgba(var(--blue-rgb), 0.015);
+  --table-hover: rgba(var(--blue-rgb), 0.06);
+  --shadow-overlay: 0 16px 40px -6px rgba(var(--ink-rgb), 0.14), 0 4px 16px rgba(var(--ink-rgb), 0.06);
   --red: #C42032;
   --red-rgb: 196, 32, 50;
   --red-tint: #FDE8E8;
@@ -121,12 +130,18 @@
   --radius-lg: 12px;
   --font: 'Prompt', system-ui, -apple-system, 'Segoe UI', sans-serif;
   --shadow-subtle: 0 1px 3px rgba(11, 31, 58, 0.05), 0 1px 2px rgba(11, 31, 58, 0.03);
-  --shadow-card: 0 4px 12px rgba(11, 31, 58, 0.05);
+  --shadow-card: 0 4px 12px rgba(var(--ink-rgb), 0.05);
 
   /* ── override ตัวแปรของ bootstrap ให้เข้าธีม ─────────────────────────── */
   --bs-body-font-family: var(--font);
   --bs-body-color: var(--ink);
+  --bs-body-color-rgb: 11, 31, 58;
   --bs-body-bg: var(--paper);
+  --bs-tertiary-bg: var(--paper);
+  --bs-secondary-bg: var(--paper);
+  --bs-card-bg: var(--surface);
+  --bs-modal-bg: var(--surface);
+  --bs-dropdown-bg: var(--surface);
   --bs-primary: var(--blue);
   --bs-primary-rgb: var(--blue-rgb);
   --bs-danger: var(--red);
@@ -136,16 +151,75 @@
   --bs-border-color: var(--line);
   --bs-link-color: var(--blue);
   --bs-link-color-rgb: var(--blue-rgb);
+  --bs-form-control-bg: var(--surface);
+  --bs-form-control-color: var(--ink);
+  --bs-form-control-border-color: var(--line-strong);
+  --bs-form-control-focus-border-color: var(--blue);
+  --bs-form-control-focus-box-shadow: 0 0 0 0.2rem var(--focus-ring);
+}
+
+/* Light themes override semantic application tokens; chart and status palettes remain fixed by design. */
+:root[data-theme='mecha-blue'] {
+  color-scheme: light;
+}
+
+:root[data-theme='mecha-violet'] {
+  color-scheme: light;
+  --ink: #251C35;
+  --ink-rgb: 37, 28, 53;
+  --muted: #655A75;
+  --blue: #6542A6;
+  --blue-rgb: 101, 66, 166;
+  --blue-hover: #503184;
+  --blue-active: #43296F;
+  --blue-tint: #F0EAF8;
+  --focus-ring: rgba(var(--blue-rgb), 0.24);
+  --surface-hover: var(--blue-tint);
+  --surface-selected: var(--blue);
+  --surface-selected-ink: #FFFFFF;
+  --table-stripe: rgba(var(--blue-rgb), 0.02);
+  --table-hover: rgba(var(--blue-rgb), 0.07);
+  --shadow-overlay: 0 16px 40px -6px rgba(var(--ink-rgb), 0.14), 0 4px 16px rgba(var(--ink-rgb), 0.06);
+  --paper: #F5F1FA;
+  --surface: #FDFCFF;
+  --line: #E6E0EF;
+  --line-strong: #D4C9E3;
+  --workspace-bg: #F7F4FB;
+  --workspace-ink: #251C35;
+  --workspace-muted: #655A75;
+  --workspace-secondary-strong: #493D5C;
+  --workspace-hover-bg: #F3EDF9;
+  --workspace-subtle-bg: #FAF8FC;
+  --shadow-subtle: 0 1px 3px rgba(var(--ink-rgb), 0.05), 0 1px 2px rgba(var(--ink-rgb), 0.03);
+  --bs-body-color: var(--ink);
+  --bs-body-color-rgb: 37, 28, 53;
+  --bs-body-bg: var(--paper);
+  --bs-tertiary-bg: var(--paper);
+  --bs-form-control-bg: var(--surface);
+  --bs-form-control-color: var(--ink);
+  --bs-form-control-border-color: var(--line-strong);
+  --bs-form-control-focus-border-color: var(--blue);
+  --bs-form-control-focus-box-shadow: 0 0 0 0.2rem var(--focus-ring);
+  --bs-secondary-color: var(--muted);
+  --bs-secondary-bg: var(--paper);
+  --bs-card-bg: var(--surface);
+  --bs-modal-bg: var(--surface);
+  --bs-dropdown-bg: var(--surface);
+  --bs-primary: var(--blue);
+  --bs-primary-rgb: var(--blue-rgb);
+  --bs-border-color: var(--line);
+  --bs-link-color: var(--blue);
+  --bs-link-color-rgb: var(--blue-rgb);
 }
 
 /* ปุ่มของ bootstrap ใช้ตัวแปรของตัวเองต่อคลาส — ตัวแปร root ข้างบนไม่ไปถึง */
 .btn-primary {
   --bs-btn-bg: var(--blue);
   --bs-btn-border-color: var(--blue);
-  --bs-btn-hover-bg: #163F80;
-  --bs-btn-hover-border-color: #163F80;
-  --bs-btn-active-bg: #12356B;
-  --bs-btn-active-border-color: #12356B;
+  --bs-btn-hover-bg: var(--blue-hover);
+  --bs-btn-hover-border-color: var(--blue-hover);
+  --bs-btn-active-bg: var(--blue-active, #12356B);
+  --bs-btn-active-border-color: var(--blue-active, #12356B);
   --bs-btn-disabled-bg: var(--blue);
   --bs-btn-disabled-border-color: var(--blue);
 }

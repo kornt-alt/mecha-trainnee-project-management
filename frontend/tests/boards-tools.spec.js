@@ -1259,8 +1259,9 @@ test.describe('WP5 Boards responsive controls', () => {
     await expect(sticky).toHaveValue('Sticky X');
     await viewport.focus();
     await page.keyboard.down('Space');
-    await expect(page.locator('.board-dock-btn').nth(1)).toHaveClass(/board-dock-btn-active/);
+    await expect(viewport).toHaveClass(/board-viewport-space-pan/);
     await page.keyboard.up('Space');
+    await expect(viewport).not.toHaveClass(/board-viewport-space-pan/);
     await expect(page.locator('.board-dock-btn').first()).toHaveClass(/board-dock-btn-active/);
   });
 
@@ -1281,11 +1282,11 @@ test.describe('WP5 Boards responsive controls', () => {
 
     await page.keyboard.down('Space');
     try {
-      await expect(pan).toHaveClass(/board-dock-btn-active/);
+      await expect(canvas).toHaveClass(/board-viewport-space-pan/);
       await title.focus();
       await expect(title).toBeFocused();
       await expect(comment).toHaveClass(/board-dock-btn-active/);
-      await expect(pan).not.toHaveClass(/board-dock-btn-active/);
+      await expect(canvas).not.toHaveClass(/board-viewport-space-pan/);
     } finally {
       await page.keyboard.up('Space');
     }

@@ -1,18 +1,17 @@
 // frontend/src/components/project-detail/TaskFormModal.js — ฟอร์มสร้าง / แก้ไขงาน (ใช้ทั้งใน workspace และหน้าตารางงาน)
 //
-// ลดการกรอก (UX-04): เติมผู้รับผิดชอบ / ผู้ตรวจ / กำหนดส่ง / ความสำคัญให้อัตโนมัติ — พิมพ์ชื่องานแล้วกดสร้างได้เลย
+// ลดการกรอก (UX-04): เติมผู้รับผิดชอบ / ผู้ตรวจ / ความสำคัญให้อัตโนมัติ
 // ฟิลด์ที่ใช้นาน ๆ ครั้ง (หมวดหมู่ ประโยชน์ ป้าย ไฟล์แนบ) พับไว้ใต้ "ตัวเลือกเพิ่มเติม"
 // ไม่มีช่องชั่วโมงแล้ว — Workload วัดจากงานค้าง (utils/workload.js) · ผู้ตรวจเลือก "ตรวจเอง" ได้ (ผู้ตรวจ = ผู้รับผิดชอบ)
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Form, Modal } from 'react-bootstrap';
-import { currentEmployees } from '../../data/employeeStore';
-import { useMockData } from '../../context/MockDataContext';
+import { useLoginSession } from '../../utils/session';
 import { WORKSPACE_LABEL_PALETTE } from '../TaskBadges';
 import { PRIORITY_OPTIONS, TASK_SIZE_HINTS, TASK_SIZE_LABELS } from '../../utils/labels';
 import { attachmentService } from '../../utils/attachmentService';
 import { today } from '../../utils/projectTrackingUtils';
 
-import { ChecklistDestination, ChecklistGroups, moveToChecklistGroup, swapChecklistEntries } from './ChecklistGroups';
+import { ChecklistGroups, moveToChecklistGroup, swapChecklistEntries } from './ChecklistGroups';
 
 const CHECKLIST_TEMPLATES = {
   development: ['วิเคราะห์ความต้องการ', 'พัฒนาตามแบบ', 'ทดสอบด้วยตนเอง', 'ตรวจสอบก่อนส่งตรวจ'],
@@ -25,13 +24,13 @@ const PRIORITIES = PRIORITY_OPTIONS.map((option) => ({ value: option.key, label:
 
 const memberIdsOf = (project) => new Set([...(project?.teamMemberIds || []).map(String), String(project?.managerId || ''), String(project?.teamLeadId || '')].filter(Boolean));
 
-// ค่าเริ่มต้นตอนสร้างงาน: ผู้รับผิดชอบ = ตัวเอง (ถ้าเป็นสมาชิก) · ผู้ตรวจ = Team Lead (ชนกับผู้รับผิดชอบ → Owner) · กำหนดส่ง = วันส่งโปรเจกต์
+// ค่าเริ่มต้นตอนสร้างงาน: ผู้รับผิดชอบ = ตัวเอง (ถ้าเป็นสมาชิก) · ผู้ตรวจ = Team Lead (ชนกับผู้รับผิดชอบ → Owner)
 const defaultPeopleFor = (project, actorId) => {
-  if (!project) return { assigneeId: '', reviewerId: '', dueDate: '' };
+  if (!project) return { assigneeId: '', reviewerId: '' };
   const memberIds = memberIdsOf(project);
   const assigneeId = memberIds.has(String(actorId)) ? String(actorId) : '';
   const reviewerCandidates = [project.teamLeadId, project.managerId].map((id) => String(id || '')).filter((id) => id && memberIds.has(id) && id !== assigneeId);
-  return { assigneeId, reviewerId: reviewerCandidates[0] || '', dueDate: project.dueDate || '' };
+  return { assigneeId, reviewerId: reviewerCandidates[0] || '' };
 };
 
 const makeChecklistItem = (title, actorId, ownerId) => ({
@@ -44,9 +43,10 @@ const makeChecklistItem = (title, actorId, ownerId) => ({
   updatedAt: new Date().toISOString(),
 });
 
-export default function TaskFormModal({ project: initialProject, task, projects: projectOptions, workspaceMode = false, onClose, onSave }) {
-  const { projects, actorId, labels, createLabel, access } = useMockData();
-  const availableProjects = projectOptions || projects;
+export default function TaskFormModal({ project: initialProject, task, projects: projectOptions, workspaceMode = false, onClose, onSave, employees = [], labels = [], onCreateLabel }) {
+  const session = useLoginSession();
+  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
+  const availableProjects = projectOptions || (initialProject ? [initialProject] : []);
   const [projectId, setProjectId] = useState(String(initialProject?.id ?? task?.projectId ?? ''));
   const project = initialProject || availableProjects.find((item) => String(item.id) === projectId);
   const [form, setForm] = useState(() => {
@@ -62,7 +62,7 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     reviewerId: task?.reviewerId || defaults.reviewerId || '',
     collaborators: (task?.collaborators || []).map(String),
     startDate: task ? (task.startDate ?? '') : today(),
-    dueDate: task?.dueDate || defaults.dueDate || '',
+    dueDate: task?.dueDate ?? '',
     benefitDetails: task?.benefitDetails || '',
     labelIds: (task?.labelIds || []).map(String),
     attachments: (task?.attachments || []).map((item) => ({ ...item })),
@@ -70,8 +70,6 @@ export default function TaskFormModal({ project: initialProject, task, projects:
   });
   const [checklist, setChecklist] = useState(() => (task?.checklist || []).map((item) => ({ ...item })));
   const [groups, setGroups] = useState(() => task?.checklistGroups || []);
-  const [destination, setDestination] = useState('');
-  const [checklistTitle, setChecklistTitle] = useState('');
   const [labelName, setLabelName] = useState('');
   const [error, setError] = useState('');
   const members = useMemo(() => {
@@ -79,8 +77,8 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     const ids = memberIdsOf(project);
     // บัญชีที่ปิดแล้วไม่ขึ้นให้เลือก — ยกเว้นคนที่งานนี้ใช้อยู่ (แก้งานเดิมได้โดยค่าไม่หาย)
     const keep = new Set([task?.assigneeId, task?.reviewerId, ...(task?.collaborators || [])].filter(Boolean).map(String));
-    return currentEmployees().filter((employee) => ids.has(String(employee.id)) && (employee.isActive !== false || keep.has(String(employee.id))));
-  }, [project, task]);
+    return employees.filter((employee) => ids.has(String(employee.id)) && (employee.isActive !== false || keep.has(String(employee.id))));
+  }, [employees, project, task]);
   // แก้ไขงานที่มีข้อมูลเสริมอยู่แล้ว → เปิด "ตัวเลือกเพิ่มเติม" ไว้ให้เห็นเลย
   const hasExtras = Boolean(task && (task.category || task.benefitDetails || (task.labelIds || []).length || (task.attachments || []).length));
 
@@ -93,10 +91,10 @@ export default function TaskFormModal({ project: initialProject, task, projects:
   const projectOwner = project?.managerId;
 
   const set = (key) => (event) => setForm((previous) => ({ ...previous, [key]: event.target.value }));
-  const canManageChecklistItem = (item) => !task || String(actorId) === String(projectOwner) || Boolean(project && access.ownsByScope(project))
+  const canManageChecklistItem = (item) => !task || String(actorId) === String(projectOwner) || String(actorId) === String(project?.teamLeadId)
     || String(item.ownerId || item.createdBy) === String(actorId);
   const canManageGroups = !task || (!['pending_review', 'completed'].includes(task.status)
-    && (String(actorId) === String(projectOwner) || Boolean(project && access.ownsByScope(project))));
+    && (String(actorId) === String(projectOwner) || String(actorId) === String(project?.teamLeadId)));
   const needsUngrouping = (item) => {
     const original = task?.checklist?.find(({ id }) => id === item.id);
     return original?.groupId && !groups.some(({ id }) => id === original.groupId);
@@ -111,13 +109,12 @@ export default function TaskFormModal({ project: initialProject, task, projects:
           ? moveToChecklistGroup(item, '') : item
       ));
     });
-    setDestination((current) => current === groupId ? '' : current);
   };
-  const addChecklist = (title = checklistTitle) => {
+  const addChecklist = (title, groupId) => {
     const cleanTitle = title.trim();
     if (!cleanTitle) return;
-    setChecklist((items) => [...items, moveToChecklistGroup(makeChecklistItem(cleanTitle, actorId, actorId), destination)]);
-    setChecklistTitle('');
+    setChecklist((items) => [...items, moveToChecklistGroup(makeChecklistItem(cleanTitle, actorId, actorId), groupId)]);
+    return true;
   };
   const moveChecklistItem = (index, offset) => {
     const targetIndex = index + offset;
@@ -255,10 +252,10 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     );
   };
   // สร้างป้ายใหม่บรรทัดเดียว — สีวนตามจานสีอัตโนมัติ ไม่ต้องเลือกเอง แล้วติ๊กให้งานนี้ทันที
-  const addLabel = () => {
+  const addLabel = async () => {
     const name = labelName.trim();
     if (!name) return;
-    const label = createLabel({ name, color: LABEL_PALETTE[labels.length % LABEL_PALETTE.length] });
+    const label = await onCreateLabel?.({ name, color: LABEL_PALETTE[labels.length % LABEL_PALETTE.length] });
     if (!label) return;
     setForm((previous) => ({ ...previous, labelIds: [...new Set([...previous.labelIds, String(label.id)])] }));
     setLabelName('');
@@ -327,14 +324,19 @@ export default function TaskFormModal({ project: initialProject, task, projects:
             <div className="workspace-task-modal-column workspace-task-modal-left">
           <Form.Group className="workspace-modal-title-field"><Form.Label htmlFor="workspace-task-title">ชื่องาน <span aria-hidden="true">*</span></Form.Label><Form.Control id="workspace-task-title" value={form.title} onChange={set('title')} maxLength={200} placeholder="เช่น พัฒนาหน้าสรุปยอดผลิต" required /></Form.Group>
           <Form.Group className="workspace-modal-description-field"><Form.Label htmlFor="workspace-task-description">รายละเอียดงาน</Form.Label><Form.Control id="workspace-task-description" as="textarea" rows={4} value={form.description} onChange={set('description')} placeholder="อธิบายสิ่งที่ต้องทำ ขอบเขต และผลลัพธ์ที่คาดหวัง..." /></Form.Group>
-              <section className="workspace-checklist-builder"><div className="workspace-task-section-heading"><span className="workspace-task-checklist-title"><span className="workspace-task-checklist-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#0F766E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6h11M9 12h11M9 18h11" /><path d="M3.5 6l1.3 1.3L7 5M3.5 12l1.3 1.3L7 11M3.5 18l1.3 1.3L7 17" /></svg></span><span>เช็กลิสต์ <span className="workspace-task-checklist-count">· {checklist.length} รายการ</span></span></span>{checklist.length > 0 && <button type="button" className="workspace-task-checklist-clear" onClick={() => setChecklist((items) => items.filter((item) => !canManageChecklistItem(item) || needsUngrouping(item)))}>ล้างทั้งหมด</button>}</div><div className="workspace-checklist-template-actions">{Object.entries(CHECKLIST_TEMPLATES).map(([key, titles]) => <Button key={key} type="button" size="sm" variant="outline-secondary" onClick={() => setChecklist((items) => [...items, ...titles.filter((title) => !items.some((item) => item.title === title)).map((title) => makeChecklistItem(title, actorId, actorId))])}>{key === 'development' ? '+ พัฒนา' : key === 'testing' ? '+ ทดสอบ' : '+ เอกสาร'}</Button>)}</div>{checklist.length === 0 && <div className="workspace-task-checklist-empty">ยังไม่มีรายการ · พิมพ์ด้านล่างหรือเลือกเทมเพลต</div>}<ChecklistGroups groups={groups} items={checklist}
-                onCreate={canManageGroups ? (group) => { setGroups((entries) => [...entries, group]); return true; } : undefined}
+              <section className="workspace-checklist-builder"><div className="workspace-task-section-heading"><span className="workspace-task-checklist-title"><span className="workspace-task-checklist-icon" aria-hidden="true"><svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="#0F766E" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 6h11M9 12h11M9 18h11" /><path d="M3.5 6l1.3 1.3L7 5M3.5 12l1.3 1.3L7 11M3.5 18l1.3 1.3L7 17" /></svg></span><span>เช็กลิสต์ <span className="workspace-task-checklist-count">· {checklist.length} รายการ</span></span></span>{checklist.length > 0 && <button type="button" className="workspace-task-checklist-clear" onClick={() => setChecklist((items) => items.filter((item) => !canManageChecklistItem(item) || needsUngrouping(item)))}>ล้างทั้งหมด</button>}</div><div className="workspace-checklist-template-actions">{Object.entries(CHECKLIST_TEMPLATES).map(([key, titles]) => <Button key={key} type="button" size="sm" variant="outline-secondary" disabled={!groups.length} title={groups.length ? `เพิ่มในกลุ่ม ${groups[0].title}` : 'สร้างกลุ่มก่อนเพิ่มรายการ'} onClick={() => setChecklist((items) => [...items, ...titles.filter((title) => !items.some((item) => item.title === title)).map((title) => moveToChecklistGroup(makeChecklistItem(title, actorId, actorId), groups[0].id))])}>{key === 'development' ? '+ พัฒนา' : key === 'testing' ? '+ ทดสอบ' : '+ เอกสาร'}</Button>)}</div><ChecklistGroups groups={groups} items={checklist} onAdd={addChecklist}
+                onCreate={canManageGroups ? (group) => {
+                  if (!groups.length && !task?.checklistGroups?.length) {
+                    setChecklist((items) => items.map((item) => item.groupId ? item : moveToChecklistGroup(item, group.id)));
+                  }
+                  setGroups((entries) => [...entries, group]);
+                  return true;
+                } : undefined}
                 onRename={canManageGroups ? (id, title) => setGroups((entries) => entries.map((group) => group.id === id ? { ...group, title } : group)) : undefined}
                 onReorder={canManageGroups ? (group, neighbor) => setGroups((entries) => swapChecklistEntries(entries, group, neighbor)) : undefined}
                 onDelete={canManageGroups ? deleteGroup : undefined}
-                renderItems={(entries) => <div className="workspace-checklist-builder-list">{entries.map((item, index) => <div className="workspace-checklist-builder-row" key={item.id}><span className="workspace-task-checklist-item-title">{item.title}</span>{canManageChecklistItem(item) && !needsUngrouping(item) && <ChecklistDestination groups={groups} value={item.groupId} label={`ย้ายรายการ ${item.title}`} onChange={(id) => setChecklist((items) => items.map((entry) => entry.id === item.id ? moveToChecklistGroup(entry, id) : entry))} />}<Button type="button" aria-label={`เลื่อน ${item.title} ขึ้น`} disabled={index === 0 || !canManageChecklistItem(item) || !canManageChecklistItem(entries[index - 1])} onClick={() => moveChecklistItem(checklist.indexOf(item), checklist.indexOf(entries[index - 1]) - checklist.indexOf(item))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></Button><Button type="button" aria-label={`เลื่อน ${item.title} ลง`} disabled={index === entries.length - 1 || !canManageChecklistItem(item) || !canManageChecklistItem(entries[index + 1])} onClick={() => moveChecklistItem(checklist.indexOf(item), checklist.indexOf(entries[index + 1]) - checklist.indexOf(item))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></Button><Button type="button" aria-label={`ลบ ${item.title}`} disabled={!canManageChecklistItem(item) || needsUngrouping(item)} onClick={() => setChecklist((items) => items.filter((entry) => entry.id !== item.id))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5" /></svg></Button></div>)}</div>} />
-                <ChecklistDestination groups={groups} value={destination} onChange={setDestination} label="กลุ่มสำหรับรายการใหม่" />
-                <div className="workspace-inline-form"><label className="workspace-visually-hidden" htmlFor="workspace-task-checklist-new">เพิ่มรายการเช็กลิสต์</label><Form.Control id="workspace-task-checklist-new" aria-label="รายการ Checklist ใหม่" value={checklistTitle} onChange={(event) => setChecklistTitle(event.target.value)} onKeyDown={(event) => { if (event.key === 'Enter') { event.preventDefault(); addChecklist(); } }} placeholder="พิมพ์รายการย่อย แล้วกด Enter หรือ + เพิ่ม" /><Button type="button" disabled={!checklistTitle.trim()} onClick={() => addChecklist()}>+ เพิ่ม</Button></div><Form.Text>รายการทั้งหมดจะมอบหมายให้ผู้รับผิดชอบหลักเป็นเจ้าของ แก้ไขเพิ่มได้ภายหลังจากหน้ารายละเอียดงาน</Form.Text></section>
+                renderItems={(entries) => <div className="workspace-checklist-builder-list">{entries.map((item, index) => <div className="workspace-checklist-builder-row" key={item.id}><Form.Check className="workspace-task-checklist-item-title" id={`builder-check-${item.id}`} label={item.title} checked={Boolean(item.completed)} disabled /><Button type="button" aria-label={`เลื่อน ${item.title} ขึ้น`} disabled={index === 0 || !canManageChecklistItem(item) || !canManageChecklistItem(entries[index - 1])} onClick={() => moveChecklistItem(checklist.indexOf(item), checklist.indexOf(entries[index - 1]) - checklist.indexOf(item))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 15l6-6 6 6" /></svg></Button><Button type="button" aria-label={`เลื่อน ${item.title} ลง`} disabled={index === entries.length - 1 || !canManageChecklistItem(item) || !canManageChecklistItem(entries[index + 1])} onClick={() => moveChecklistItem(checklist.indexOf(item), checklist.indexOf(entries[index + 1]) - checklist.indexOf(item))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg></Button><Button type="button" aria-label={`ลบ ${item.title}`} disabled={!canManageChecklistItem(item) || needsUngrouping(item)} onClick={() => setChecklist((items) => items.filter((entry) => entry.id !== item.id))}><svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true"><path d="M4 7h16M9 7V4.5h6V7M6.5 7l1 12.5h9l1-12.5" /></svg></Button></div>)}</div>} />
+                <Form.Text>รายการทั้งหมดจะมอบหมายให้ผู้รับผิดชอบหลักเป็นเจ้าของ แก้ไขเพิ่มได้ภายหลังจากหน้ารายละเอียดงาน</Form.Text></section>
             </div>
             <div className="workspace-task-modal-column workspace-task-modal-right">
           <Form.Group className="workspace-modal-start-field"><Form.Label htmlFor="workspace-task-start">วันที่เริ่ม</Form.Label><Form.Control id="workspace-task-start" type="date" value={form.startDate} onChange={set('startDate')} /></Form.Group>

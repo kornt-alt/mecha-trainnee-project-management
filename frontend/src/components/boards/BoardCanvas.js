@@ -8,14 +8,15 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMockData } from '../../context/MockDataContext';
 import {
-  createBlankBoard, createObjectId, deleteBoardByIdForActor, isOwnedByActor, loadBoards, normalizeBoardId,
-  resolveBoardProject, saveBoards, touchBoard,
+  canEditBoard, canViewBoard, createBlankBoard, createObjectId, isOwnedByActor, loadBoards, normalizeBoardId,
+  resolveBoardProject, touchBoard, updateStoredBoard, addStoredBoard, removeStoredBoard,
 } from '../../utils/boardStore';
 import {
   BOARD_ORIGIN_STATE_KEY, boardExitLabel, readBoardOrigin, resolveBoardDeleteDestination, resolveBoardExit,
 } from '../../utils/boardNavigation';
 import { DEFAULT_PEN_COLOR, DEFAULT_PEN_STYLE, DEFAULT_PEN_WIDTH, MAX_PEN_WIDTH, MIN_PEN_WIDTH, MIN_DRAWING_SIZE, PEN_STYLES, PEN_STYLE_ORDER, PEN_WIDTH_STEP, STICKY_COLORS, STICKY_COLOR_ORDER, clampPenWidth, defaultStickySize, normalizePenColor, penDashArray, penRenderWidth, resolvePenStyle } from './boardTypes';
 import { SMOOTHING_DEFAULT, smoothPoints, toStrokePath } from './strokeSmoothing';
+import { recognizeHeldShape } from './shapeRecognition';
 import {
   CONNECTOR_KIND_ORDER, CONNECTOR_KINDS, CONNECTOR_LIBRARY_LABEL, SHAPE_LIBRARY_CATEGORIES,
   connectorDash, connectorPath, connectorPoints, defaultShapeSize, resolveConnectorKind, shapeLabel, shapePath,
@@ -48,6 +49,128 @@ function screenToWorld(panX, panY, scale, viewportRect, cx, cy) {
   return { x: (cx - viewportRect.left - panX) / scale, y: (cy - viewportRect.top - panY) / scale };
 }
 
+function distanceSquaredToSegment(point, start, end) {
+  const dx = end[0] - start[0]; const dy = end[1] - start[1];
+  const lengthSquared = dx * dx + dy * dy;
+  if (!lengthSquared) return (point[0] - start[0]) ** 2 + (point[1] - start[1]) ** 2;
+  const t = Math.max(0, Math.min(1, ((point[0] - start[0]) * dx + (point[1] - start[1]) * dy) / lengthSquared));
+  return (point[0] - start[0] - t * dx) ** 2 + (point[1] - start[1] - t * dy) ** 2;
+}
+
+function segmentDistanceSquared(a, b, c, d) {
+  const cross = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  const onSegment = (p, q, r) => q[0] >= Math.min(p[0], r[0]) - 1e-9 && q[0] <= Math.max(p[0], r[0]) + 1e-9
+    && q[1] >= Math.min(p[1], r[1]) - 1e-9 && q[1] <= Math.max(p[1], r[1]) + 1e-9;
+  const abc = cross(a, b, c); const abd = cross(a, b, d); const cda = cross(c, d, a); const cdb = cross(c, d, b);
+  const intersects = (abc * abd < 0 && cda * cdb < 0)
+    || (Math.abs(abc) < 1e-9 && onSegment(a, c, b))
+    || (Math.abs(abd) < 1e-9 && onSegment(a, d, b))
+    || (Math.abs(cda) < 1e-9 && onSegment(c, a, d))
+    || (Math.abs(cdb) < 1e-9 && onSegment(c, b, d));
+  if (intersects) return 0;
+  return Math.min(distanceSquaredToSegment(a, c, d), distanceSquaredToSegment(b, c, d), distanceSquaredToSegment(c, a, b), distanceSquaredToSegment(d, a, b));
+}
+
+function parseDrawingPoints(item) {
+  if (Array.isArray(item.points) && item.points.length) return item.points.map((point) => [Number(point[0]), Number(point[1])]);
+  const tokens = String(item.path || '').match(/[ML]\s*[-+\d.eE]+\s+[-+\d.eE]+/g) || [];
+  return tokens.map((token) => {
+    const [, x, y] = token.match(/[ML]\s*([-+\d.eE]+)\s+([-+\d.eE]+)/);
+    return [item.x + Number(x), item.y + Number(y)];
+  });
+}
+
+function splitStroke(item, eraserStart, eraserEnd, radius) {
+  const points = parseDrawingPoints(item);
+  if (!points.length) return { hit: false, pieces: [item] };
+  const hitRadius = radius + Math.max(0, Number(item.strokeWidth) || 0) / 2;
+  const hitRadiusSquared = hitRadius * hitRadius;
+  const hit = points.length === 1
+    ? distanceSquaredToSegment(points[0], eraserStart, eraserEnd) <= hitRadiusSquared
+    : points.slice(1).some((point, index) => segmentDistanceSquared(points[index], point, eraserStart, eraserEnd) <= hitRadiusSquared);
+  if (!hit) return { hit: false, pieces: [item] };
+
+  // Clip each rendered line segment against the swept eraser capsule, retaining the
+  // untouched portions rather than dropping an entire segment on any contact.
+  const runs = [];
+  let run = [];
+  const append = (point) => {
+    if (!run.length || Math.hypot(run[run.length - 1][0] - point[0], run[run.length - 1][1] - point[1]) > 0.001) run.push(point);
+  };
+  const flush = () => { if (run.length) runs.push(run); run = []; };
+  const pointAt = (a, b, t) => [a[0] + (b[0] - a[0]) * t, a[1] + (b[1] - a[1]) * t];
+  const distanceAt = (a, b, t) => distanceSquaredToSegment(pointAt(a, b, t), eraserStart, eraserEnd);
+  const outsideIntervals = (a, b) => {
+    let lo = 0; let hi = 1;
+    for (let step = 0; step < 36; step += 1) {
+      const m1 = lo + (hi - lo) / 3; const m2 = hi - (hi - lo) / 3;
+      if (distanceAt(a, b, m1) <= distanceAt(a, b, m2)) hi = m2; else lo = m1;
+    }
+    const minimum = (lo + hi) / 2;
+    if (distanceAt(a, b, minimum) > hitRadiusSquared) return [[0, 1]];
+    let left = 0; let right = minimum;
+    for (let step = 0; step < 36; step += 1) {
+      const mid = (left + right) / 2;
+      if (distanceAt(a, b, mid) <= hitRadiusSquared) right = mid; else left = mid;
+    }
+    const entry = right;
+    left = minimum; right = 1;
+    for (let step = 0; step < 36; step += 1) {
+      const mid = (left + right) / 2;
+      if (distanceAt(a, b, mid) <= hitRadiusSquared) left = mid; else right = mid;
+    }
+    return [[0, entry], [right, 1]].filter(([from, to]) => to - from > 1e-6);
+  };
+  if (points.length === 1) flush();
+  else points.slice(1).forEach((end, index) => {
+    const start = points[index];
+    const intervals = outsideIntervals(start, end);
+    if (intervals.length === 1 && intervals[0][0] === 0 && intervals[0][1] === 1) {
+      append(start); append(end);
+    } else {
+      if (intervals[0] && intervals[0][0] === 0) { append(start); append(pointAt(start, end, intervals[0][1])); }
+      flush();
+      const last = intervals[intervals.length - 1];
+      if (last && last[1] === 1) { append(pointAt(start, end, last[0])); append(end); }
+      else flush();
+    }
+  });
+  flush();
+  const padding = Math.ceil((Number(item.strokeWidth) || 1) / 2) + 2;
+  const pieces = runs.map((runPoints, index) => {
+    const minX = Math.min(...runPoints.map((point) => point[0]));
+    const minY = Math.min(...runPoints.map((point) => point[1]));
+    const maxX = Math.max(...runPoints.map((point) => point[0]));
+    const maxY = Math.max(...runPoints.map((point) => point[1]));
+    const piecePoints = runPoints.map(([px, py]) => [px, py]);
+    return {
+      ...item,
+      id: index === 0 ? item.id : genId('obj'),
+      x: minX - padding, y: minY - padding,
+      width: Math.max(MIN_DRAWING_SIZE, maxX - minX + padding * 2),
+      height: Math.max(MIN_DRAWING_SIZE, maxY - minY + padding * 2),
+      points: piecePoints,
+      path: toStrokePath(piecePoints, -minX + padding, -minY + padding),
+    };
+  });
+  return { hit: true, pieces };
+}
+
+export function eraseStrokesAtPoint(items = [], x, y, options = {}) {
+  const { radius = 12, wholeObject = false, prevX = x, prevY = y } = typeof options === 'number' ? { radius: options } : options;
+  let changed = false;
+  const nextItems = [];
+  const start = [prevX, prevY]; const end = [x, y];
+  items.forEach((item) => {
+    if (item.type !== 'drawing') { nextItems.push(item); return; }
+    const result = splitStroke(item, start, end, radius);
+    if (!result.hit) { nextItems.push(item); return; }
+    changed = true;
+    nextItems.push(...(wholeObject ? [] : result.pieces));
+  });
+  return { changed, items: nextItems };
+}
+
 export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   // ── Component state ──────────────────────────────────────────────────────────
@@ -61,8 +184,21 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   const boardRef = useRef(null);
   const boardsRef = useRef([]);
   const [boards, setBoards] = useState([]);
-  const [board, setBoard] = useState(null);
+  const [board, setBoardState] = useState(null);
   const boardStateRef = useRef(null);
+  const lastSavedBoardRef = useRef(null);
+  const actorIdRef = useRef(actorId);
+  actorIdRef.current = actorId;
+  // All board state transitions after loading pass through this permission boundary.
+  const setBoard = useCallback((next) => {
+    const current = boardStateRef.current;
+    if (current && !canEditBoard(current, actorIdRef.current)) return;
+    const value = typeof next === 'function' ? next(current) : next;
+    boardStateRef.current = value;
+    setBoardState(value);
+  }, []);
+  const canEditCurrentBoard = canEditBoard(board, actorId);
+  const canManageCurrentBoard = isOwnedByActor(board, actorId);
   const loadedBoardIdRef = useRef(null);
   useEffect(() => { boardStateRef.current = board; }, [board]);
   useEffect(() => { boardsRef.current = boards; }, [boards]);
@@ -79,7 +215,21 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // pointerup even when the release happens outside the viewport.
   const [spaceDragging, setSpaceDragging] = useState(false);
   const [isPanning, setIsPanning] = useState(false);
+  const [eraserCursor, setEraserCursor] = useState(null);
   const [openFlyout, setOpenFlyout] = useState(null);
+
+  const activateTool = useCallback((tool) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current) && !['select', 'pan'].includes(tool)) return;
+    setCurrentTool(tool);
+    setOpenFlyout(null);
+    if (tool !== 'eraser') setEraserCursor(null);
+  }, []);
+
+  const openToolFlyout = useCallback((flyout) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    setOpenFlyout(flyout);
+    setCurrentTool(flyout === 'draw' ? 'draw' : 'select');
+  }, []);
   // Shape-library categories are expanded by default. Collapsing one is only a view preference — it
   // never changes which tools exist, and it resets when the picker is closed and reopened.
   const [collapsedLibraryGroups, setCollapsedLibraryGroups] = useState(new Set());
@@ -118,6 +268,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   const [minimapVisible, setMinimapVisible] = useState(false);
   const [navDropdownOpen, setNavDropdownOpen] = useState(false);
   const [boardTitleEdit, setBoardTitleEdit] = useState('');
+  const [saveError, setSaveError] = useState('');
 
   const [projectLinkModalOpen, setProjectLinkModalOpen] = useState(false);
   const [projectLinkInput, setProjectLinkInput] = useState('');
@@ -148,6 +299,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // Text typed into a sticky/text item is saved on a debounce; leaving the board must flush it first
   // or the last keystrokes are lost.
   const pendingTextSaveRef = useRef(null);
+  const [textDraft, setTextDraft] = useState(null);
 
   // ── Load board / initialization ─────────────────────────────────────────────
   useEffect(() => {
@@ -167,18 +319,27 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (!requestedId) {
       // A URL without a usable id cannot identify a single board. Previously this silently fell back
       // to the first stored board, which both mislabelled the URL and risked editing the wrong board.
-      setBoard(null);
+      boardStateRef.current = null;
+      setBoardState(null);
       loadedBoardIdRef.current = null;
       setNotFound(true);
       return;
     }
     const found = all.find((b) => normalizeBoardId(b.id) === requestedId) || null;
-    if (!found) { setBoard(null); loadedBoardIdRef.current = null; setNotFound(true); return; }
+    // A direct URL must pass the same visibility rule as the overview / project panel (canViewBoard):
+    // a private board owned by someone else — and not listing this actor as a collaborator — resolves
+    // to "not found" instead of opening. Owner, listed collaborator, and public boards still load.
+    // Storage is never touched on the blocked path, so the board is not exposed or rewritten.
+    if (!found || !canViewBoard(found, actorId)) { boardStateRef.current = null; setBoardState(null); loadedBoardIdRef.current = null; setNotFound(true); return; }
     setNotFound(false);
     // Only re-hydrate transient canvas state when opening a (different) board,
     // not when the same board is saved back during editing.
     if (loadedBoardIdRef.current === found.id) return;
     loadedBoardIdRef.current = found.id;
+    clearTimeout(textSaveTimer.current);
+    textSaveTimer.current = null;
+    pendingTextSaveRef.current = null;
+    setTextDraft(null);
     const normalized = {
       ...found,
       items: Array.isArray(found.items) ? found.items : [],
@@ -189,7 +350,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       collaborators: Array.isArray(found.collaborators) ? found.collaborators : [],
       updatedAt: new Date().toISOString(),
     };
-    setBoard(normalized);
+    boardStateRef.current = normalized;
+    setBoardState(normalized);
+    lastSavedBoardRef.current = cloneDeep(normalized);
+    setSaveError('');
     setBoardTitleEdit(found.title);
     setPanX(found.viewport?.panX ?? 0);
     setPanY(found.viewport?.panY ?? 0);
@@ -210,7 +374,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setOpenFlyout(null);
     setCurrentTool('select');
     setConnectorFromId(null);
-  }, [boardId]);
+  }, [boardId, actorId]);
 
   // ── History (undo/redo) ─────────────────────────────────────────────────────
   // A snapshot is the serialised canvas content; selection, viewport and view state are deliberately
@@ -225,6 +389,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // only if it actually moved. Capturing at pointerdown is what makes the pre-move state recoverable;
   // pushing on release keeps a plain click from adding a no-op undo step.
   const pendingHistoryRef = useRef(null);
+  // Content handlers stage the pre-mutation snapshot and transient UI state until storage confirms.
+  const pendingMutationRef = useRef(null);
 
   const pushHistorySnapshot = useCallback((snap) => {
     if (!snap) return;
@@ -235,8 +401,15 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, []);
 
   const recordHistory = useCallback(() => {
-    pushHistorySnapshot(snapshotBoard(boardStateRef.current));
-  }, [pushHistorySnapshot, snapshotBoard]);
+    pendingMutationRef.current = {
+      snapshot: snapshotBoard(boardStateRef.current),
+      selectedIds: new Set(selectedIds),
+      currentTool,
+      openFlyout,
+      activeNoteColor,
+      zCounter: zCounterRef.current,
+    };
+  }, [snapshotBoard, selectedIds, currentTool, openFlyout, activeNoteColor]);
 
   // Sticky/text editors save on a debounce. Ctrl+Z must cancel that pending write, otherwise the
   // timer fires after the undo and silently re-applies the text that was just undone.
@@ -251,32 +424,59 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // NOT reset transient canvas state (viewport/selection/history are untouched).
   const saveCurrentBoard = useCallback((nextBoard) => {
     const b = nextBoard || boardStateRef.current;
-    if (!b) return;
-    setBoards((prev) => {
-      const next = prev.map((bb) => (bb.id === b.id ? b : bb));
-      saveBoards(next);
-      return next;
-    });
-  }, []);
+    if (!b || !canEditBoard(boardStateRef.current || b, actorId)) return false;
+    const result = updateStoredBoard(b);
+    const pendingMutation = pendingMutationRef.current;
+    pendingMutationRef.current = null;
+    if (!result.ok) {
+      if (lastSavedBoardRef.current) setBoard(cloneDeep(lastSavedBoardRef.current));
+      if (pendingMutation) {
+        setSelectedIds(pendingMutation.selectedIds);
+        setCurrentTool(pendingMutation.currentTool);
+        setOpenFlyout(pendingMutation.openFlyout);
+        setActiveNoteColor(pendingMutation.activeNoteColor);
+        zCounterRef.current = pendingMutation.zCounter;
+      }
+      setSaveError('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง');
+      return false;
+    }
+    setBoards(result.boards);
+    lastSavedBoardRef.current = cloneDeep(b);
+    if (pendingMutation?.snapshot) pushHistorySnapshot(pendingMutation.snapshot);
+    setSaveError('');
+    return true;
+  }, [actorId, setBoard, pushHistorySnapshot]);
 
   // Commit a fully-formed next board: updates React state and persists to localStorage.
   const commitBoard = useCallback((nextBoard) => {
-    if (!nextBoard) return;
+    if (!nextBoard || !canEditBoard(boardStateRef.current, actorId)) return false;
+    if (!saveCurrentBoard(nextBoard)) {
+      // Some legacy creation handlers optimistically preview nextBoard before reaching this
+      // commit. Roll that preview back when persistence fails.
+      if (lastSavedBoardRef.current) setBoard(cloneDeep(lastSavedBoardRef.current));
+      setSaveError('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง');
+      return false;
+    }
     setBoard(nextBoard);
-    saveCurrentBoard(nextBoard);
-  }, [saveCurrentBoard]);
+    return true;
+  }, [saveCurrentBoard, actorId, setBoard]);
 
   // Flush a debounced text edit (sticky/text input) and drop the pending timer. Leaving the board must
   // call this first, otherwise text typed in the last 500ms is silently discarded.
   const flushTextSave = useCallback(() => {
     clearTimeout(textSaveTimer.current);
     const pending = pendingTextSaveRef.current;
-    pendingTextSaveRef.current = null;
-    if (!pending) return;
-    // Rebuild from the latest board so a newer structural change (move, delete) is not reverted.
+    if (!pending) return true;
     const current = boardStateRef.current;
-    if (!current || current.id !== pending.boardId) return;
-    commitBoard(touchBoard({ ...current, items: current.items.map((i) => (i.id === pending.itemId ? { ...i, text: pending.text } : i)) }));
+    if (!current || current.id !== pending.boardId) return false;
+    const next = touchBoard({ ...current, items: current.items.map((i) => (i.id === pending.itemId ? { ...i, text: pending.text } : i)) });
+    if (!commitBoard(next)) {
+      setSaveError('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง ข้อความที่พิมพ์ยังคงอยู่');
+      return false;
+    }
+    pendingTextSaveRef.current = null;
+    setTextDraft((draft) => draft?.boardId === pending.boardId && draft?.itemId === pending.itemId ? null : draft);
+    return true;
   }, [commitBoard]);
 
   // ── Exiting the board ───────────────────────────────────────────────────────
@@ -320,7 +520,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   // Single place every "leave this board" control goes through: flush pending edits, then navigate.
   const leaveBoard = useCallback((fallbackTo = '/boards') => {
-    flushTextSave();
+    if (!flushTextSave()) return;
     const exit = resolveExit();
     if (exit.to) { navigate(exit.to, { state: exit.passthrough }); return; }
     // A history-backed exit restores the exact previous page (filters included). If that entry is
@@ -347,22 +547,21 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   const confirmDeleteBoard = useCallback(() => {
     const current = boardStateRef.current;
     if (!current || !isOwnedByActor(current, actorId)) { setDeleteModalOpen(false); return; }
-    flushTextSave();
+    if (!flushTextSave()) return;
     const destination = resolveBoardDeleteDestination({
       origin: entryStateRef.current,
       boardProjectId: current.projectId,
     });
-    const { removed, boards: next } = deleteBoardByIdForActor(loadBoards(), current.id, actorId);
-    if (removed) {
-      setBoards(next);
-      saveBoards(next);
-    }
+    const deletion = removeStoredBoard(current.id, actorId);
+    if (!deletion.ok) { setSaveError('ลบบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
+    const { removed, boards: next } = deletion;
+    if (removed) setBoards(next);
     loadedBoardIdRef.current = null;
     setDeleteModalOpen(false);
     setShareModalOpen(false);
     setBoard(null);
     navigate(destination.to, { state: destination.passthrough });
-  }, [flushTextSave, navigate, actorId]);
+  }, [flushTextSave, navigate, actorId, setBoard]);
 
   // Guard the modal openers too: a non-owner must never even see the confirmation dialog.
   const openDeleteModal = useCallback(() => { if (canDeleteBoard) setDeleteModalOpen(true); }, [canDeleteBoard]);
@@ -372,22 +571,24 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // restored content in a single state update so React never re-saves the pre-undo board.
   const applySnapshot = useCallback((snapshot) => {
     const b = boardStateRef.current;
-    if (!b) return false;
+    if (!b || !canEditBoard(b, actorId)) return false;
     let restored;
     try { restored = JSON.parse(snapshot); } catch { return false; }
     // History is scoped to the open board: never let a stale snapshot from another board be applied.
     if (restored.boardId && String(restored.boardId) !== String(b.id)) return false;
-    cancelPendingTextSave();
-    setEditingShapeId(null);
+    const pendingText = pendingTextSaveRef.current;
     const next = touchBoard({ ...b, groups: restored.groups || [], items: restored.items || [], connectors: restored.connectors || [] });
+    if (!saveCurrentBoard(next)) return false;
+    cancelPendingTextSave();
+    if (pendingText) setTextDraft((draft) => draft?.boardId === pendingText.boardId && draft?.itemId === pendingText.itemId ? null : draft);
+    setEditingShapeId(null);
     setBoard(next);
     setSelectedIds(new Set());
-    saveCurrentBoard(next);
     return true;
-  }, [cancelPendingTextSave, saveCurrentBoard]);
+  }, [cancelPendingTextSave, saveCurrentBoard, setBoard, actorId]);
 
   const undo = useCallback(() => {
-    if (undoRef.current.length === 0) return;
+    if (!canEditBoard(boardStateRef.current, actorId) || undoRef.current.length === 0) return;
     const snapshot = undoRef.current[undoRef.current.length - 1];
     const current = snapshotBoard(boardStateRef.current);
     if (!applySnapshot(snapshot)) return;
@@ -395,10 +596,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (current) redoRef.current = [...redoRef.current, current];
     setUndoStack(undoRef.current);
     setRedoStack(redoRef.current);
-  }, [applySnapshot, snapshotBoard]);
+  }, [applySnapshot, snapshotBoard, actorId]);
 
   const redo = useCallback(() => {
-    if (redoRef.current.length === 0) return;
+    if (!canEditBoard(boardStateRef.current, actorId) || redoRef.current.length === 0) return;
     const snapshot = redoRef.current[redoRef.current.length - 1];
     const current = snapshotBoard(boardStateRef.current);
     if (!applySnapshot(snapshot)) return;
@@ -406,7 +607,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (current) undoRef.current = [...undoRef.current, current];
     setRedoStack(redoRef.current);
     setUndoStack(undoRef.current);
-  }, [applySnapshot, snapshotBoard]);
+  }, [applySnapshot, snapshotBoard, actorId]);
 
   // ── Object creation helpers ─────────────────────────────────────────────────
   const viewportCenterWorld = useCallback(() => {
@@ -416,10 +617,11 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [panX, panY, scale]);
 
   const addStickyNote = useCallback((color = 'yellow', wide = false) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    recordHistory();
     setActiveNoteColor(color);
     setOpenFlyout(null);
     if (!board) return;
-    recordHistory();
     const center = viewportCenterWorld();
     const jitter = () => Math.round((Math.random() - 0.5) * 50);
     const size = defaultStickySize(wide);
@@ -433,9 +635,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setSelectedIds(new Set([item.id]));
     setCurrentTool('select');
     commitBoard(touchBoard({ ...boardStateRef.current, items: [...board.items, item] }));
-  }, [board, viewportCenterWorld, recordHistory, commitBoard]);
+  }, [board, viewportCenterWorld, recordHistory, commitBoard, setBoard]);
 
   const addStickyNoteAt = useCallback((x, y, color, wide = false) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board) return;
     recordHistory();
     const size = defaultStickySize(wide);
@@ -444,12 +647,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setSelectedIds(new Set([item.id]));
     setCurrentTool('select');
     commitBoard(touchBoard({ ...boardStateRef.current, items: [...board.items, item] }));
-  }, [board, recordHistory, commitBoard]);
+  }, [board, recordHistory, commitBoard, setBoard]);
 
   const addTextItem = useCallback((variant = 'body') => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    recordHistory();
     setOpenFlyout(null);
     if (!board) return;
-    recordHistory();
     const center = viewportCenterWorld();
     const item = newItem('text', {
       x: Math.round(center.x - 130), y: Math.round(center.y - 30),
@@ -460,12 +664,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setSelectedIds(new Set([item.id]));
     setCurrentTool('select');
     commitBoard(touchBoard({ ...boardStateRef.current, items: [...board.items, item] }));
-  }, [board, viewportCenterWorld, recordHistory, commitBoard]);
+  }, [board, viewportCenterWorld, recordHistory, commitBoard, setBoard]);
 
   const addShapeItem = useCallback((shapeType) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    recordHistory();
     setOpenFlyout(null);
     if (!board) return;
-    recordHistory();
     const center = viewportCenterWorld();
     // Flowchart silhouettes carry a natural aspect (a diamond must not be a wide box), so the item is
     // created at the shape's own proportions instead of one fixed rectangle for everything.
@@ -479,35 +684,39 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setSelectedIds(new Set([item.id]));
     setCurrentTool('select');
     commitBoard(touchBoard({ ...boardStateRef.current, items: [...board.items, item] }));
-  }, [board, viewportCenterWorld, recordHistory, commitBoard]);
+  }, [board, viewportCenterWorld, recordHistory, commitBoard, setBoard]);
 
   const addStickerItem = useCallback((stickerName) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    recordHistory();
     setOpenFlyout(null);
     if (!board) return;
-    recordHistory();
     const center = viewportCenterWorld();
     const item = newItem('sticker', { x: Math.round(center.x - 36), y: Math.round(center.y - 36), width: 72, height: 72, stickerName, zIndex: ++zCounterRef.current });
     setBoard((prev) => touchBoard({ ...prev, items: [...prev.items, item] }));
     setSelectedIds(new Set([item.id]));
     setCurrentTool('select');
     commitBoard(touchBoard({ ...boardStateRef.current, items: [...board.items, item] }));
-  }, [board, viewportCenterWorld, recordHistory, commitBoard]);
+  }, [board, viewportCenterWorld, recordHistory, commitBoard, setBoard]);
 
   const addCommentPin = useCallback((wx, wy) => {
-    if (!board) return;
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return false;
+    if (!board) return false;
     recordHistory();
     const item = newItem('commentPin', { x: Math.round(wx - 16), y: Math.round(wy - 16), width: 32, height: 32, text: 'ความคิดเห็นที่ปักหมุด', zIndex: ++zCounterRef.current });
-    setBoard((prev) => touchBoard({ ...prev, items: [...prev.items, item] }));
+    const next = touchBoard({ ...boardStateRef.current, items: [...boardStateRef.current.items, item] });
+    if (!commitBoard(next)) return false;
     setSelectedIds(new Set([item.id]));
     setCurrentTool('select');
     setRightDrawerMode('comments');
-    commitBoard(touchBoard({ ...boardStateRef.current, items: [...board.items, item] }));
+    return true;
   }, [board, recordHistory, commitBoard]);
 
   const createGroupFrame = useCallback(() => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    recordHistory();
     setOpenFlyout(null);
     if (!board) return;
-    recordHistory();
     const selItems = board.items.filter((i) => selectedIds.has(i.id));
     let gx, gy, gw, gh;
     if (selItems.length > 0) {
@@ -525,12 +734,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setSelectedIds(new Set([grp.id]));
     setCurrentTool('select');
     commitBoard(touchBoard({ ...boardStateRef.current, groups: [...board.groups, grp] }));
-  }, [board, selectedIds, viewportCenterWorld, recordHistory, commitBoard]);
+  }, [board, selectedIds, viewportCenterWorld, recordHistory, commitBoard, setBoard]);
 
   const insertEmptyFramework = useCallback((kind) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    recordHistory();
     setOpenFlyout(null);
     if (!board) return;
-    recordHistory();
     const center = viewportCenterWorld();
     const nextGroups = [...board.groups];
     let groupIdCounter = 0;
@@ -548,13 +758,17 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     }
     setBoard((prev) => touchBoard({ ...prev, groups: nextGroups }));
     commitBoard(touchBoard({ ...boardStateRef.current, groups: nextGroups }));
-  }, [board, viewportCenterWorld, recordHistory, commitBoard]);
+  }, [board, viewportCenterWorld, recordHistory, commitBoard, setBoard]);
 
   // ── Selection / transform actions ───────────────────────────────────────────
-  const selectOnly = useCallback((id) => setSelectedIds(new Set([id])), []);
+  const selectOnly = useCallback((id) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    setSelectedIds(new Set([id]));
+  }, []);
 
   // Shift-click toggles one object against a copy of the current selection (no in-place mutation).
   const toggleSelected = useCallback((id) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     setSelectedIds((prev) => {
       const next = new Set(prev);
       if (next.has(id)) next.delete(id); else next.add(id);
@@ -564,6 +778,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   // Marquee add/replace. A plain drag replaces the selection; Shift adds/removes within the box.
   const setMarqueeSelection = useCallback((hitIds, additive) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     setSelectedIds((prev) => {
       const next = additive ? new Set(prev) : new Set();
       hitIds.forEach((id) => { if (additive && prev.has(id)) next.delete(id); else next.add(id); });
@@ -572,6 +787,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, []);
 
   const recolorSelected = useCallback((color) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board) return;
     const stickySelected = board.items.filter((i) => selectedIds.has(i.id) && i.type === 'sticky');
     if (!stickySelected.length) return;
@@ -579,9 +795,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setBoard((prev) => touchBoard({ ...prev, items: prev.items.map((i) => (selectedIds.has(i.id) && i.type === 'sticky') ? { ...i, color } : i) }));
     setActiveNoteColor(color);
     commitBoard(touchBoard({ ...boardStateRef.current, items: board.items.map((i) => (selectedIds.has(i.id) && i.type === 'sticky') ? { ...i, color } : i) }));
-  }, [board, selectedIds, recordHistory, commitBoard]);
+  }, [board, selectedIds, recordHistory, commitBoard, setBoard]);
 
   const duplicateSelected = useCallback(() => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board || selectedIds.size === 0) return;
     recordHistory();
     const copies = board.items.filter((i) => selectedIds.has(i.id)).map((orig) => {
@@ -590,15 +807,18 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setBoard((prev) => touchBoard({ ...prev, items: [...prev.items, ...copies] }));
     setSelectedIds(new Set(copies.map((c) => c.id)));
     commitBoard(touchBoard({ ...boardStateRef.current, items: [...board.items, ...copies] }));
-  }, [board, selectedIds, recordHistory, commitBoard]);
+  }, [board, selectedIds, recordHistory, commitBoard, setBoard]);
 
   const bringSelectedToFront = useCallback(() => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board || selectedIds.size === 0) return;
+    recordHistory();
     setBoard((prev) => touchBoard({ ...prev, items: prev.items.map((i) => (selectedIds.has(i.id) ? { ...i, zIndex: ++zCounterRef.current } : i)) }));
     commitBoard(touchBoard({ ...boardStateRef.current, items: board.items.map((i) => (selectedIds.has(i.id) ? { ...i, zIndex: ++zCounterRef.current } : i)) }));
-  }, [board, selectedIds, commitBoard]);
+  }, [board, selectedIds, recordHistory, commitBoard, setBoard]);
 
   const deleteSelected = useCallback(() => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board || selectedIds.size === 0) return;
     recordHistory();
     const ids = selectedIds;
@@ -609,20 +829,22 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       // A connector is deleted when it is itself selected, or when either end is removed.
       connectors: (board.connectors || []).filter((c) => !ids.has(c.id) && !ids.has(c.fromId) && !ids.has(c.toId)),
     });
+    if (!saveCurrentBoard(next)) return;
     setBoard(next);
     setSelectedIds(new Set());
-    saveCurrentBoard(next);
-  }, [board, selectedIds, recordHistory, saveCurrentBoard]);
+  }, [board, selectedIds, recordHistory, saveCurrentBoard, setBoard]);
 
   const deleteSingleItem = useCallback((id) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board) return;
     recordHistory();
     setBoard((prev) => touchBoard({ ...prev, items: prev.items.filter((i) => i.id !== id), connectors: prev.connectors.filter((c) => c.fromId !== id && c.toId !== id) }));
     setSelectedIds((prev) => { const n = new Set(prev); n.delete(id); return n; });
     commitBoard(touchBoard({ ...boardStateRef.current, items: board.items.filter((i) => i.id !== id), connectors: board.connectors.filter((c) => c.fromId !== id && c.toId !== id) }));
-  }, [board, recordHistory, commitBoard]);
+  }, [board, recordHistory, commitBoard, setBoard]);
 
   const autoArrangeSelectedGrid = useCallback(() => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board) return;
     const targets = selectedIds.size > 0 ? board.items.filter((i) => selectedIds.has(i.id)) : board.items.filter((i) => i.type === 'sticky');
     if (targets.length < 2) return;
@@ -640,21 +862,22 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       const idx = targets.indexOf(item); const col = idx % cols; const row = Math.floor(idx / cols);
       return { ...item, x: startX + col * (item.width + 24), y: startY + row * (item.height + 24) };
     })}));
-  }, [board, selectedIds, recordHistory, commitBoard]);
+  }, [board, selectedIds, recordHistory, commitBoard, setBoard]);
 
   // ── Connector mode ──────────────────────────────────────────────────────────
   // `connectorFromId` is the shape a connector starts from (toolbar mode). `quickConnect` carries the
   // direction the user picked on the quick-connect arrow; while it is set, the next shape click is the
   // target and the connector is created immediately.
   const [quickConnect, setQuickConnect] = useState(null);
-  const [pendingConnectorKind, setPendingConnectorKind] = useState('arrow');
+  const [pendingConnectorKind, setPendingConnectorKind] = useState('elbowArrow');
 
-  const startConnectorMode = useCallback((kind = 'arrow') => {
+  const startConnectorMode = useCallback((kind = 'elbowArrow') => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     setOpenFlyout(null);
     setCurrentTool('connect');
     setConnectorFromId(null);
     setQuickConnect(null);
-    setPendingConnectorKind(CONNECTOR_KINDS[kind] ? kind : 'arrow');
+    setPendingConnectorKind(CONNECTOR_KINDS[kind] ? kind : 'elbowArrow');
   }, []);
   const cancelConnectorMode = useCallback(() => {
     setConnectorFromId(null);
@@ -663,7 +886,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [currentTool]);
 
   // Reusing a pair with an elbow tool updates its route without stacking a second hit area.
-  const createConnectorBetween = useCallback((fromId, toId, kind = 'arrow', direction = null) => {
+  const createConnectorBetween = useCallback((fromId, toId, kind = 'elbowArrow', direction = null) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return false;
     if (!fromId || !toId || fromId === toId) return false;
     const current = boardStateRef.current;
     if (!current) return false;
@@ -676,23 +900,24 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     recordHistory();
     const conn = {
       ...(existing || newConnector()),
-      fromId, toId, kind: CONNECTOR_KINDS[kind] ? kind : 'arrow',
+      fromId, toId, kind: CONNECTOR_KINDS[kind] ? kind : 'elbowArrow',
     };
     if (direction) conn.direction = direction;
     const next = touchBoard({
       ...current,
       connectors: existing ? connectors.map((c) => c === existing ? conn : c) : [...connectors, conn],
     });
+    if (!saveCurrentBoard(next)) return false;
     setBoard(next);
-    saveCurrentBoard(next);
     return true;
-  }, [recordHistory, saveCurrentBoard]);
+  }, [recordHistory, saveCurrentBoard, setBoard]);
 
   const handleConnectorObjectClick = useCallback((id) => {
     // Quick Connect: the source is already chosen and the direction arrow was clicked, so this click
     // only ever picks a target (never starts a drag or opens a text editor).
     if (quickConnect) {
-      if (id !== quickConnect.fromId) createConnectorBetween(quickConnect.fromId, id, quickConnect.kind, quickConnect.direction);
+      if (id === quickConnect.fromId) return;
+      if (!createConnectorBetween(quickConnect.fromId, id, quickConnect.kind, quickConnect.direction)) return;
       setQuickConnect(null);
       setConnectorFromId(null);
       setCurrentTool('select');
@@ -700,14 +925,15 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     }
     if (!connectorFromId) { setConnectorFromId(id); return; }
     if (connectorFromId !== id) {
-      createConnectorBetween(connectorFromId, id, pendingConnectorKind);
+      if (!createConnectorBetween(connectorFromId, id, pendingConnectorKind)) return;
       setConnectorFromId(null);
       setCurrentTool('select');
     }
   }, [quickConnect, connectorFromId, pendingConnectorKind, createConnectorBetween]);
 
   // Clicking a quick-connect arrow arms the target step. Selecting the same arrow again cancels.
-  const startQuickConnect = useCallback((fromId, direction, kind = 'arrow') => {
+  const startQuickConnect = useCallback((fromId, direction, kind = 'elbowArrow') => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     setOpenFlyout(null);
     setCurrentTool('connect');
     setConnectorFromId(null);
@@ -719,10 +945,9 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setPanX(nextPanX); setPanY(nextPanY); setScale(nextScale);
     if (board) {
       const next = { ...boardStateRef.current, viewport: { panX: nextPanX, panY: nextPanY, scale: nextScale } };
-      setBoard(next);
-      saveCurrentBoard(next);
+      if (saveCurrentBoard(next)) setBoard(next);
     }
-  }, [board, saveCurrentBoard]);
+  }, [board, saveCurrentBoard, setBoard]);
 
   const zoomAt = useCallback((nextScale, cx, cy) => {
     if (!boardRef.current) return;
@@ -764,19 +989,30 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // flyout (a press on the flyout's blank area closes it and starts drawing there), so the stroke
   // always starts under the cursor instead of being swallowed by the panel.
   const startDrawStroke = useCallback((e) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     const vp = boardRef.current; if (!vp) return;
     const r = vp.getBoundingClientRect();
     const wpt = screenToWorld(panX, panY, scale, r, e.clientX, e.clientY);
     interaction.current = {
       type: 'draw',
+      pointerId: e.pointerId,
       // Seed with the press point only; pointermove appends smoothed samples.
       points: [[Math.round(wpt.x), Math.round(wpt.y)]],
       pen: currentPenSettings(),
+      recognized: null,
+      recognitionTimer: null,
+      lastPoint: [Math.round(wpt.x), Math.round(wpt.y)],
     };
   }, [panX, panY, scale, currentPenSettings]);
 
   const onViewportPointerDown = useCallback((e) => {
+    const active = interaction.current;
+    // Pointer Events are the primary input path. Ignore their compatibility mouse event, and
+    // never replace an in-progress gesture with a second pointer's pointerdown.
+    if (e.type === 'mousedown' && active?.pointerId !== undefined) return;
+    if (active && active.pointerId !== e.pointerId) return;
     if (e.button !== 0) return;
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current) && !spacePan && currentTool !== 'pan') return;
     const vp = boardRef.current; if (!vp) return;
     vp.focus({ preventScroll: true });
     const r = vp.getBoundingClientRect();
@@ -785,7 +1021,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     // canvas and no object is selected or drawn until Space is released.
     if (spacePan) {
       setNavDropdownOpen(false);
-      interaction.current = { type: 'pan', sx: e.clientX, sy: e.clientY, px: panX, py: panY };
+      interaction.current = { type: 'pan', pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, px: panX, py: panY, scale };
       setSpaceDragging(true);
       return;
     }
@@ -804,7 +1040,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
     // If the press landed on a canvas item or a connector, let that object's own handler take over
     // (avoid starting a marquee — or clearing the selection — from the native viewport listener).
-    if (e.target && e.target.closest && e.target.closest('.board-canvas-item, .board-connector')) return;
+    if (e.target && e.target.closest && e.target.closest('.board-canvas-item, .board-connector') && currentTool !== 'eraser') return;
     // An empty-canvas press breaks the pointerdown/mousedown dedupe pair: without this, the first press
     // on an item at the same coordinates after any empty click is swallowed as a "duplicate".
     lastPressRef.current = null;
@@ -813,7 +1049,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setOpenFlyout(null); setNavDropdownOpen(false);
 
     if (currentTool === 'pan') {
-      interaction.current = { type: 'pan', sx: e.clientX, sy: e.clientY, px: panX, py: panY };
+      interaction.current = { type: 'pan', pointerId: e.pointerId, sx: e.clientX, sy: e.clientY, px: panX, py: panY, scale };
       // The grabbing cursor comes from the `is-panning` class so releasing outside the viewport always
       // clears it (an inline style used to stay stuck).
       setIsPanning(true);
@@ -823,15 +1059,40 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     const wpt = screenToWorld(panX, panY, scale, r, e.clientX, e.clientY);
 
     if (currentTool === 'comment') {
-      addCommentPin(wpt.x, wpt.y); setCurrentTool('select'); setRightDrawerMode('comments');
+      // Drawer/tool transitions are part of the pin transaction, not a side effect of a failed save.
+      addCommentPin(wpt.x, wpt.y);
+      return;
+    }
+
+    if (currentTool === 'eraser') {
+      e.preventDefault();
+      pendingHistoryRef.current = snapshotBoard(boardStateRef.current);
+      interaction.current = { type: 'erase', pointerId: e.pointerId, prevX: wpt.x, prevY: wpt.y, selectionBefore: new Set(selectedIds) };
+      const source = cloneDeep(boardStateRef.current);
+      const { changed, items: nextItems } = eraseStrokesAtPoint(source?.items || [], wpt.x, wpt.y, {
+        radius: 12 / scale,
+        wholeObject: Boolean(e.shiftKey),
+      });
+      if (changed) {
+        const next = touchBoard({ ...source, items: nextItems });
+        interaction.current.before = source;
+        setBoard(next);
+      }
+      return;
+    }
+
+    if (currentTool === 'group') {
+      interaction.current = { type: 'draw-group', pointerId: e.pointerId, selectionBefore: new Set(selectedIds), sx: e.clientX, sy: e.clientY, wx: wpt.x, wy: wpt.y, ex: wpt.x, ey: wpt.y };
+      const box = document.getElementById('marqueeBox');
+      if (box) { box.style.left = `${e.clientX - r.left}px`; box.style.top = `${e.clientY - r.top}px`; box.style.width = '0px'; box.style.height = '0px'; box.classList.remove('hidden'); }
       return;
     }
 
     if (!e.shiftKey) setSelectedIds(new Set());
-    interaction.current = { type: 'marquee', sx: e.clientX, sy: e.clientY, wx: wpt.x, wy: wpt.y };
+    interaction.current = { type: 'marquee', pointerId: e.pointerId, selectionBefore: new Set(selectedIds), sx: e.clientX, sy: e.clientY, wx: wpt.x, wy: wpt.y };
     const box = document.getElementById('marqueeBox');
     if (box) { box.style.left = `${e.clientX - r.left}px`; box.style.top = `${e.clientY - r.top}px`; box.style.width = '0px'; box.style.height = '0px'; box.classList.remove('hidden'); }
-  }, [currentTool, panX, panY, scale, addCommentPin, setRightDrawerMode, spacePan, startDrawStroke, quickConnect, connectorFromId, cancelConnectorMode]);
+  }, [currentTool, panX, panY, scale, addCommentPin, spacePan, startDrawStroke, quickConnect, connectorFromId, cancelConnectorMode, snapshotBoard, setBoard, selectedIds]);
 
   // Stickies need both pointerdown and mousedown (their textarea stops pointerdown), so one physical
   // press reaches this handler twice — once per event type. The pair is collapsed by remembering the
@@ -840,16 +1101,18 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // and cancel itself out.
   const lastPressRef = useRef(null);
   const onItemPointerDown = useCallback((e, id) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     const pressKey = `${e.clientX},${e.clientY},${id}`;
     if (lastPressRef.current === pressKey) { lastPressRef.current = null; return; }
     lastPressRef.current = pressKey;
     // With Space held the viewport's own handler turns this press into a pan, so let the event bubble
     // instead of stopping it here. Same for pan/draw tools, which own the whole surface.
-    if (spacePan || currentTool === 'pan' || currentTool === 'draw') return;
+    if (spacePan || currentTool === 'pan' || currentTool === 'draw' || currentTool === 'eraser') return;
     e.stopPropagation();
     if (currentTool === 'connect') { handleConnectorObjectClick(id); return; }
     const vp = boardRef.current; const r = vp ? vp.getBoundingClientRect() : { left: 0, top: 0 };
     const wpt = screenToWorld(panX, panY, scale, r, e.clientX, e.clientY);
+    const selectionBefore = new Set(selectedIds);
     const starts = new Map();
     const b = board;
     // targetIds computed synchronously: setSelectedIds is async, so selectedIds
@@ -874,13 +1137,15 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     // never on the undo stack, so Ctrl+Z after a move did nothing (the move was already "the past").
     // It is pushed on release, only when the pointer actually moved.
     pendingHistoryRef.current = snapshotBoard(b);
-    interaction.current = { type: 'dragItems', moved: false, wx: wpt.x, wy: wpt.y, starts };
+    interaction.current = { type: 'dragItems', pointerId: e.pointerId, moved: false, wx: wpt.x, wy: wpt.y, starts, selectionBefore };
   }, [currentTool, selectedIds, board, panX, panY, scale, handleConnectorObjectClick, spacePan, snapshotBoard]);
 
   const onGroupPointerDown = useCallback((e, id) => {
-    if (spacePan || currentTool === 'pan' || currentTool === 'draw') return;
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    if (spacePan || currentTool === 'pan' || currentTool === 'draw' || currentTool === 'eraser') return;
     e.stopPropagation();
     if (currentTool === 'connect') { handleConnectorObjectClick(id); return; }
+    const selectionBefore = new Set(selectedIds);
     // Clicking the frame selects the frame and nothing else: children are dragged with it but are not
     // themselves part of the selection (previously a leftover child could stay selected alongside it).
     if (e.shiftKey) toggleSelected(id); else selectOnly(id);
@@ -894,10 +1159,11 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     });
     // Same reason as item drag: the group and its children are mutated in place during the move.
     pendingHistoryRef.current = snapshotBoard(b);
-    interaction.current = { type: 'dragGroup', moved: false, id, wx: wpt.x, wy: wpt.y, gStart: { x: grp.x, y: grp.y }, childStarts };
-  }, [currentTool, board, panX, panY, scale, handleConnectorObjectClick, spacePan, selectOnly, toggleSelected, snapshotBoard]);
+    interaction.current = { type: 'dragGroup', pointerId: e.pointerId, moved: false, id, wx: wpt.x, wy: wpt.y, gStart: { x: grp.x, y: grp.y }, childStarts, selectionBefore };
+  }, [currentTool, selectedIds, board, panX, panY, scale, handleConnectorObjectClick, spacePan, selectOnly, toggleSelected, snapshotBoard]);
 
   const onResizePointerDown = useCallback((e, kind, id) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     e.stopPropagation();
     const b = board; const obj = kind === 'group' ? b.groups.find((g) => g.id === id) : b.items.find((i) => i.id === id);
     if (!obj) return;
@@ -905,12 +1171,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     pendingHistoryRef.current = snapshotBoard(b);
     const vp = boardRef.current; const r = vp ? vp.getBoundingClientRect() : { left: 0, top: 0 };
     const wpt = screenToWorld(panX, panY, scale, r, e.clientX, e.clientY);
-    interaction.current = { type: 'resize', kind, id, wx: wpt.x, wy: wpt.y, sw: obj.width, sh: obj.height, isShape: obj.type === 'shape' };
-  }, [board, panX, panY, scale, snapshotBoard]);
+    interaction.current = { type: 'resize', pointerId: e.pointerId, selectionBefore: new Set(selectedIds), kind, id, wx: wpt.x, wy: wpt.y, sw: obj.width, sh: obj.height, isShape: obj.type === 'shape' };
+  }, [board, panX, panY, scale, snapshotBoard, selectedIds]);
 
   const resizeObject = useCallback((dx, dy, lockAspectRatio) => {
     const { kind, id, sw, sh } = interaction.current;
-    const obj = kind === 'group' ? board.groups.find((g) => g.id === id) : board.items.find((item) => item.id === id);
+    const nextBoard = cloneDeep(board);
+    const obj = kind === 'group' ? nextBoard.groups.find((g) => g.id === id) : nextBoard.items.find((item) => item.id === id);
     if (!obj) return;
 
     const minSize = 48;
@@ -924,8 +1191,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       obj.width = Math.max(minSize, Math.round(sw + dx));
       obj.height = Math.max(minSize, Math.round(sh + dy));
     }
-    setBoard({ ...board });
-  }, [board]);
+    setBoard(nextBoard);
+  }, [board, setBoard]);
 
   const onResizeModifierChange = useCallback((e) => {
     const resize = interaction.current;
@@ -936,6 +1203,11 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   const onWindowPointerMove = useCallback((e) => {
     if (!interaction.current) return;
+    if (interaction.current.pointerId !== e.pointerId) return;
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current) && interaction.current.type !== 'pan') {
+      if (interaction.current.recognitionTimer) clearTimeout(interaction.current.recognitionTimer);
+      interaction.current = null; pendingHistoryRef.current = null; return;
+    }
     const b = board; if (!b) return;
     const vp = boardRef.current; const r = vp ? vp.getBoundingClientRect() : { left: 0, top: 0 };
     const wpt = screenToWorld(panX, panY, scale, r, e.clientX, e.clientY);
@@ -947,9 +1219,28 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (interaction.current.type === 'draw') {
       // Smooth the *accumulated* samples, not just the newest one, so the preview follows the same
       // path the final stroke will. Smoothing twice (preview and commit) is deterministic.
-      interaction.current.points.push([Math.round(wpt.x), Math.round(wpt.y)]);
-      const pts = smoothPoints(interaction.current.points, SMOOTHING_DEFAULT);
+      const draw = interaction.current;
+      if (draw.recognitionTimer) clearTimeout(draw.recognitionTimer);
+      const nextPoint = [Math.round(wpt.x), Math.round(wpt.y)];
+      draw.points.push(nextPoint);
+      // Moving on after a preview cancels it; a new pause can independently qualify again.
+      draw.recognized = null;
+      draw.lastPoint = nextPoint;
+      const pts = smoothPoints(draw.points, SMOOTHING_DEFAULT);
       const d = toStrokePath(pts);
+      draw.recognitionTimer = setTimeout(() => {
+        if (interaction.current !== draw) return;
+        const candidate = recognizeHeldShape(smoothPoints(draw.points, SMOOTHING_DEFAULT));
+        if (!candidate) return;
+        draw.recognized = candidate;
+        const live = document.getElementById('liveDrawLayer');
+        if (live) {
+          const pen = draw.pen;
+          const style = resolvePenStyle(pen.style);
+          const width = penRenderWidth(pen.style, pen.width);
+          live.innerHTML = `<path d="${candidate.path}" fill="none" stroke="${pen.color}" stroke-width="${width}" stroke-linecap="${style.linecap}" stroke-linejoin="${style.linejoin}"/>`;
+        }
+      }, 600);
       const layer = document.getElementById('liveDrawLayer');
       if (layer) {
         // The preview uses the settings captured at pointerdown, so it matches the saved stroke
@@ -968,48 +1259,101 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       if (!interaction.current.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) interaction.current.moved = true;
       // Smart Guides: nudge the whole selection so its edges/centres align with nearby objects. The
       // guide lines are computed from the snapped result and shown only while the drag is in progress.
+      const nextBoard = cloneDeep(b);
       const ids = [...interaction.current.starts.keys()];
-      const moving = ids.length ? b.items.find((i) => i.id === ids[0]) : null;
+      const moving = ids.length ? nextBoard.items.find((i) => i.id === ids[0]) : null;
       let snapX = 0; let snapY = 0;
       if (moving) {
         const first = interaction.current.starts.get(moving.id);
-        const others = b.items.filter((i) => !ids.includes(i.id));
+        const others = nextBoard.items.filter((i) => !ids.includes(i.id));
         const g = computeSmartGuides({ x: Math.round(first.x + dx), y: Math.round(first.y + dy), width: moving.width, height: moving.height }, others);
         snapX = g.x - Math.round(first.x + dx);
         snapY = g.y - Math.round(first.y + dy);
         setGuides(g.guides);
       }
-      interaction.current.starts.forEach((pos, id) => { const item = b.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx + snapX); item.y = Math.round(pos.y + dy + snapY); } });
-      setBoard({ ...b });
+      interaction.current.starts.forEach((pos, id) => { const item = nextBoard.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx + snapX); item.y = Math.round(pos.y + dy + snapY); } });
+      setBoard(nextBoard);
     } else if (interaction.current.type === 'dragGroup') {
+      const nextBoard = cloneDeep(b);
       if (!interaction.current.moved && (Math.abs(dx) > 2 || Math.abs(dy) > 2)) interaction.current.moved = true;
-      const grp = b.groups.find((g) => g.id === interaction.current.id);
+      const grp = nextBoard.groups.find((g) => g.id === interaction.current.id);
       let snapX = 0; let snapY = 0;
       if (grp) {
-        const others = b.groups.filter((x) => x.id !== grp.id);
+        const others = nextBoard.groups.filter((x) => x.id !== grp.id);
         const g = computeSmartGuides({ x: Math.round(interaction.current.gStart.x + dx), y: Math.round(interaction.current.gStart.y + dy), width: grp.width, height: grp.height }, others);
         snapX = g.x - Math.round(interaction.current.gStart.x + dx);
         snapY = g.y - Math.round(interaction.current.gStart.y + dy);
         setGuides(g.guides);
       }
       if (grp) { grp.x = Math.round(interaction.current.gStart.x + dx + snapX); grp.y = Math.round(interaction.current.gStart.y + dy + snapY); }
-      interaction.current.childStarts.forEach((pos, id) => { const item = b.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx + snapX); item.y = Math.round(pos.y + dy + snapY); } });
-      setBoard({ ...b });
+      interaction.current.childStarts.forEach((pos, id) => { const item = nextBoard.items.find((i) => i.id === id); if (item) { item.x = Math.round(pos.x + dx + snapX); item.y = Math.round(pos.y + dy + snapY); } });
+      setBoard(nextBoard);
     } else if (interaction.current.type === 'resize') {
       interaction.current.delta = { x: dx, y: dy };
       resizeObject(dx, dy, e.shiftKey);
-    } else if (interaction.current.type === 'marquee') {
+    } else if (interaction.current.type === 'marquee' || interaction.current.type === 'draw-group') {
       const box = document.getElementById('marqueeBox');
       if (box) { box.style.left = `${Math.min(interaction.current.sx, e.clientX) - r.left}px`; box.style.top = `${Math.min(interaction.current.sy, e.clientY) - r.top}px`; box.style.width = `${Math.abs(e.clientX - interaction.current.sx)}px`; box.style.height = `${Math.abs(e.clientY - interaction.current.sy)}px`; }
-      const x1 = Math.min(interaction.current.wx, wpt.x), y1 = Math.min(interaction.current.wy, wpt.y);
-      const x2 = Math.max(interaction.current.wx, wpt.x), y2 = Math.max(interaction.current.wy, wpt.y);
-      const hitIds = b.items.filter((i) => i.x < x2 && (i.x + i.width) > x1 && i.y < y2 && (i.y + i.height) > y1).map((i) => i.id);
-      // A plain marquee always replaces the previous selection; Shift is the only additive gesture.
-      setMarqueeSelection(hitIds, Boolean(e.shiftKey));
+      if (interaction.current.type === 'draw-group') {
+        interaction.current.ex = wpt.x;
+        interaction.current.ey = wpt.y;
+      } else {
+        const x1 = Math.min(interaction.current.wx, wpt.x), y1 = Math.min(interaction.current.wy, wpt.y);
+        const x2 = Math.max(interaction.current.wx, wpt.x), y2 = Math.max(interaction.current.wy, wpt.y);
+        const hitIds = b.items.filter((i) => i.x < x2 && (i.x + i.width) > x1 && i.y < y2 && (i.y + i.height) > y1).map((i) => i.id);
+        // A plain marquee always replaces the previous selection; Shift is the only additive gesture.
+        setMarqueeSelection(hitIds, Boolean(e.shiftKey));
+      }
+    } else if (interaction.current.type === 'erase') {
+      const { prevX = wpt.x, prevY = wpt.y } = interaction.current;
+      interaction.current.prevX = wpt.x;
+      interaction.current.prevY = wpt.y;
+      const source = cloneDeep(boardStateRef.current);
+      const { changed, items: nextItems } = eraseStrokesAtPoint(source?.items || [], wpt.x, wpt.y, {
+        radius: 12 / scale,
+        wholeObject: Boolean(e.shiftKey),
+        prevX,
+        prevY,
+      });
+      if (changed) setBoard(touchBoard({ ...source, items: nextItems }));
     }
-  }, [board, panX, panY, scale, applyTransform, setMarqueeSelection, setGuides, resizeObject]);
+  }, [board, panX, panY, scale, applyTransform, setMarqueeSelection, setGuides, resizeObject, setBoard]);
 
-  const onWindowPointerUp = useCallback(() => {
+  const onWindowPointerCancel = useCallback((e) => {
+    const active = interaction.current;
+    if (!active) return;
+    // Ignore cancellation from a different simultaneous pointer when the browser supplies ids.
+    if (active.pointerId !== e.pointerId) return;
+
+    if (active.recognitionTimer) clearTimeout(active.recognitionTimer);
+    interaction.current = null;
+    pendingHistoryRef.current = null;
+    pendingMutationRef.current = null;
+    lastPressRef.current = null;
+    setSpaceDragging(false);
+    setIsPanning(false);
+    setGuides([]);
+
+    const marquee = document.getElementById('marqueeBox');
+    if (marquee) marquee.classList.add('hidden');
+    const drawLayer = document.getElementById('liveDrawLayer');
+    if (drawLayer) drawLayer.innerHTML = '';
+
+    // Drag, resize, and erase render provisional board state before pointerup. Cancellation is not a
+    // commit: restore the last persisted content, the pre-gesture selection, and never touch history.
+    if (active.type === 'pan') {
+      // Pan movement is persisted incrementally, so cancellation must restore the exact
+      // pointer-down transform as well as the in-memory viewport.
+      applyTransform(active.px, active.py, active.scale);
+    } else if (['dragItems', 'dragGroup', 'resize', 'erase'].includes(active.type) && lastSavedBoardRef.current) {
+      setBoard(cloneDeep(lastSavedBoardRef.current));
+    }
+    if (active.selectionBefore) setSelectedIds(new Set(active.selectionBefore));
+  }, [setGuides, setBoard, applyTransform]);
+
+  const onWindowPointerUp = useCallback((e) => {
+    const active = interaction.current;
+    if (!active || active.pointerId !== e.pointerId) return;
     setSpaceDragging(false);
     setIsPanning(false);
     // Guides are strictly a drag-time affordance: they disappear the moment the drag ends.
@@ -1030,11 +1374,38 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (interaction.current.type === 'marquee') {
       pendingHistoryRef.current = null;
       const box = document.getElementById('marqueeBox'); if (box) box.classList.add('hidden');
+    } else if (interaction.current.type === 'erase') {
+      const next = touchBoard(boardStateRef.current);
+      if (saveCurrentBoard(next)) {
+        commitPendingHistory();
+        setBoard(next);
+      } else {
+        setBoard(lastSavedBoardRef.current ? cloneDeep(lastSavedBoardRef.current) : board);
+        if (interaction.current.selectionBefore) setSelectedIds(new Set(interaction.current.selectionBefore));
+        pendingHistoryRef.current = null;
+        setSaveError('บันทึกไม่สำเร็จ การเปลี่ยนแปลงยังไม่ถูกบันทึก');
+      }
+    } else if (interaction.current.type === 'draw-group') {
+      pendingHistoryRef.current = null;
+      const box = document.getElementById('marqueeBox'); if (box) box.classList.add('hidden');
+      const { wx, wy, ex, ey } = interaction.current;
+      const gx = Math.min(wx, ex);
+      const gy = Math.min(wy, ey);
+      const gw = Math.max(120, Math.abs(ex - wx));
+      const gh = Math.max(80, Math.abs(ey - wy));
+      const grp = newGroup({ x: Math.round(gx), y: Math.round(gy), width: Math.round(gw), height: Math.round(gh) });
+      recordHistory();
+      if (commitBoard({ ...boardStateRef.current, groups: [...(boardStateRef.current.groups || []), grp] })) {
+        selectOnly(grp.id);
+        activateTool('select');
+      }
     } else if (interaction.current.type === 'draw') {
       pendingHistoryRef.current = null;
       const layer = document.getElementById('liveDrawLayer'); if (layer) layer.innerHTML = '';
-      const pts = interaction.current.points;
-      const pen = interaction.current.pen;
+      const draw = interaction.current;
+      if (draw.recognitionTimer) clearTimeout(draw.recognitionTimer);
+      const pts = draw.recognized ? draw.recognized.points : draw.points;
+      const pen = draw.pen;
       // A tap (one point) or a hairline is not a stroke: committing it would leave invisible objects.
       // Bounds come from the raw samples so the item box always encloses the smoothed path.
       const minX = Math.min(...pts.map((p) => p[0])); const minY = Math.min(...pts.map((p) => p[1]));
@@ -1047,32 +1418,45 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
         // store it on the item, so the stroke can never be restyled by a later settings change.
         const strokeWidth = penRenderWidth(pen.style, pen.width);
         const pad = Math.ceil(strokeWidth / 2) + 2;
-        const smoothPts = smoothPoints(pts, SMOOTHING_DEFAULT);
+        const smoothPts = draw.recognized ? pts : smoothPoints(pts, SMOOTHING_DEFAULT);
+        const recognizedPath = draw.recognized ? draw.recognized.path.replace(/(-?[\d.]+)\s+(-?[\d.]+)/g, (_, x, y) => `${Number(x) - minX + pad} ${Number(y) - minY + pad}`) : null;
         const drawing = newItem('drawing', {
           x: minX - pad, y: minY - pad,
           width: Math.max(MIN_DRAWING_SIZE, (maxX - minX) + pad * 2),
           height: Math.max(MIN_DRAWING_SIZE, (maxY - minY) + pad * 2),
           // Shift the path by the same padding so it stays centred inside the item box.
-          path: toStrokePath(smoothPts, -minX + pad, -minY + pad),
+          path: recognizedPath || toStrokePath(smoothPts, -minX + pad, -minY + pad),
+          points: smoothPts,
+          ...(draw.recognized ? { recognizedShape: draw.recognized.kind } : {}),
           strokeColor: pen.color,
           strokeWidth,
           strokeStyle: pen.style,
           zIndex: ++zCounterRef.current,
         });
         const next = touchBoard({ ...boardStateRef.current, items: [...boardStateRef.current.items, drawing] });
-        setBoard(next);
-        saveCurrentBoard(next);
+        if (saveCurrentBoard(next)) {
+          setBoard(next);
+        } else {
+          setBoard(lastSavedBoardRef.current ? cloneDeep(lastSavedBoardRef.current) : board);
+          setSaveError('บันทึกไม่สำเร็จ การวาดนี้ยังไม่ถูกบันทึก');
+        }
       }
       // The tool stays armed: the user can keep drawing strokes until they explicitly leave the pencil.
     } else {
       // drag / resize end: board was mutated in place during the move; persist it now
-      commitPendingHistory();
       const next = touchBoard(board);
-      setBoard(next);
-      saveCurrentBoard(next);
+      if (saveCurrentBoard(next)) {
+        commitPendingHistory();
+        setBoard(next);
+      } else {
+        setBoard(lastSavedBoardRef.current ? cloneDeep(lastSavedBoardRef.current) : board);
+        if (interaction.current.selectionBefore) setSelectedIds(new Set(interaction.current.selectionBefore));
+        pendingHistoryRef.current = null;
+        setSaveError('บันทึกไม่สำเร็จ การเปลี่ยนแปลงยังไม่ถูกบันทึก');
+      }
     }
     interaction.current = null;
-  }, [board, recordHistory, saveCurrentBoard, snapshotBoard, pushHistorySnapshot, setGuides]);
+  }, [board, recordHistory, saveCurrentBoard, snapshotBoard, pushHistorySnapshot, setGuides, activateTool, commitBoard, selectOnly, setBoard]);
 
   const onViewportWheel = useCallback((e) => {
     e.preventDefault();
@@ -1114,6 +1498,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // Space is a temporary pan tool, but only while the user is NOT typing. Holding it prevents the
   // browser from scrolling the page; releasing restores the previously selected tool.
   const onKeyDown = useCallback((e) => {
+    const canEdit = canEditBoard(boardStateRef.current, actorId);
     // A text edit is one undo step for the whole session; it ends as soon as focus leaves the editor.
     if (textEditRef.current) {
       const activeEl = document.activeElement;
@@ -1128,14 +1513,19 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (e.key === 'Escape' && !editing) {
       setOpenFlyout(null); setNavDropdownOpen(false); setRightDrawerMode(null);
       if (spacePan) setSpacePan(false);
-      // Escape leaves the pencil like any other tool change — the ink already drawn stays intact.
-      if (currentTool === 'draw') setCurrentTool('select');
+      // Escape leaves the pencil or group placement tool like any other tool change.
+      if (interaction.current?.type === 'draw-group') {
+        interaction.current = null;
+        const box = document.getElementById('marqueeBox'); if (box) box.classList.add('hidden');
+      }
+      if (currentTool === 'draw' || currentTool === 'group' || currentTool === 'eraser') setCurrentTool('select');
       cancelConnectorMode();
       return;
     }
     // Everything below is a canvas shortcut. While the user is typing (including Ctrl+Z and Space)
     // the field must keep the keystroke, so the canvas stays out of the way entirely.
     if (editing) return;
+    if (e.code === 'Space' && activeTag === 'BUTTON') return;
     if (e.code === 'Space') {
       e.preventDefault();
       // Temporary pan must not destroy the user's tool choice: keep the flyout mounted so it reappears
@@ -1143,18 +1533,20 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       if (!e.repeat) setSpacePan(true);
       return;
     }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); e.shiftKey ? redo() : undo(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { e.preventDefault(); redo(); return; }
-    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { e.preventDefault(); duplicateSelected(); return; }
-    if (e.key.toLowerCase() === 'v') setCurrentTool('select');
-    else if (e.key.toLowerCase() === 'h') setCurrentTool('pan');
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'z') { if (canEdit) { e.preventDefault(); e.shiftKey ? redo() : undo(); } return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'y') { if (canEdit) { e.preventDefault(); redo(); } return; }
+    if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'd') { if (canEdit) { e.preventDefault(); duplicateSelected(); } return; }
+    if (!canEdit && !['v', 'h'].includes(e.key.toLowerCase())) return;
+    if (e.key.toLowerCase() === 'v') activateTool('select');
+    else if (e.key.toLowerCase() === 'h') activateTool('pan');
     else if (e.key.toLowerCase() === 's') addStickyNote(activeNoteColor, false);
-    else if (e.key.toLowerCase() === 'g') createGroupFrame();
-    else if (e.key.toLowerCase() === 'c') setCurrentTool('comment');
+    else if (e.key.toLowerCase() === 'g') activateTool('group');
+    else if (e.key.toLowerCase() === 'c') activateTool('comment');
     else if (e.key.toLowerCase() === 't') addTextItem('body');
-    else if (e.key.toLowerCase() === 'p') { setOpenFlyout('draw'); setCurrentTool('draw'); }
+    else if (e.key.toLowerCase() === 'p') openToolFlyout('draw');
+    else if (e.key.toLowerCase() === 'e') activateTool('eraser');
     else if (e.key === 'Delete' || e.key === 'Backspace') { e.preventDefault(); deleteSelected(); }
-  }, [activeNoteColor, addStickyNote, addTextItem, createGroupFrame, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode, currentTool, spacePan, endTextEdit]);
+  }, [activeNoteColor, activateTool, openToolFlyout, addStickyNote, addTextItem, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode, currentTool, spacePan, endTextEdit, actorId]);
 
   const onKeyUp = useCallback((e) => { if (e.code === 'Space') { setSpacePan(false); setSpaceDragging(false); } }, []);
 
@@ -1178,38 +1570,48 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     };
   }, [onKeyDown, onKeyUp, onResizeModifierChange]);
 
-  useEffect(() => () => { clearTimeout(textSaveTimer.current); }, []);
+  useEffect(() => () => {
+    clearTimeout(textSaveTimer.current);
+    const active = interaction.current;
+    if (active?.type === 'draw') {
+      if (active.recognitionTimer) clearTimeout(active.recognitionTimer);
+      active.recognitionTimer = null;
+      active.recognized = null;
+      interaction.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     const vp = boardRef.current; if (!vp) return;
     vp.addEventListener('pointerdown', onViewportPointerDown);
     window.addEventListener('pointermove', onWindowPointerMove);
     window.addEventListener('pointerup', onWindowPointerUp);
+    window.addEventListener('pointercancel', onWindowPointerCancel);
     vp.addEventListener('mousedown', onViewportPointerDown);
     window.addEventListener('mousemove', onWindowPointerMove);
     window.addEventListener('mouseup', onWindowPointerUp);
     vp.addEventListener('wheel', onViewportWheel, { passive: false });
     vp.addEventListener('dblclick', onViewportDblClick);
-    return () => { vp.removeEventListener('pointerdown', onViewportPointerDown); window.removeEventListener('pointermove', onWindowPointerMove); window.removeEventListener('pointerup', onWindowPointerUp); vp.removeEventListener('mousedown', onViewportPointerDown); window.removeEventListener('mousemove', onWindowPointerMove); window.removeEventListener('mouseup', onWindowPointerUp); vp.removeEventListener('wheel', onViewportWheel); vp.removeEventListener('dblclick', onViewportDblClick); };
-  }, [onViewportPointerDown, onWindowPointerMove, onWindowPointerUp, panX, panY, scale, applyTransform, zoomBy, addStickyNoteAt, activeNoteColor, onViewportWheel, onViewportDblClick]);
+    return () => { vp.removeEventListener('pointerdown', onViewportPointerDown); window.removeEventListener('pointermove', onWindowPointerMove); window.removeEventListener('pointerup', onWindowPointerUp); window.removeEventListener('pointercancel', onWindowPointerCancel); vp.removeEventListener('mousedown', onViewportPointerDown); window.removeEventListener('mousemove', onWindowPointerMove); window.removeEventListener('mouseup', onWindowPointerUp); vp.removeEventListener('wheel', onViewportWheel); vp.removeEventListener('dblclick', onViewportDblClick); };
+  }, [onViewportPointerDown, onWindowPointerMove, onWindowPointerUp, onWindowPointerCancel, panX, panY, scale, applyTransform, zoomBy, addStickyNoteAt, activeNoteColor, onViewportWheel, onViewportDblClick]);
 
   // ── Board lifecycle actions ─────────────────────────────────────────────────
   const renameBoard = useCallback((val) => {
-    if (!board) return;
+    if (!board || !isOwnedByActor(board, actorId)) return;
     const clean = val.trim() || 'Untitled board';
     setBoardTitleEdit(clean);
     const next = touchBoard({ ...boardStateRef.current, title: clean });
+    if (!saveCurrentBoard(next)) return;
     setBoard(next);
-    saveCurrentBoard(next);
-  }, [board, saveCurrentBoard]);
+  }, [board, saveCurrentBoard, actorId, setBoard]);
 
   const linkProject = useCallback((projectId) => {
-    if (!board) return;
+    if (!board || !isOwnedByActor(board, actorId)) return;
     const next = touchBoard({ ...boardStateRef.current, projectId: projectId ? String(projectId) : '' });
+    if (!saveCurrentBoard(next)) return;
     setBoard(next);
-    saveCurrentBoard(next);
     setProjectLinkModalOpen(false);
-  }, [board, saveCurrentBoard]);
+  }, [board, saveCurrentBoard, actorId, setBoard]);
 
   // เปิด modal โดยตั้งค่าเริ่มต้นเป็นความสัมพันธ์ปัจจุบันเสมอ — ผู้ใช้ต้องกด "บันทึกลิงก์" เอง
   // จึงไม่มีการเขียนทับโปรเจกต์เดิมโดยไม่ตั้งใจ
@@ -1219,39 +1621,47 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [board]);
 
   const updateItemText = useCallback((id, val) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board) return;
     const item = board.items.find((i) => i.id === id); if (!item) return;
     const nextItems = board.items.map((i) => i.id === id ? { ...i, text: val } : i);
     const next = touchBoard({ ...boardStateRef.current, items: nextItems });
     clearTimeout(textSaveTimer.current);
     setBoard(next);
+    // The editor overlays this draft even if a failed persistence rolls board state back.
+    const draft = { boardId: next.id, itemId: id, text: val };
+    setTextDraft(draft);
     // Remember the pending edit so leaving the board can flush it instead of dropping the keystrokes.
-    pendingTextSaveRef.current = { boardId: next.id, itemId: id, text: val };
+    pendingTextSaveRef.current = draft;
     textSaveTimer.current = setTimeout(() => {
       const pending = pendingTextSaveRef.current;
-      pendingTextSaveRef.current = null;
       const current = boardStateRef.current;
       if (!pending || !current || current.id !== pending.boardId) return;
-      saveCurrentBoard(touchBoard({ ...current, items: current.items.map((i) => (i.id === pending.itemId ? { ...i, text: pending.text } : i)) }));
+      const nextBoard = touchBoard({ ...current, items: current.items.map((i) => (i.id === pending.itemId ? { ...i, text: pending.text } : i)) });
+      if (commitBoard(nextBoard)) {
+        pendingTextSaveRef.current = null;
+        setTextDraft((draft) => draft?.boardId === pending.boardId && draft?.itemId === pending.itemId ? null : draft);
+      } else setSaveError('บันทึกไม่สำเร็จ กรุณาลองอีกครั้ง ข้อความที่พิมพ์ยังคงอยู่');
     }, 500);
-  }, [board, saveCurrentBoard]);
+  }, [board, commitBoard, setBoard]);
 
   const renameGroup = useCallback((id, val) => {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!board) return; const g = board.groups.find((grp) => grp.id === id); if (g) {
       const nextGroups = board.groups.map((grp) => grp.id === id ? { ...grp, title: val.trim() || 'กลุ่มพื้นที่' } : grp);
       const next = touchBoard({ ...boardStateRef.current, groups: nextGroups });
+      if (!saveCurrentBoard(next)) return;
       setBoard(next);
-      saveCurrentBoard(next);
     }
-  }, [board, saveCurrentBoard]);
+  }, [board, saveCurrentBoard, setBoard]);
 
   const toggleBoardPublic = useCallback((isPublic) => {
-    if (!board) return;
+    if (!board || !isOwnedByActor(board, actorId)) return;
     const next = touchBoard({ ...boardStateRef.current, visibility: isPublic ? 'public' : 'private' });
+    if (!saveCurrentBoard(next)) return;
     setBoard(next);
-    saveCurrentBoard(next);
     setShareModalOpen(false);
-  }, [board, saveCurrentBoard]);
+  }, [board, saveCurrentBoard, actorId, setBoard]);
 
   // ── Project integration for Project Workspace ───────────────────────────────
 
@@ -1358,7 +1768,9 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }
 
   return (
-    <section className="board-canvas-shell" data-testid="board-canvas">
+    <section className={`board-canvas-shell${canEditCurrentBoard ? '' : ' board-canvas-readonly'}`} data-testid="board-canvas" data-readonly={!canEditCurrentBoard}>
+      {saveError && <p className="board-readonly-notice" role="alert">{saveError}</p>}
+      {!canEditCurrentBoard && <p className="board-readonly-notice" role="status">สิทธิ์ดูเท่านั้น — ไม่สามารถแก้ไขเนื้อหาบอร์ดได้</p>}
       <nav className="board-top-left" aria-label="กระดานข้อมูล">
         <div className="board-pill board-pill-brand">
           <button
@@ -1380,7 +1792,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
             </svg>
           </button>
           <div className="board-title-wrap relative flex items-center">
-            <input type="text" value={boardTitleEdit} onChange={(e) => setBoardTitleEdit(e.target.value)} onBlur={(e) => renameBoard(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && renameBoard(e.target.value)} className="board-title-input" title="คลิกเพื่อเปลี่ยนชื่อบอร์ด" />
+            <input type="text" readOnly={!canManageCurrentBoard} value={boardTitleEdit} onChange={(e) => setBoardTitleEdit(e.target.value)} onBlur={(e) => renameBoard(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && renameBoard(e.target.value)} className="board-title-input" title="คลิกเพื่อเปลี่ยนชื่อบอร์ด" />
             <button type="button" onClick={() => setNavDropdownOpen((o) => !o)} className="board-menu-btn" title="เมนูบอร์ดและมุมมอง"><ChevronRight size={14} strokeWidth={2.2} /></button>
             {navDropdownOpen && (
               <div className="board-dropdown">
@@ -1403,7 +1815,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
           <div className="board-sep" />
           <button type="button" onClick={autoArrangeSelectedGrid} className="board-icon-btn board-icon-btn-amber" title="เรียงกริดอัตโนมัติ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M13 2 3 14h9l-1 8 10-12h-9l1-8z"/></svg></button>
           <div className="board-sep" />
-          <button type="button" onClick={openProjectLinkModal} className="board-project-pill" title="เชื่อมโยงโปรเจกต์ MECHA" data-testid="board-project-pill" data-project-state={projectLinkState.state}>
+          <button type="button" onClick={openProjectLinkModal} disabled={!canManageCurrentBoard} className="board-project-pill" title="เชื่อมโยงโปรเจกต์ MECHA" data-testid="board-project-pill" data-project-state={projectLinkState.state}>
             {projectLinkState.state === 'linked'
               ? projectLinkState.project.name
               : projectLinkState.state === 'unavailable' ? 'โปรเจกต์ไม่พร้อมใช้งาน' : 'Link Project'}
@@ -1417,8 +1829,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
           <button type="button" onClick={() => { setRightDrawerMode('comments'); }} className="board-icon-btn board-comment-btn relative" title="ความคิดเห็นบนบอร์ด" aria-label="ความคิดเห็นบนบอร์ด"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg><span className={`board-comment-badge ${board?.comments.length ? '' : 'hidden'}`}>{board?.comments.length}</span></button>
           <button type="button" onClick={() => leaveBoard('/boards')} className="board-icon-btn" title="Boards Overview" aria-label="ไปที่รายการบอร์ด"><LayoutGrid size={16} /></button>
           <div className="board-sep" />
-          <button type="button" onClick={() => setShareModalOpen(true)} className="board-share-btn" title="แชร์บอร์ด">Share</button>
-          <button type="button" onClick={() => setShareModalOpen(true)} className="board-user-badge" title="ผู้ร่วมงานและสิทธิ์">ME</button>
+          {canManageCurrentBoard && <button type="button" onClick={() => setShareModalOpen(true)} className="board-share-btn" title="แชร์บอร์ด">Share</button>}
+          {canManageCurrentBoard && <button type="button" onClick={() => setShareModalOpen(true)} className="board-user-badge" title="ผู้ร่วมงานและสิทธิ์">ME</button>}
           <div className="board-sep" />
           <button type="button" onClick={openDeleteModal} disabled={!canDeleteBoard} className="board-icon-btn board-icon-btn-danger" title={canDeleteBoard ? 'ลบบอร์ดนี้' : 'เฉพาะเจ้าของบอร์ดเท่านั้นที่ลบได้'} aria-label="ลบบอร์ดนี้" data-testid="board-delete-btn"><Trash2 size={16} strokeWidth={2} /></button>
         </div>
@@ -1426,19 +1838,20 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
       <aside className="board-left-dock" aria-label="แถบเครื่องมือด้านซ้าย">
         <div className="board-dock-group">
-          <button type="button" onClick={() => setCurrentTool('select')} className={`board-dock-btn ${currentTool === 'select' ? 'board-dock-btn-active' : ''}`} title="เลือกและย้าย (V)" aria-label="เลือกและย้าย (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11V6a1.6 1.6 0 0 1 3.2 0v4h.8V4.6a1.6 1.6 0 0 1 3.2 0V10h.8V6.6a1.6 1.6 0 0 1 3.2 0V15a6 6 0 0 1-6 6h-1.7a5 5 0 0 1-4-2L4.6 14.9a1.6 1.6 0 0 1 2.5-2L9 14.5V11z" /></svg></button>
-          <button type="button" onClick={() => setCurrentTool('pan')} className={`board-dock-btn ${currentTool === 'pan' ? 'board-dock-btn-active' : ''}`} title="มือ / ลากแคนวาส (H หรือกดค้าง Space)" aria-label="มือ / ลากแคนวาส (H หรือกดค้าง Space)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
+          <button type="button" onClick={() => activateTool('select')} className={`board-dock-btn ${currentTool === 'select' && !openFlyout ? 'board-dock-btn-active' : ''}`} title="เลือกและย้าย (V)" aria-label="เลือกและย้าย (V)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M9 11V6a1.6 1.6 0 0 1 3.2 0v4h.8V4.6a1.6 1.6 0 0 1 3.2 0V10h.8V6.6a1.6 1.6 0 0 1 3.2 0V15a6 6 0 0 1-6 6h-1.7a5 5 0 0 1-4-2L4.6 14.9a1.6 1.6 0 0 1 2.5-2L9 14.5V11z" /></svg></button>
+          <button type="button" onClick={() => activateTool('pan')} className={`board-dock-btn ${currentTool === 'pan' ? 'board-dock-btn-active' : ''}`} title="มือ / ลากแคนวาส (H หรือกดค้าง Space)" aria-label="มือ / ลากแคนวาส (H หรือกดค้าง Space)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="M18 11V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2"/><path d="M14 10V4a2 2 0 0 0-2-2a2 2 0 0 0-2 2v2"/><path d="M10 10.5V6a2 2 0 0 0-2-2a2 2 0 0 0-2 2v8"/><path d="M18 8a2 2 0 1 1 4 0v6a8 8 0 0 1-8 8h-2c-2.8 0-4.5-.86-5.99-2.34l-3.6-3.6a2 2 0 0 1 2.83-2.82L7 15"/></svg></button>
         </div>
         <div className="board-dock-group">
-          <button type="button" onClick={() => setOpenFlyout('sticky')} className={`board-dock-btn ${openFlyout === 'sticky' ? 'board-dock-btn-active' : ''}`} title="โพสต์อิท (S)" aria-label="โพสต์อิท (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg></button>
-          <button type="button" onClick={createGroupFrame} className={`board-dock-btn ${openFlyout === 'group' ? 'board-dock-btn-active' : ''}`} title="สร้างกรอบกลุ่ม (G)" aria-label="สร้างกรอบกลุ่ม (G)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="3" strokeDasharray="4 2"/><path d="M3 9h18"/></svg></button>
-          <button type="button" onClick={() => setCurrentTool('comment')} className={`board-dock-btn ${currentTool === 'comment' ? 'board-dock-btn-active' : ''}`} title="ปักหมุดความคิดเห็น (C)" aria-label="ปักหมุดความคิดเห็น (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('text')} className={`board-dock-btn ${openFlyout === 'text' ? 'board-dock-btn-active' : ''}`} title="ข้อความอิสระ (T)" aria-label="ข้อความอิสระ (T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('shapes')} className={`board-dock-btn ${openFlyout === 'shapes' ? 'board-dock-btn-active' : ''}`} title="รูปทรงและลูกศรเชื่อม"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M11 11l3 3"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('stickers')} className={`board-dock-btn ${openFlyout === 'stickers' ? 'board-dock-btn-active' : ''}`} title="สติกเกอร์และแถบสถานะ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
-          <button type="button" onClick={triggerImageUpload} className={`board-dock-btn ${openFlyout === 'image' ? 'board-dock-btn-active' : ''}`} title="อัปโหลดรูปภาพจากคอมพิวเตอร์"><input type="file" id="boardImageFileInput" accept="image/*" className="hidden" onChange={handleImageFileSelected} /><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></button>
-          <button type="button" onClick={() => { setOpenFlyout('draw'); setCurrentTool('draw'); }} className={`board-dock-btn ${currentTool === 'draw' || openFlyout === 'draw' ? 'board-dock-btn-active' : ''}`} title="วาดมืออิสระ (P)" aria-label="วาดมืออิสระ (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>
-          <button type="button" onClick={() => setOpenFlyout('frameworks')} className={`board-dock-btn ${openFlyout === 'frameworks' ? 'board-dock-btn-active' : ''}`} title="กรอบโครงสร้างว่างเปล่า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M12 3v18"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('sticky')} className={`board-dock-btn ${openFlyout === 'sticky' ? 'board-dock-btn-active' : ''}`} title="โพสต์อิท (S)" aria-label="โพสต์อิท (S)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M16 3H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V8Z"/><path d="M15 3v4a2 2 0 0 0 2 2h4"/></svg></button>
+          <button type="button" onClick={() => activateTool('group')} className={`board-dock-btn ${currentTool === 'group' ? 'board-dock-btn-active' : ''}`} title="สร้างกรอบกลุ่ม (G)" aria-label="สร้างกรอบกลุ่ม (G)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect x="3" y="3" width="18" height="18" rx="3" strokeDasharray="4 2"/><path d="M3 9h18"/></svg></button>
+          <button type="button" onClick={() => activateTool('comment')} className={`board-dock-btn ${currentTool === 'comment' ? 'board-dock-btn-active' : ''}`} title="ปักหมุดความคิดเห็น (C)" aria-label="ปักหมุดความคิดเห็น (C)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M21 15a2 2 0 0 1-2 2H7l-4 4V5a2 2 0 0 1 2-2h14a2 2 0 0 1 2 2z"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('text')} className={`board-dock-btn ${openFlyout === 'text' ? 'board-dock-btn-active' : ''}`} title="ข้อความอิสระ (T)" aria-label="ข้อความอิสระ (T)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.2"><polyline points="4 7 4 4 20 4 20 7"/><line x1="9" y1="20" x2="15" y2="20"/><line x1="12" y1="4" x2="12" y2="20"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('shapes')} className={`board-dock-btn ${openFlyout === 'shapes' ? 'board-dock-btn-active' : ''}`} title="รูปทรงและลูกศรเชื่อม"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><circle cx="8" cy="8" r="4"/><rect x="13" y="13" width="7" height="7" rx="1"/><path d="M11 11l3 3"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('stickers')} className={`board-dock-btn ${openFlyout === 'stickers' ? 'board-dock-btn-active' : ''}`} title="สติกเกอร์และแถบสถานะ"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><polygon points="12 2 15.09 8.26 22 9.27 17 14.14 18.18 21.02 12 17.77 5.82 21.02 7 14.14 2 9.27 8.91 8.26 12 2"/></svg></button>
+          {canEditCurrentBoard && <button type="button" onClick={triggerImageUpload} className={`board-dock-btn ${openFlyout === 'image' ? 'board-dock-btn-active' : ''}`} title="อัปโหลดรูปภาพจากคอมพิวเตอร์"><input type="file" id="boardImageFileInput" accept="image/*" className="hidden" onChange={handleImageFileSelected} /><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="18" height="18" x="3" y="3" rx="2" ry="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/></svg></button>}
+          <button type="button" onClick={() => openToolFlyout('draw')} className={`board-dock-btn ${currentTool === 'draw' || openFlyout === 'draw' ? 'board-dock-btn-active' : ''}`} title="วาดมืออิสระ (P)" aria-label="วาดมืออิสระ (P)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg></button>
+          <button type="button" onClick={() => activateTool('eraser')} className={`board-dock-btn ${currentTool === 'eraser' ? 'board-dock-btn-active' : ''}`} title="ยางลบเส้นวาด (E)" aria-label="ยางลบเส้นวาด (E)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round"><path d="m7 21-4.3-4.3c-1-1-1-2.5 0-3.4l9.6-9.6c1-1 2.5-1 3.4 0l5.6 5.6c1 1 1 2.5 0 3.4L13 21"/><path d="M22 21H7"/><path d="m5 11 9 9"/></svg></button>
+          <button type="button" onClick={() => openToolFlyout('frameworks')} className={`board-dock-btn ${openFlyout === 'frameworks' ? 'board-dock-btn-active' : ''}`} title="กรอบโครงสร้างว่างเปล่า"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><rect width="18" height="18" x="3" y="3" rx="2"/><path d="M3 12h18"/><path d="M12 3v18"/></svg></button>
           <button type="button" onClick={deleteSelected} className={`board-dock-btn board-dock-btn-delete`} title="ลบวัตถุที่เลือก (Del)" aria-label="ลบวัตถุที่เลือก (Del)"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2"><path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/></svg></button>
           {openFlyout && (
             <div
@@ -1729,7 +2142,32 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
       {/* Spacebar is a temporary hand tool: while held, the viewport pans and the previous tool
           returns on release (see onKeyDown/onKeyUp). */}
-      <div className={`board-viewport board-viewport-tool-${currentTool}${isPanning ? ' is-panning' : ''}${spacePan ? ' board-viewport-space-pan' : ''}${spacePan && spaceDragging ? ' is-grabbing' : ''}`} ref={boardRef} style={{ touchAction: 'none', userSelect: 'none' }}>
+      <div
+        className={`board-viewport board-viewport-tool-${currentTool}${isPanning ? ' is-panning' : ''}${spacePan ? ' board-viewport-space-pan' : ''}${spacePan && spaceDragging ? ' is-grabbing' : ''}`}
+        ref={boardRef}
+        tabIndex={0}
+        style={{ touchAction: 'none', userSelect: 'none' }}
+        onBlur={(e) => {
+          if (spacePan && !e.currentTarget.contains(e.relatedTarget)) {
+            setSpacePan(false);
+            setSpaceDragging(false);
+          }
+        }}
+        onPointerMove={(e) => {
+          if (currentTool !== 'eraser') return;
+          const r = boardRef.current?.getBoundingClientRect();
+          if (r) setEraserCursor({ x: e.clientX - r.left, y: e.clientY - r.top });
+        }}
+        onPointerLeave={() => { if (eraserCursor) setEraserCursor(null); }}
+      >
+        {currentTool === 'eraser' && eraserCursor && (
+          <div
+            className="board-eraser-cursor"
+            style={{ left: eraserCursor.x, top: eraserCursor.y }}
+            data-testid="board-eraser-cursor"
+            aria-hidden="true"
+          />
+        )}
         <div className="board-world" style={{ transform: `translate(${panX}px, ${panY}px) scale(${scale})` }}>
           <svg id="connectorsLayer" className="board-svg-layer" width="1" height="1">
             <defs>
@@ -1773,7 +2211,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                     stroke="transparent"
                     strokeWidth={14}
                     className="board-connector-hit"
-                    onPointerDown={(e) => { e.stopPropagation(); setSelectedIds(new Set([conn.id])); }}
+                    onPointerDown={(e) => { e.stopPropagation(); if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return; setSelectedIds(new Set([conn.id])); }}
                   />
                   <path
                     d={d}
@@ -1833,7 +2271,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                     className={`board-canvas-item board-sticky note-${item.color} ${selClass}`}
                   >
                     <div className="board-sticky-header px-2 pt-1 pb-1 flex items-center justify-between cursor-grab relative z-10"><span className="board-sticky-line" /><button type="button" onClick={(e) => { e.stopPropagation(); deleteSingleItem(item.id); }} className="board-sticky-delete" title="ลบรายการนี้">✕</button></div>
-                    <textarea data-editor={item.id} onPointerDown={(e) => e.stopPropagation()} onFocus={() => { selectOnly(item.id); beginTextEdit(item.id); }} onChange={(e) => updateItemText(item.id, e.target.value)} onBlur={endTextEdit} placeholder="เขียนบันทึก..." className="board-sticky-textarea" value={item.text || ''} />
+                    <textarea data-editor={item.id} readOnly={!canEditCurrentBoard} onPointerDown={(e) => e.stopPropagation()} onFocus={() => { if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return; selectOnly(item.id); beginTextEdit(item.id); }} onChange={(e) => {
+                      if (!canEditBoard(boardStateRef.current, actorIdRef.current)) {
+                        e.currentTarget.value = textDraft?.boardId === board.id && textDraft?.itemId === item.id ? textDraft.text : (item.text || '');
+                        return;
+                      }
+                      updateItemText(item.id, e.target.value);
+                    }} onBlur={endTextEdit} placeholder="เขียนบันทึก..." className="board-sticky-textarea" value={textDraft?.boardId === board.id && textDraft?.itemId === item.id ? textDraft.text : (item.text || '')} />
                     <div className="board-resize-handle" onPointerDown={(e) => onResizePointerDown(e, 'item', item.id)} />
                   </div>
                 );
@@ -1842,7 +2286,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                 const textCls = item.variant === 'heading' ? 'text-xl font-extrabold text-zinc-900' : 'text-sm font-medium text-zinc-800';
                 return (
                   <div key={item.id} data-obj-id={item.id} onPointerDown={(e) => onItemPointerDown(e, item.id)} style={{ ...baseStyle }} className={`board-canvas-item board-text rounded-xl hover:bg-white/60 p-2 ${selClass} ${textCls}`}>
-                    <textarea data-editor={item.id} onPointerDown={(e) => e.stopPropagation()} onFocus={() => { selectOnly(item.id); beginTextEdit(item.id); }} onChange={(e) => updateItemText(item.id, e.target.value)} onBlur={endTextEdit} placeholder={item.variant === 'heading' ? 'หัวข้อ...' : 'พิมพ์ข้อความ...'} className="board-text-textarea" value={item.text || ''} />
+                    <textarea data-editor={item.id} readOnly={!canEditCurrentBoard} onPointerDown={(e) => e.stopPropagation()} onFocus={() => { if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return; selectOnly(item.id); beginTextEdit(item.id); }} onChange={(e) => {
+                      if (!canEditBoard(boardStateRef.current, actorIdRef.current)) {
+                        e.currentTarget.value = textDraft?.boardId === board.id && textDraft?.itemId === item.id ? textDraft.text : (item.text || '');
+                        return;
+                      }
+                      updateItemText(item.id, e.target.value);
+                    }} onBlur={endTextEdit} placeholder={item.variant === 'heading' ? 'หัวข้อ...' : 'พิมพ์ข้อความ...'} className="board-text-textarea" value={textDraft?.boardId === board.id && textDraft?.itemId === item.id ? textDraft.text : (item.text || '')} />
                     <div className="board-resize-handle" onPointerDown={(e) => onResizePointerDown(e, 'item', item.id)} />
                   </div>
                 );
@@ -1864,6 +2314,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                       // Only a shape's own body opens its text editor. The resize handle and the
                       // quick-connect arrows are excluded so neither can open two editors.
                       e.stopPropagation();
+                      if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
                       if (e.target.closest && e.target.closest('.board-resize-handle, .board-quick-connect')) return;
                       setSelectedIds(new Set([item.id]));
                       beginTextEdit(item.id);
@@ -1879,12 +2330,16 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
                       <input
                         ref={shapeEditRef}
                         type="text"
+                        readOnly={!canEditCurrentBoard}
                         autoFocus
                         value={item.text || ''}
                         data-editor={item.id}
                         onPointerDown={(e) => e.stopPropagation()}
                         onClick={(e) => e.stopPropagation()}
-                        onChange={(e) => updateItemText(item.id, e.target.value)}
+                        onChange={(e) => {
+                          if (!canEditBoard(boardStateRef.current, actorIdRef.current)) { e.currentTarget.value = item.text || ''; return; }
+                          updateItemText(item.id, e.target.value);
+                        }}
                         onBlur={() => { endTextEdit(); setEditingShapeId(null); }}
                         onKeyDown={(e) => {
                           e.stopPropagation();
@@ -1981,7 +2436,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
           ) : (
             <>
               <div className="board-comments-list">{board && board.comments.length === 0 ? <p className="board-outline-empty">ยังไม่มีความคิดเห็น เริ่มการสนทนาได้เลย</p> : renderComments()}</div>
-              <form onSubmit={submitBoardComment} className="board-comment-form"><input type="text" id="boardCommentInput" required placeholder="เพิ่มความคิดเห็น..." className="board-comment-input" /><button type="submit" className="board-comment-post">โพสต์</button></form>
+              {canEditCurrentBoard && <form onSubmit={submitBoardComment} className="board-comment-form"><input type="text" id="boardCommentInput" required placeholder="เพิ่มความคิดเห็น..." className="board-comment-input" /><button type="submit" className="board-comment-post">โพสต์</button></form>}
             </>
           )}
         </div>
@@ -2007,13 +2462,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
           </div>
         </div>
       )}
-      {shareModalOpen && (
+      {shareModalOpen && canManageCurrentBoard && (
         <div className="board-modal-overlay" onClick={() => setShareModalOpen(false)}>
           <div className="board-modal" onClick={(e) => e.stopPropagation()}>
             <div className="board-modal-header"><h3 className="board-modal-title">แชร์บอร์ด</h3><button type="button" onClick={() => setShareModalOpen(false)} className="board-modal-close">✕</button></div>
-            <form onSubmit={handleInviteCollaborator} className="board-share-form"><input type="text" required placeholder="รหัสพนักงานหรืออีเมล..." className="board-share-input" /><select className="board-share-input"><option value="edit">แก้ไขได้</option><option value="view">ดูได้อย่างเดียว</option></select><button type="submit" className="board-share-invite">เชิญ</button></form>
+            <form onSubmit={handleInviteCollaborator} className="board-share-form"><input type="text" required placeholder="รหัสพนักงานหรืออีเมล..." className="board-share-input" /><select className="board-share-input" aria-label="สิทธิ์ผู้ร่วมงาน"><option value="edit">แก้ไขได้</option><option value="view">ดูได้อย่างเดียว</option></select><button type="submit" className="board-share-invite">เชิญ</button></form>
             <div className="board-share-members">{renderShareMembers()}</div>
-            <div className="board-share-public"><label className="board-share-public-label">แสดงในบอร์ดสาธารณะ <input type="checkbox" defaultChecked={board?.visibility === 'public'} onChange={(e) => toggleBoardPublic(e.target.checked)} /> </label></div>
+            <p className="board-share-local-note">การแชร์และบอร์ดสาธารณะใช้ข้อมูลในเบราว์เซอร์นี้เท่านั้น ไม่ซิงก์ข้ามบัญชี อุปกรณ์ หรือเบราว์เซอร์ และไม่ใช่การเผยแพร่บนอินเทอร์เน็ต</p><div className="board-share-public"><label className="board-share-public-label">แสดงในบอร์ดสาธารณะ <input type="checkbox" defaultChecked={board?.visibility === 'public'} onChange={(e) => toggleBoardPublic(e.target.checked)} /> </label></div>
             <div className="board-modal-actions"><button type="button" onClick={() => setShareModalOpen(false)} className="board-modal-cancel">เสร็จสิ้น</button></div>
           </div>
         </div>
@@ -2063,21 +2518,25 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   // ── Inline render helpers ───────────────────────────────────────────────────
   function handleImageFileSelected(e) {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
+    if (!canEditBoard(boardStateRef.current, actorId)) return;
     const file = e.target.files?.[0]; if (!file) return;
     const reader = new FileReader();
     reader.onload = (ev) => {
-      recordHistory();
+      if (!canEditBoard(boardStateRef.current, actorId)) return;
       if (!boardRef.current || !board) return;
+      recordHistory();
       const r = boardRef.current.getBoundingClientRect();
       const center = screenToWorld(panX, panY, scale, r, r.left + r.width / 2, r.top + r.height / 2);
       const item = newItem('image', { x: Math.round(center.x - 150), y: Math.round(center.y - 110), width: 300, height: 220, src: ev.target.result, zIndex: ++zCounterRef.current });
-      setBoard((prev) => touchBoard({ ...prev, items: [...prev.items, item] }));
+      const next = touchBoard({ ...boardStateRef.current, items: [...boardStateRef.current.items, item] });
+      if (!saveCurrentBoard(next)) return;
+      setBoard(next);
       setSelectedIds(new Set([item.id])); setCurrentTool('select');
-      saveCurrentBoard(boardStateRef.current || board);
     };
     reader.readAsDataURL(file); e.target.value = '';
   }
-  function triggerImageUpload() { setOpenFlyout(null); const input = document.getElementById('boardImageFileInput'); if (input) input.click(); }
+  function triggerImageUpload() { if (!canEditBoard(boardStateRef.current, actorId)) return; setOpenFlyout(null); const input = document.getElementById('boardImageFileInput'); if (input) input.click(); }
 
   // The four directional controls around a selected shape (screenshot 1). Clicking one arms Quick
   // Connect: the next shape the user clicks becomes the target and a connector is created between them.
@@ -2094,7 +2553,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
             aria-label={d.label}
             data-quick-dir={d.dir}
             onPointerDown={(e) => { e.stopPropagation(); e.preventDefault(); }}
-            onClick={(e) => { e.stopPropagation(); startQuickConnect(itemId, d.dir, quickConnect?.kind ?? (currentTool === 'connect' ? pendingConnectorKind : 'arrow')); }}
+            onClick={(e) => { e.stopPropagation(); startQuickConnect(itemId, d.dir, quickConnect?.kind ?? (currentTool === 'connect' ? pendingConnectorKind : 'elbowArrow')); }}
           >
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" style={{ transform: `rotate(${d.dir === 'up' ? 0 : d.dir === 'right' ? 90 : d.dir === 'down' ? 180 : 270}deg)` }}>
               <line x1="12" y1="19" x2="12" y2="5" />
@@ -2117,16 +2576,17 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       </>
     );
   }
-  function removeMember(idx) { if (!board) return; const collaborators = [...board.collaborators]; collaborators.splice(idx, 1); const next = touchBoard({ ...boardStateRef.current, collaborators }); setBoard(next); saveCurrentBoard(next); }
-  function handleInviteCollaborator(e) { e.preventDefault(); const userField = e.currentTarget.querySelector('input[type="text"]'); if (!userField) return; const u = userField.value.trim(); if (!u || !board) return; const next = touchBoard({ ...boardStateRef.current, collaborators: [...board.collaborators, { user: u, role: 'edit' }] }); setBoard(next); saveCurrentBoard(next); userField.value = ''; }
+  function removeMember(idx) { if (!board || !isOwnedByActor(board, actorId)) return; const collaborators = [...board.collaborators]; collaborators.splice(idx, 1); const next = touchBoard({ ...boardStateRef.current, collaborators }); if (!saveCurrentBoard(next)) return; setBoard(next); }
+  function handleInviteCollaborator(e) { e.preventDefault(); if (!board || !isOwnedByActor(board, actorId)) return; const userField = e.currentTarget.querySelector('input[type="text"]'); const roleField = e.currentTarget.querySelector('select'); if (!userField || !roleField) return; const u = userField.value.trim(); if (!u) return; const role = roleField.value === 'view' ? 'view' : 'edit'; const next = touchBoard({ ...boardStateRef.current, collaborators: [...board.collaborators, { user: u, role }] }); if (!saveCurrentBoard(next)) return; setBoard(next); userField.value = ''; }
   function handleCreateBoard(e) {
     e.preventDefault();
     // ตรวจที่ขอบเขตการบันทึก: เก็บได้เฉพาะ id ที่อยู่ในรายการโปรเจกต์ที่ผู้ใช้มองเห็น (หรือว่าง = บอร์ดเดี่ยว)
     const target = projects.find((p) => String(p.id) === String(newBoardProjectId));
+    if (!flushTextSave()) return;
     const created = createBlankBoard({ title: newBoardTitle.trim() || 'Untitled board', visibility: newBoardVisibility, projectId: target ? String(target.id) : '', ownerId: actorId || '' });
-    const next = [created, ...loadBoards()];
-    saveBoards(next);
-    flushTextSave();
+    const creation = addStoredBoard(created);
+    if (!creation.ok) { setSaveError('สร้างบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
+    const next = creation.boards;
     const originState = openBoardRef.current
       ? { [BOARD_ORIGIN_STATE_KEY]: openBoardRef.current[BOARD_ORIGIN_STATE_KEY] }
       : {};
@@ -2138,7 +2598,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   function exportBoardJSON() { if (!board) return; const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(board, null, 2)); const a = document.createElement('a'); a.setAttribute('href', dataStr); a.setAttribute('download', `${board.title.replace(/\s+/g, '_')}.json`); document.body.appendChild(a); a.click(); a.remove(); }
   function renderOutline() { if (!board) return null; const entries = [...board.groups.map((g) => ({ id: g.id, label: g.title, tag: 'กลุ่ม', x: g.x, y: g.y })), ...board.items.map((i) => ({ id: i.id, label: i.text || i.type.toUpperCase(), tag: i.type, x: i.x, y: i.y }))]; return <div className="board-outline-list">{entries.map((ent) => (<button key={ent.id} type="button" className="board-outline-entry"><span className="board-outline-label">{ent.label}</span><span className="board-outline-tag">{ent.tag}</span></button>))}</div>; }
   function renderComments() { if (!board) return null; return board.comments.map((c, idx) => (<div key={idx} className="board-comment-entry"><div className="board-comment-meta"><span className="board-comment-author">{c.author}</span><span className="board-comment-time">{c.time}</span></div><p className="board-comment-text">{c.text}</p></div>)); }
-  function submitBoardComment(e) { e.preventDefault(); const input = document.getElementById('boardCommentInput'); if (!input) return; const text = input.value.trim(); if (!text || !board) return; const comments = [...board.comments, { author: 'ME (คุณ)', text, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]; const next = touchBoard({ ...boardStateRef.current, comments }); setBoard(next); saveCurrentBoard(next); input.value = ''; }
+  function submitBoardComment(e) {
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return false; e.preventDefault(); if (!canEditBoard(boardStateRef.current, actorId)) return false; const input = document.getElementById('boardCommentInput'); if (!input) return false; const text = input.value.trim(); if (!text || !board) return false; const comments = [...board.comments, { author: 'ME (คุณ)', text, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]; const next = touchBoard({ ...boardStateRef.current, comments }); if (!saveCurrentBoard(next)) return false; setBoard(next); input.value = ''; return true; }
   function renderStickerSVG(name) {
     const map = {
       check: (<><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2.4" fill="none" /><path d="m9 12 2 2 4-4" stroke="currentColor" strokeWidth="2.4" fill="none" /></>),

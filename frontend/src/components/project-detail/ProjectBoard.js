@@ -1,8 +1,7 @@
 // frontend/src/components/project-detail/ProjectBoard.js — บอร์ดงาน (ลากการ์ดเปลี่ยนสถานะได้) project Kanban board sourced from the shared task context.
 import { useMemo, useRef, useState } from 'react';
-import { currentEmployees } from '../../data/employeeStore';
-import { useMockData } from '../../context/MockDataContext';
-import { checklistProgressPercent, daysBetween, shortThaiDate, today } from '../../utils/projectTrackingUtils';
+import { checklistProgressPercent, daysBetween, today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { WorkspaceTaskMetadata } from '../TaskBadges';
 
 const BOARD_COLUMNS = [
@@ -12,10 +11,10 @@ const BOARD_COLUMNS = [
   { key: 'completed', title: 'เสร็จแล้ว' },
 ];
 
-const employeeById = (id) => currentEmployees().find((employee) => String(employee.id) === String(id));
 
-function BoardTaskCard({ task, labels = [], onOpen, onDragStart, onDragEnd, isDragging, currentDay }) {
-  const assignee = employeeById(task.assigneeId);
+
+function BoardTaskCard({ task, employees = [], labels = [], onOpen, onDragStart, onDragEnd, isDragging, currentDay, dateFormat }) {
+  const assignee = employees.find((employee) => String(employee.id) === String(task.assigneeId));
   const checklist = Array.isArray(task.checklist) ? task.checklist : [];
   const completed = checklist.filter((item) => item.completed).length;
   const progress = checklistProgressPercent(checklist);
@@ -45,7 +44,7 @@ function BoardTaskCard({ task, labels = [], onOpen, onDragStart, onDragEnd, isDr
           </span>
         )}
         <span className={`project-board-due-date${overdue ? ' overdue' : ''}`}>
-          {task.status === 'completed' ? 'เสร็จแล้ว' : overdue ? `เลย ${Math.abs(daysBetween(currentDay, task.dueDate))} วัน` : shortThaiDate(task.dueDate)}
+          {task.status === 'completed' ? 'เสร็จแล้ว' : overdue ? `เลย ${Math.abs(daysBetween(currentDay, task.dueDate))} วัน` : formatDateDisplay(task.dueDate, dateFormat)}
         </span>
       </div>
       <span className={`project-board-progress status-${task.status}`} aria-label={`เช็กลิสต์ ${completed} จาก ${checklist.length}`}>
@@ -56,14 +55,14 @@ function BoardTaskCard({ task, labels = [], onOpen, onDragStart, onDragEnd, isDr
   );
 }
 
-export default function ProjectBoard({ projectId, onOpenTask }) {
-  const { tasks, projects, labels, actorId, updateTask, access } = useMockData();
+export default function ProjectBoard({ projectId, project, tasks = [], labels = [], employees = [], actorId, onUpdateTask, onOpenTask }) {
+  const [dateFormat] = useEmployeeDateFormat();
   const [draggedTaskId, setDraggedTaskId] = useState(null);
   const [dragOverStatus, setDragOverStatus] = useState('');
   const [boardMessage, setBoardMessage] = useState(null);
   const dragTaskIdRef = useRef(null);
   const suppressClickUntilRef = useRef(0);
-  const project = projects.find((item) => String(item.id) === String(projectId));
+
   const currentDay = today();
   const projectTasks = useMemo(
     () => tasks.filter((task) => String(task.projectId) === String(projectId)),
@@ -77,13 +76,13 @@ export default function ProjectBoard({ projectId, onOpenTask }) {
     setDragOverStatus('');
   };
 
-  const moveTask = (taskId, nextStatus) => {
+  const moveTask = async (taskId, nextStatus) => {
     const task = projectTasks.find((item) => String(item.id) === String(taskId));
     if (!task || task.status === nextStatus) return;
 
     const primaryAssignee = String(actorId) === String(task.assigneeId);
     const reviewer = String(actorId) === String(task.reviewerId);
-    const owner = String(actorId) === String(project?.managerId) || Boolean(project && access.ownsByScope(project));
+    const owner = String(actorId) === String(project?.managerId) || false;
     const teamLead = String(actorId) === String(project?.teamLeadId);
     const privileged = owner || teamLead;
     const stamp = new Date().toISOString();
@@ -126,7 +125,7 @@ export default function ProjectBoard({ projectId, onOpenTask }) {
       };
     } else if (task.status === 'pending_review' && nextStatus === 'completed') {
       if (!reviewer && !privileged) {
-        showBoardMessage(`เฉพาะผู้ตรวจ (${employeeById(task.reviewerId)?.name || 'ผู้ตรวจ'}) หรือ Owner / Team Lead อนุมัติได้`);
+        showBoardMessage(`เฉพาะผู้ตรวจ (${employees.find((person) => String(person.id) === String(task.reviewerId))?.name || 'ผู้ตรวจ'}) หรือ Owner / Team Lead อนุมัติได้`);
         return;
       }
       reviewHistory.push({ action: 'approved', actorId, reviewerId: task.reviewerId, timestamp: stamp });
@@ -166,11 +165,12 @@ export default function ProjectBoard({ projectId, onOpenTask }) {
       return;
     }
 
-    const result = updateTask(task.id, patch, event);
+    const result = onUpdateTask?.(task.id, patch, event);
     if (!result) {
       showBoardMessage('ดำเนินการไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และข้อมูลของงาน');
       return;
     }
+    await Promise.resolve(result);
     showBoardMessage(
       nextStatus === 'in_progress' ? 'เริ่มทำงานแล้ว'
         : nextStatus === 'pending_review' ? 'ส่งตรวจแล้ว งานถูกล็อกระหว่างตรวจ'
@@ -229,8 +229,9 @@ export default function ProjectBoard({ projectId, onOpenTask }) {
                   <BoardTaskCard
                     key={task.id}
                     task={task}
+                    employees={employees}
                     labels={labels}
-                    currentDay={currentDay}
+                    currentDay={currentDay} dateFormat={dateFormat}
                     isDragging={String(draggedTaskId) === String(task.id)}
                     onOpen={(selected) => {
                       if (Date.now() >= suppressClickUntilRef.current) onOpenTask?.(selected);

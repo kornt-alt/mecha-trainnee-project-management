@@ -3,7 +3,7 @@
 // Smoothing must be deterministic, keep the endpoints on the pointer path, and resist long jumps so a
 // fast flick does not tear the stroke away from the cursor. Existing saved strokes are plain path data
 // and are never re-processed by these helpers.
-import { SMOOTHING_DEFAULT, SMOOTHING_MAX, SMOOTHING_MIN, clampSmoothing, smoothPoints } from './strokeSmoothing';
+import { SMOOTHING_DEFAULT, SMOOTHING_MAX, SMOOTHING_MIN, clampSmoothing, smoothPoints, toStrokePath } from './strokeSmoothing';
 
 const pts = (...pairs) => pairs.map(([x, y]) => [x, y]);
 
@@ -63,5 +63,13 @@ describe('smoothPoints', () => {
     expect(smoothPoints(input, 0.6)).toEqual(smoothPoints(input, 0.6));
     expect(smoothPoints(input, 0.6)).not.toBe(input);
     expect(input).toEqual(copy);
+  });
+});
+
+
+describe('toStrokePath', () => {
+  it('uses quadratic curves for sampled freehand strokes and keeps short strokes linear', () => {
+    expect(toStrokePath(pts([0, 0], [10, 10], [20, 0]))).toContain('Q');
+    expect(toStrokePath(pts([0, 0], [10, 10]))).not.toContain('Q');
   });
 });

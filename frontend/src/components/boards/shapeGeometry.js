@@ -105,7 +105,7 @@ export const CONNECTOR_KINDS = {
 export const CONNECTOR_KIND_ORDER = ['line', 'arrow', 'doubleArrow', 'elbow', 'elbowArrow', 'curved', 'curvedArrow', 'dashed', 'dotted'];
 
 export function resolveConnectorKind(kind) {
-  return CONNECTOR_KINDS[kind] || CONNECTOR_KINDS.arrow;
+  return CONNECTOR_KINDS[kind] || CONNECTOR_KINDS.elbowArrow;
 }
 
 // ── Shape boundary geometry ──────────────────────────────────────────────────

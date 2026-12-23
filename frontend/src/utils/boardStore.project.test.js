@@ -6,6 +6,7 @@
 import {
   boardMatchesProject,
   boardsOfProject,
+  canViewBoard,
   createBlankBoard,
   loadBoards,
   normalizeProjectId,
@@ -242,5 +243,78 @@ describe('board storage compatibility', () => {
     window.localStorage.setItem(STORAGE_KEY, payload);
     loadBoards();
     expect(window.localStorage.getItem(STORAGE_KEY)).toBe(payload);
+  });
+});
+
+test('board visibility includes public boards, owners, and listed collaborators only', () => {
+  const actor = 'emp-001';
+  expect(canViewBoard(board({ ownerId: actor }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', collaborators: [{ userId: actor }] }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', collaborators: [{ user: actor }] }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', visibility: 'public' }), actor)).toBe(true);
+  expect(canViewBoard(board({ ownerId: 'other', visibility: 'private' }), actor)).toBe(false);
+  expect(canViewBoard(board({ collaborators: [{}] }), '')).toBe(false);
+});
+
+describe('permission and unavailable-storage safeguards', () => {
+  it('allows board edits for owners and editors, but not Viewer collaborators', () => {
+    const { canEditBoard } = require('./boardStore');
+    const b = board({ ownerId: 'owner', collaborators: [
+      { userId: 'editor', role: 'edit' },
+      { userId: 'viewer', role: 'view' },
+      { userId: 'legacy', role: undefined },
+    ] });
+    expect(canEditBoard(b, 'owner')).toBe(true);
+    expect(canEditBoard(b, 'editor')).toBe(true);
+    expect(canEditBoard(b, 'viewer')).toBe(false);
+    expect(canEditBoard(b, 'legacy')).toBe(false);
+  });
+
+  it('reports failed writes and resumes saving after a successful read', () => {
+    const setSpy = jest.spyOn(Storage.prototype, 'setItem').mockImplementation(() => { throw new Error('quota'); });
+    expect(saveBoards([])).toBe(false);
+    setSpy.mockRestore();
+    expect(saveBoards([])).toBe(true);
+  });
+
+  it('does not write an assumed-empty board list after localStorage read failure', () => {
+    const { boardStorageReadFailed } = require('./boardStore');
+    const existing = '[{"id":"preserve-me"}]';
+    window.localStorage.setItem(STORAGE_KEY, existing);
+    const getSpy = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('storage blocked'); });
+    expect(loadBoards()).toEqual([]);
+    expect(boardStorageReadFailed()).toBe(true);
+    expect(saveBoards([])).toBe(false);
+    getSpy.mockRestore();
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe(existing);
+    expect(loadBoards()).toEqual([{ id: 'preserve-me' }]);
+    expect(saveBoards([{ id: 'updated' }])).toBe(true);
+    expect(window.localStorage.getItem(STORAGE_KEY)).toBe('[{"id":"updated"}]');
+  });
+
+  it('aborts targeted update if the latest storage read fails', () => {
+    const { updateStoredBoard } = require('./boardStore');
+    const getSpy = jest.spyOn(Storage.prototype, 'getItem').mockImplementation(() => { throw new Error('blocked'); });
+    expect(updateStoredBoard({ id: 'target' })).toEqual({ ok: false, reason: 'read-failed' });
+    getSpy.mockRestore();
+  });
+
+  it('updates a target against the latest stored boards and preserves unrelated updates', () => {
+    const { updateStoredBoard } = require('./boardStore');
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([{ id: 'target', title: 'old' }, { id: 'other', title: 'newer' }]));
+    expect(updateStoredBoard({ id: 'target', title: 'changed' }).ok).toBe(true);
+    expect(loadBoards()).toEqual([{ id: 'target', title: 'changed' }, { id: 'other', title: 'newer' }]);
+  });
+
+  it('does not recreate a board deleted after the canvas loaded it', () => {
+    const { updateStoredBoard } = require('./boardStore');
+    window.localStorage.setItem(STORAGE_KEY, JSON.stringify([{ id: 'other' }]));
+    expect(updateStoredBoard({ id: 'deleted', title: 'stale' })).toEqual({ ok: false, reason: 'not-found' });
+    expect(loadBoards()).toEqual([{ id: 'other' }]);
+  });
+
+  it('continues to use the existing malformed JSON empty-list fallback', () => {
+    window.localStorage.setItem(STORAGE_KEY, '{invalid');
+    expect(loadBoards()).toEqual([]);
   });
 });

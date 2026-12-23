@@ -74,6 +74,22 @@ test.describe('Project Workspace — Boards panel', () => {
     await expect(page.getByText('Standalone board')).toHaveCount(0);
   });
 
+  test('lists and counts only boards visible to the current actor', async ({ page }) => {
+    const privateBoard = makeBoard({ id: 'hidden-private', title: 'Hidden private', ownerId: 'other' });
+    await seedBoards(page, [
+      PROJECT_ONE_BOARDS[0],
+      { ...privateBoard, id: 'shared', collaborators: [{ userId: 'emp-001' }] },
+      { ...privateBoard, id: 'public', visibility: 'public' },
+      privateBoard,
+    ]);
+    await openWorkspace(page);
+    for (const id of ['board-a', 'shared', 'public']) {
+      await expect(page.getByTestId(`project-board-link-${id}`)).toBeVisible();
+    }
+    await expect(page.getByTestId('project-board-link-hidden-private')).toHaveCount(0);
+    await expect(page.getByTestId('project-boards-count')).toHaveText('3 บอร์ด');
+  });
+
   test('orders boards by updatedAt descending', async ({ page }) => {
     await seedBoards(page, [...PROJECT_ONE_BOARDS, OTHER_PROJECT_BOARD]);
     await openWorkspace(page);
@@ -89,7 +105,9 @@ test.describe('Project Workspace — Boards panel', () => {
   });
 
   test('shows an empty state when the project has no boards', async ({ page }) => {
-    await seedBoards(page, [OTHER_PROJECT_BOARD, STANDALONE_BOARD]);
+    await seedBoards(page, [OTHER_PROJECT_BOARD, STANDALONE_BOARD,
+      makeBoard({ id: 'hidden-private', title: 'Hidden private', ownerId: 'other' }),
+    ]);
     await openWorkspace(page);
 
     await expect(page.getByTestId('project-boards-empty')).toBeVisible();

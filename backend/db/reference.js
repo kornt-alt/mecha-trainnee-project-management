@@ -18,9 +18,11 @@ const listTeams = async () => {
   return rows;
 };
 
+const createLabel = async ({ name, color }) => { const [existing] = await query('SELECT id, name, color FROM labels WHERE LOWER(name)=LOWER(?) LIMIT 1', [name]); if (existing[0]) { const e = new Error('ป้ายนี้มีอยู่แล้ว'); e.status = 409; e.expose = true; throw e; } const [result] = await query('INSERT INTO labels (name, color) VALUES (?, ?)', [name, color]); return { id: result.insertId, name, color }; };
+
 const listLabels = async () => {
   const [rows] = await query('SELECT id, name, color FROM labels ORDER BY id');
   return rows;
 };
 
-module.exports = { listDepartments, listTeams, listLabels };
+module.exports = { listDepartments, listTeams, listLabels, createLabel };

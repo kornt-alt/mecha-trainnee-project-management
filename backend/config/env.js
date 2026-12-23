@@ -4,6 +4,8 @@
 // เพิ่มค่าใหม่ใน .env เมื่อไหร่ ให้เพิ่มที่ไฟล์นี้ + .env.example ด้วยเสมอ (ห้ามอ่าน process.env ที่ไฟล์อื่น)
 'use strict';
 
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
 const { loadRuntimeEnvironment } = require('./runtimeEnvironment');
 const { parseTelegramWorkerSettings } = require('./telegramWorkerSettings');
 const source = loadRuntimeEnvironment();

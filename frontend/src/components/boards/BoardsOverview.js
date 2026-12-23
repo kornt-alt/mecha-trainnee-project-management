@@ -3,9 +3,10 @@ import { useMemo, useRef, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Form } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
-import { createBlankBoard, boardPath, deleteBoardByIdForActor, isOwnedByActor, loadBoards, normalizeBoardId, resolveBoardProject, saveBoards } from '../../utils/boardStore';
+import { canViewBoard, boardPath, isOwnedByActor, loadBoards, normalizeBoardId, normalizeProjectId, removeStoredBoard, resolveBoardProject } from '../../utils/boardStore';
 import { boardOriginState } from '../../utils/boardNavigation';
 import { Folder, LayoutDashboard, Plus, Trash2 } from '../common/Icons';
+import CreateBoardModal from './CreateBoardModal';
 import '../../styles/boards.css';
 
 const SECTIONS = [
@@ -13,11 +14,6 @@ const SECTIONS = [
   { key: 'shared', title: 'แชร์กับฉัน' },
   { key: 'public', title: 'บอร์ดสาธารณะ' },
 ];
-
-function isSharedWithMe(board, actorId) {
-  const me = String(actorId || '');
-  return (board.collaborators || []).some((c) => String(c.userId || c.user || '') === me);
-}
 
 export default function BoardsOverview() {
   const navigate = useNavigate();
@@ -27,8 +23,6 @@ export default function BoardsOverview() {
   const [query, setQuery] = useState('');
   const [projectFilter, setProjectFilter] = useState('all');
   const [showCreate, setShowCreate] = useState(false);
-  const [title, setTitle] = useState('');
-  const [visibility, setVisibility] = useState('private');
   const [projectId, setProjectId] = useState('');
   const [projectLocked, setProjectLocked] = useState(false);
   const [staleProjectId, setStaleProjectId] = useState('');
@@ -39,7 +33,9 @@ export default function BoardsOverview() {
   const visibleProjects = projects;
 
   // อ่านเจตนาจาก URL ตรง ๆ ระหว่าง render เพื่อใช้ทั้งใน effect และใน ref กันการรันซ้ำ
-  const projectParam = searchParams.get('project') || '';
+  // normalize id ตั้งแต่ต้นทาง — deep link ที่มีช่องว่าง (เช่น ?project=%20%201%20%20) ต้องหมายถึง
+  // โปรเจกต์เดียวกับ "1" ทั้งตัวกรอง ตัวเลือกใน <select> และการเช็คว่าโปรเจกต์มองเห็นได้
+  const projectParam = normalizeProjectId(searchParams.get('project') || '');
   const createParam = searchParams.get('create') || '';
   // ผูกได้เฉพาะ id ที่ผู้ใช้มองเห็นจริง — id ที่ถูกลบ/ถูกจำกัดสิทธิ์/พิมพ์ผิด จะไม่ถูกใส่ในบอร์ดใหม่
   const requestedProjectVisible = projectParam
@@ -83,7 +79,9 @@ export default function BoardsOverview() {
   const filtered = useMemo(() => {
     const q = query.trim().toLowerCase();
     return boards.filter((b) => {
-      const projectOk = projectFilter === 'all' || String(b.projectId || '') === String(projectFilter);
+      // normalize ทั้งสองฝั่งก่อนเทียบ (helper เดียวกับ boardStore) — id ที่เก็บไว้มีช่องว่าง
+      // (เช่น " 1 ") ต้องจับคู่กับ "1" ได้ และตัวกรองจาก deep link ก็ต้อง trim เช่นกัน
+      const projectOk = projectFilter === 'all' || normalizeProjectId(b.projectId) === normalizeProjectId(projectFilter);
       const queryOk = !q || String(b.title || '').toLowerCase().includes(q);
       return projectOk && queryOk;
     });
@@ -91,17 +89,13 @@ export default function BoardsOverview() {
 
   const sectionBoards = useMemo(() => {
     const me = String(actorId || '');
+    const visible = filtered.filter((board) => canViewBoard(board, actorId));
     return {
-      mine: filtered.filter((b) => String(b.ownerId || '') === me && b.visibility !== 'public'),
-      shared: filtered.filter((b) => String(b.ownerId || '') !== me && (isSharedWithMe(b, actorId) || b.visibility === 'public')),
-      public: filtered.filter((b) => b.visibility === 'public'),
+      mine: visible.filter((b) => String(b.ownerId || '') === me && b.visibility !== 'public'),
+      shared: visible.filter((b) => String(b.ownerId || '') !== me),
+      public: visible.filter((b) => b.visibility === 'public'),
     };
   }, [filtered, actorId]);
-
-  const persist = (next) => {
-    setBoards(next);
-    saveBoards(next);
-  };
 
   const openBoard = (id) => navigate(boardPath(id), { state: overviewState() });
 
@@ -121,37 +115,17 @@ export default function BoardsOverview() {
     if (!pendingDelete) return;
     const id = normalizeBoardId(pendingDelete.id);
     // Re-read storage so a stale in-memory list can never drop somebody else's board.
-    const { removed, boards: next } = deleteBoardByIdForActor(loadBoards(), id, actorId);
-    if (removed) persist(next);
+    const result = removeStoredBoard(id, actorId);
+    if (!result.ok) return;
+    if (result.removed) setBoards(result.boards);
     setPendingDelete(null);
   };
-
-  const lockedProject = visibleProjects.find((p) => String(p.id) === String(projectId)) || null;
 
   // Stamp the origin so the canvas can send the user back here (filters included) via Exit/Delete.
   const overviewLocation = () => `/boards${projectFilter !== 'all' ? `?project=${encodeURIComponent(projectFilter)}` : ''}`;
   const overviewState = () => boardOriginState('overview', { from: overviewLocation() });
 
-  const onCreate = (e) => {
-    e.preventDefault();
-    // Validate at the boundary: whatever ended up in state, only a visible project id may be saved.
-    const target = visibleProjects.find((p) => String(p.id) === String(projectId));
-    const board = createBlankBoard({
-      title: title.trim() || 'Untitled board',
-      visibility,
-      projectId: target ? String(target.id) : '',
-      ownerId: actorId || '',
-    });
-    const next = [board, ...boards];
-    persist(next);
-    setShowCreate(false);
-    setTitle('');
-    setVisibility('private');
-    setProjectId('');
-    setProjectLocked(false);
-    setStaleProjectId('');
-    navigate(boardPath(board.id), { state: overviewState() });
-  };
+
 
   return (
     <div className="boards-page" data-testid="boards-page">
@@ -190,7 +164,7 @@ export default function BoardsOverview() {
       </div>
 
       <div className="boards-note">
-        ข้อมูลบอร์ดถูกเก็บในเบราว์เซอร์เครื่องนี้เท่านั้น (frontend-only) ไม่มีการซิงก์ข้ามผู้ใช้/อุปกรณ์ และการแชร์เป็นข้อมูลเมตาใน UI เท่านั้น
+        ข้อมูลบอร์ด การตั้งค่าสาธารณะ และผู้ร่วมงานมีผลเฉพาะข้อมูลในเบราว์เซอร์นี้เท่านั้น ไม่ซิงก์ข้ามบัญชี เบราว์เซอร์ หรืออุปกรณ์ และไม่เผยแพร่บนอินเทอร์เน็ต
       </div>
 
       {SECTIONS.map((section) => {
@@ -293,64 +267,21 @@ export default function BoardsOverview() {
         </div>
       )}
 
-      {showCreate && (
-        <div className="boards-modal-overlay" onClick={closeCreate} data-testid="boards-create-modal">
-          <div className="boards-modal" onClick={(e) => e.stopPropagation()}>
-            <h3 className="boards-modal-title">สร้างบอร์ดใหม่</h3>
-            <form onSubmit={onCreate} className="boards-modal-form">
-              <label className="boards-modal-label">ชื่อบอร์ด</label>
-              <Form.Control
-                value={title}
-                onChange={(e) => setTitle(e.target.value)}
-                placeholder="เช่น Sprint Planning"
-                data-testid="boards-create-title"
-                autoFocus
-              />
-              <label className="boards-modal-label">การมองเห็น</label>
-              <Form.Select value={visibility} onChange={(e) => setVisibility(e.target.value)} data-testid="boards-create-visibility">
-                <option value="private">ส่วนตัว</option>
-                <option value="public">สาธารณะ</option>
-              </Form.Select>
-              <label className="boards-modal-label">เชื่อมโยงโปรเจกต์ (ไม่บังคับ)</label>
-              {projectLocked && lockedProject ? (
-                <div className="d-flex align-items-center justify-content-between gap-2" data-testid="boards-create-project-locked">
-                  <span className="fw-semibold">{lockedProject.name}</span>
-                  <Button
-                    type="button"
-                    variant="link"
-                    size="sm"
-                    className="p-0"
-                    onClick={() => setProjectLocked(false)}
-                    data-testid="boards-create-project-change"
-                  >
-                    เปลี่ยน
-                  </Button>
-                </div>
-              ) : (
-                <Form.Select
-                  value={projectId}
-                  onChange={(e) => { setProjectId(e.target.value); setStaleProjectId(''); }}
-                  data-testid="boards-create-project"
-                >
-                  <option value="">ไม่เชื่อมโยง</option>
-                  {visibleProjects.map((p) => (
-                    <option key={p.id} value={p.id}>{p.name}</option>
-                  ))}
-                </Form.Select>
-              )}
-              {staleProjectId && (
-                <p className="text-muted small mb-0" role="status" data-testid="boards-create-stale-project">
-                  โปรเจกต์ #{staleProjectId} ไม่พร้อมใช้งาน — เลือกโปรเจกต์ใหม่ หรือสร้างเป็นบอร์ดเดี่ยว
-                </p>
-              )}
-              <div className="boards-modal-actions">
-                <Button variant="light" type="button" onClick={closeCreate}>ยกเลิก</Button>
-                <Button variant="primary" type="submit" data-testid="boards-create-submit">สร้างและเปิด</Button>
-              </div>
-            </form>
-          </div>
-        </div>
-      )}
+      <CreateBoardModal
+        show={showCreate}
+        onClose={closeCreate}
+        actorId={actorId}
+        visibleProjects={visibleProjects}
+        initialProjectId={projectId}
+        initialProjectLocked={projectLocked}
+        initialStaleProjectId={staleProjectId}
+        onCreated={(created, next) => {
+          setBoards(next);
+          setShowCreate(false);
+          setProjectLocked(false);
+          navigate(boardPath(created.id), { state: boardOriginState('overview') });
+        }}
+      />
     </div>
   );
 }

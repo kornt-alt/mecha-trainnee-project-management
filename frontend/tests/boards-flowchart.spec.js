@@ -48,8 +48,6 @@ const readBoard = (page, index = 0) => page.evaluate(([key, i]) => {
   return all[i];
 }, [STORAGE_KEY, index]);
 
-const selectedIds = (page) => page.evaluate(() => Array.from(document.querySelectorAll('.board-canvas-item.selected')).map((el) => el.getAttribute('data-obj-id')));
-
 async function openBoard(page, id) {
   await page.goto(`${BASE}/boards/${id}`);
   await expect(page.getByTestId('board-canvas')).toBeVisible({ timeout: 15000 });
@@ -393,8 +391,11 @@ test.describe('Flowchart shapes — real silhouettes, all selectable/movable/res
     }
     // Every silhouette is genuinely different geometry.
     expect(paths.size).toBe(CORE_SHAPES.length + EXTRA_SHAPES.length);
+  });
 
-    // The last shape (stored data) can be moved, resized and its text edited.
+  test('storedData shape can be moved and resized', async ({ page }) => {
+    await seedBoards(page, [makeBoard({ id: 'fc-resize', items: [shape('storedData', 360, 260, 'storedData')] })]);
+    await openBoard(page, 'fc-resize');
     const node = page.locator('.board-shape-body[data-shape-type="storedData"]');
     const before = (await readBoard(page)).items.find((i) => i.shapeType === 'storedData');
     const box = await node.boundingBox();
@@ -402,29 +403,35 @@ test.describe('Flowchart shapes — real silhouettes, all selectable/movable/res
     await page.mouse.down();
     await page.mouse.move(box.x + box.width / 2 + 60, box.y + 80, { steps: 8 });
     await page.mouse.up();
-    await page.waitForTimeout(400);
+    await expect.poll(async () => (await readBoard(page)).items.find((i) => i.shapeType === 'storedData')?.x).toBeGreaterThan(before.x);
     const movedItem = (await readBoard(page)).items.find((i) => i.shapeType === 'storedData');
-    expect(movedItem.x).toBeGreaterThan(before.x);
 
     const handle = await node.locator('.board-resize-handle').boundingBox();
     await page.mouse.move(handle.x + handle.width / 2, handle.y + handle.height / 2);
     await page.mouse.down();
     await page.mouse.move(handle.x + 60, handle.y + 40, { steps: 6 });
     await page.mouse.up();
-    await page.waitForTimeout(400);
-    expect((await readBoard(page)).items.find((i) => i.shapeType === 'storedData').width).toBeGreaterThan(movedItem.width);
+    await expect.poll(async () => (await readBoard(page)).items.find((i) => i.shapeType === 'storedData')?.width).toBeGreaterThan(movedItem.width);
+    await expect(node.locator('.board-shape-label')).toHaveCount(1);
+    await expect(node.locator('input')).toHaveCount(0);
+  });
 
-    const box2 = await node.boundingBox();
-    await page.mouse.dblclick(box2.x + box2.width / 2, box2.y + box2.height / 2);
-    await page.waitForTimeout(300);
-    await node.locator('input').fill('ข้อมูล');
+  test('shape label editing persists independently of the all-shapes geometry scenario', async ({ page }) => {
+    await seedBoards(page, [makeBoard({ id: 'fc-edit', items: [shape('stored', 360, 260, 'storedData')] })]);
+    await openBoard(page, 'fc-edit');
+    const node = page.locator('.board-shape-body[data-shape-type="storedData"]');
+    await expect(node).toBeVisible();
+    const box = await node.boundingBox();
+    await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+    const editor = node.locator('input');
+    await expect(editor).toBeVisible();
+    await editor.fill('ข้อมูล');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(400);
-    const stored = (await readBoard(page)).items.find((i) => i.shapeType === 'storedData');
-    expect(stored.text).toBe('ข้อมูล');
-    // Text stays on the shape object — no extra floating text object was created.
+    await expect(node.locator('.board-shape-label')).toHaveText('ข้อมูล');
+    await expect.poll(async () => (await readBoard(page)).items.find((i) => i.id === 'stored')?.text).toBe('ข้อมูล');
     expect((await readBoard(page)).items.filter((i) => i.type === 'text')).toHaveLength(0);
   });
+
 });
 
 // ── 4. Connector kinds ─────────────────────────────────────────────────────
@@ -442,31 +449,79 @@ test.describe('Connectors — kinds, arrowheads, attachment, selection, delete, 
     for (const k of kinds) await expect(page.getByTestId(`connector-${k}`)).toHaveCount(1);
   });
 
-  test('each connector kind creates an attached connector with the right geometry', async ({ page }) => {
-    await seedBoards(page, [makeBoard({ id: 'c-kinds', items: [shape('A', 300, 200), shape('B', 750, 200), shape('C', 300, 450), shape('D', 750, 450)] })]);
-    await openBoard(page, 'c-kinds');
+  test('all nine connector kinds create rendered connectors attached to their endpoint shapes', async ({ page }) => {
+    const kinds = ['line', 'arrow', 'doubleArrow', 'elbow', 'elbowArrow', 'curved', 'curvedArrow', 'dashed', 'dotted'];
+    const items = [
+      shape('A', 150, 80), shape('B', 450, 80), shape('C', 750, 80),
+      shape('D', 150, 280), shape('E', 450, 280), shape('F', 750, 280),
+      shape('G', 150, 480), shape('H', 450, 480), shape('I', 750, 480),
+    ];
+    const pairs = [['A','B'], ['B','C'], ['D','E'], ['E','F'], ['G','H'], ['H','I'], ['A','D'], ['B','E'], ['C','F']];
+    await seedBoards(page, [makeBoard({ id: 'c-all-kinds', items })]);
+    await openBoard(page, 'c-all-kinds');
 
-    // Draw one connector per kind between successive shape pairs, via the real toolbar flow. All pairs
-    // are distinct (duplicate suppression is covered separately) and all shapes stay inside the viewport.
-    const pairs = [['A', 'B'], ['B', 'C'], ['C', 'D'], ['D', 'A']];
-    for (const [from, to] of pairs) {
+    const endpointGaps = async () => page.evaluate(() => {
+      const layer = document.querySelector('#connectorsLayer');
+      const layerCtm = layer.getScreenCTM();
+      const distance = (selector, screenPoint) => {
+        const path = document.querySelector(selector);
+        const ctm = path.getScreenCTM();
+        const point = new DOMPoint(screenPoint.x, screenPoint.y).matrixTransform(ctm.inverse());
+        let min = Infinity;
+        for (let step = 0; step <= 400; step += 1) {
+          const candidate = path.getPointAtLength(path.getTotalLength() * step / 400);
+          min = Math.min(min, Math.hypot(candidate.x - point.x, candidate.y - point.y));
+        }
+        return min * Math.hypot(ctm.a, ctm.b);
+      };
+      return Array.from(layer.querySelectorAll('.board-connector')).map((group) => {
+        const hitPath = group.querySelector('path[stroke="transparent"]');
+        const start = hitPath.getPointAtLength(0);
+        const end = hitPath.getPointAtLength(hitPath.getTotalLength());
+        const screenStart = new DOMPoint(start.x, start.y).matrixTransform(layerCtm);
+        const screenEnd = new DOMPoint(end.x, end.y).matrixTransform(layerCtm);
+        return {
+          kind: group.getAttribute('data-conn-kind'),
+          start: distance(`[data-obj-id="${group.getAttribute('data-from')}"] .board-shape-path`, screenStart),
+          end: distance(`[data-obj-id="${group.getAttribute('data-to')}"] .board-shape-path`, screenEnd),
+        };
+      });
+    });
+
+    for (let i = 0; i < kinds.length; i += 1) {
+      const [from, to] = pairs[i];
       await openShapePicker(page);
-      await page.getByTestId('connector-arrow').click();
-      await page.waitForTimeout(200);
+      await page.getByTestId(`connector-${kinds[i]}`).click();
       await expect(page.locator('.board-connector-banner')).toBeVisible();
       const fb = await page.locator(`[data-obj-id="${from}"]`).boundingBox();
       await page.mouse.click(fb.x + fb.width / 2, fb.y + fb.height / 2);
-      await page.waitForTimeout(250);
       const tb = await page.locator(`[data-obj-id="${to}"]`).boundingBox();
       await page.mouse.click(tb.x + tb.width / 2, tb.y + tb.height / 2);
-      await page.waitForTimeout(400);
+      await expect(page.locator(`[data-conn-kind="${kinds[i]}"]`)).toHaveCount(1);
+      await expect(page.locator('.board-connector-banner')).toHaveCount(0);
+      const saved = (await readBoard(page)).connectors.find((c) => c.kind === kinds[i]);
+      expect(saved).toMatchObject({ kind: kinds[i], fromId: from, toId: to });
+      const endpoints = (await endpointGaps()).find((entry) => entry.kind === kinds[i]);
+      expect(endpoints.start).toBeLessThan(1.5);
+      expect(endpoints.end).toBeLessThan(1.5);
+      const line = page.locator(`[data-conn-kind="${kinds[i]}"] .board-connector-line`);
+      const originalPath = await line.getAttribute('d');
+      expect(originalPath).toMatch(/^M /);
+
+      // Move its source and prove the rendered path updates while the persisted edge remains attached.
+      const source = page.locator(`[data-obj-id="${from}"]`);
+      const box = await source.boundingBox();
+      await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2);
+      await page.mouse.down();
+      await page.mouse.move(box.x + box.width / 2 + 25, box.y + box.height / 2 + 20, { steps: 3 });
+      await page.mouse.up();
+      await expect.poll(() => line.getAttribute('d')).not.toBe(originalPath);
+      expect((await readBoard(page)).connectors.find((c) => c.kind === kinds[i])).toMatchObject({ fromId: from, toId: to });
+      const movedEndpoints = (await endpointGaps()).find((entry) => entry.kind === kinds[i]);
+      expect(movedEndpoints.start).toBeLessThan(1.5);
+      expect(movedEndpoints.end).toBeLessThan(1.5);
     }
-    expect((await readBoard(page)).connectors).toHaveLength(4);
-    // Each connector is a real SVG object in the canvas layer, not a decorative overlay.
-    expect(await page.locator('#connectorsLayer .board-connector').count()).toBe(4);
-    // Arrowhead markers are attached to the visible stroke.
-    const markerEnd = await page.locator('#connectorsLayer .board-connector path[stroke="#3F3F46"]').first().getAttribute('marker-end');
-    expect(markerEnd).toContain('conn-arrow');
+    expect(await page.locator('#connectorsLayer .board-connector').count()).toBe(9);
   });
 
   for (const kind of ['elbowArrow', 'elbow']) {
@@ -673,7 +728,7 @@ test.describe('Quick Connect — arrows around a selected shape', () => {
     const board = await readBoard(page);
     expect(board.connectors).toHaveLength(1);
     expect(board.connectors[0]).toMatchObject({ fromId: 'A', toId: 'B' });
-    expect(board.connectors[0].kind).toBe('arrow');
+    expect(board.connectors[0].kind).toBe('elbowArrow');
     // The target did not move and did not open its text editor.
     const bAfter = board.items.find((i) => i.id === 'B');
     expect(bAfter.x).toBe(bBefore.x);
@@ -744,15 +799,14 @@ test.describe('Quick Connect — arrows around a selected shape', () => {
     await expect(page.locator('[data-testid="board-connector-banner"]')).toHaveCount(0);
     expect((await readBoard(page)).connectors).toHaveLength(0);
 
-    // Clicking the source shape itself must not create a self-connection.
+    // Clicking the source itself is ignored: mode stays armed and no self-connection is created.
     await arm();
     const a = await page.locator('[data-obj-id="A"]').boundingBox();
     await page.mouse.click(a.x + a.width / 2, a.y + a.height / 2);
-    await page.waitForTimeout(400);
+    await expect(page.locator('[data-testid="board-connector-banner"]')).toBeVisible();
     expect((await readBoard(page)).connectors).toHaveLength(0);
 
-    // A real connection is created, and repeating it does not duplicate it.
-    await arm();
+    // Complete the still-armed interaction directly; do not click its active direction again.
     const b = await page.locator('[data-obj-id="B"]').boundingBox();
     await page.mouse.click(b.x + b.width / 2, b.y + b.height / 2);
     await page.waitForTimeout(400);

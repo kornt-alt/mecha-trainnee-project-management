@@ -27,4 +27,8 @@ const listActivities = async (projectId) => {
   return rows;
 };
 
-module.exports = { listDeliverables, listActivities };
+const createDeliverable = async (projectId, b) => { const { execute } = require('./pool'); const [r] = await execute('INSERT INTO deliverables (project_id,title,description,related_task_id,responsible_id,due_date,status,attachments) VALUES (?,?,?,?,?,?,?,?)',[Number(projectId),String(b.title).trim(),b.description||null,b.relatedTaskId||null,b.responsibleId||null,b.dueDate||null,b.status||'pending',JSON.stringify(b.attachments||[])]); return r.insertId; };
+const updateDeliverable = async (id,b) => { const { execute }=require('./pool'); const map={title:'title',description:'description',relatedTaskId:'related_task_id',responsibleId:'responsible_id',dueDate:'due_date',status:'status',attachments:'attachments'}; const sets=[];const p=[];for(const [k,c] of Object.entries(map))if(b[k]!==undefined){sets.push(`${c}=?`);p.push(c==='attachments'?JSON.stringify(b[k]):(b[k] === '' ? null:b[k]));}if(!sets.length)return; p.push(Number(id));await execute(`UPDATE deliverables SET ${sets.join(', ')},updated_at=NOW() WHERE id=?`,p); };
+const recordActivity = async ({ projectId, taskId=null, deliverableId=null, actorId, type, description, meta=null }) => { const { execute }=require('./pool'); await execute('INSERT INTO activities (project_id,task_id,deliverable_id,actor_id,type,description,meta) VALUES (?,?,?,?,?,?,?)',[Number(projectId),taskId?Number(taskId):null,deliverableId?Number(deliverableId):null,actorId,type,description,meta?JSON.stringify(meta):null]); };
+const deleteDeliverable = async (id) => { const { execute }=require('./pool'); await execute('DELETE FROM deliverables WHERE id=?',[Number(id)]); };
+module.exports = { listDeliverables, listActivities, createDeliverable, updateDeliverable, deleteDeliverable, recordActivity };

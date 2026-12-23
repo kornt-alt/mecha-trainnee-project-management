@@ -2,24 +2,15 @@
 //
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import EmployeeIdCard from './EmployeeIdCard';
+import { api } from '../../utils/api';
+import { setRememberedSession, clearRememberedSession, setAuthenticatedSession } from '../../utils/session';
 import { currentEmployees } from '../../data/employeeStore';
 import { login } from '../../services/authService';
 import { getRememberedSession, setLoginSession, setRememberedSession, clearRememberedSession } from '../../utils/session';
 
 // สีพื้นรูปบนบัตร — วนตามลำดับพนักงาน (mock ไม่มีรูปจริง)
 const CARD_TONES = ['#60a5fa', '#7dd3fc', '#93c5fd', '#a5b4fc', '#67e8f9', '#818cf8', '#38bdf8', '#c4b5fd'];
-// ค้นจากรายชื่อล่าสุดทุกครั้ง (ผู้ใช้ที่เพิ่ม / แก้ในหน้าจัดการผู้ใช้ login ได้ทันที)
-const loginEmployees = () => currentEmployees().map((person, index) => ({
-  id: person.id,
-  name: person.name,
-  position: person.position,
-  department: person.department,
-  tone: CARD_TONES[index % CARD_TONES.length],
-  isActive: person.isActive !== false,
-}));
 const ID_PATTERN = /^emp-\d{3,}$/;
-const findEmployee = (value) => loginEmployees().find((item) => item.id === String(value).trim().toLowerCase()) || null;
-
 const wait = (duration, signal) => {
   if (signal?.aborted) return Promise.resolve(false);
   if (duration <= 0) return Promise.resolve(true);
@@ -126,7 +117,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     const value = event.target.value;
     const normalizedId = value.trim().toLowerCase();
     const isCompleteId = ID_PATTERN.test(normalizedId);
-    const match = normalizedId ? findEmployee(normalizedId) : null;
+    const match = null;
     setEmployeeId(value);
     setEmployee(match);
     setErrors((previous) => ({ ...previous, employeeId: '' }));
@@ -170,6 +161,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     if (onDismiss) onDismiss();
   };
 
+  const runSignature = async (matchedEmployee, authenticated) => {
   const runSignature = async (matchedEmployee, authResponse) => {
     const controller = new AbortController();
     animationControllerRef.current = controller;
@@ -223,6 +215,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     setIsRunning(false);
     setIsOpen(false);
     resetDemo();
+    if (authenticated) setAuthenticatedSession(authenticated);
     setLoginSession(authResponse);
     if (onLoggedIn) onLoggedIn(matchedEmployee);
   };
@@ -244,6 +237,32 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
       return;
     }
 
+    setStatus('กำลังตรวจสอบข้อมูลเข้าสู่ระบบ…');
+    api.publicPost('/auth/login', { userid: normalizedId, password })
+      .then((response) => {
+        const user = response?.user;
+        if (!response?.token || !user) throw new Error('ข้อมูลจากเซิร์ฟเวอร์ไม่ครบถ้วน');
+        const authenticated = { token: response.token, user };
+        if (!authenticated.user?.employeeId && !authenticated.user?.userid) throw new Error('ข้อมูลผู้ใช้จากเซิร์ฟเวอร์ไม่ถูกต้อง');
+        if (remember) setRememberedSession(user.employeeId || user.userid);
+        const displayEmployee = {
+          id: String(user.employeeId || user.userid),
+          name: user.name || normalizedId,
+          position: user.position || '',
+          department: user.departmentId || '',
+          tone: CARD_TONES[0],
+          isActive: true,
+        };
+        setEmployee(displayEmployee);
+        setPassword('');
+        setStatus('');
+        runSignature(displayEmployee, authenticated);
+      })
+      .catch((error) => {
+        setStatus('');
+        setErrors((previous) => ({ ...previous, employeeId: error.status === 401 ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : '', password: error.status === 401 ? 'ตรวจสอบข้อมูลแล้วลองใหม่อีกครั้ง' : '' }));
+        if (error.status !== 401) setStatus(error.message || 'ไม่สามารถเข้าสู่ระบบได้');
+      });
     setStatus('');
     setIsAuthenticating(true);
     try {
