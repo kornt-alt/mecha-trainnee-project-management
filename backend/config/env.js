@@ -10,7 +10,11 @@ const source = loadRuntimeEnvironment();
 
 // DB_PASSWORD ไม่อยู่ในลิสต์เพราะ user ที่ตั้งแบบไม่มีรหัสผ่านก็มีจริง
 // JWT_SECRET ห้ามมีค่า default ที่เดาได้ (บทเรียนจาก MECHA1_DAILY_RECORD)
-const REQUIRED = ['DB_HOST', 'DB_USER', 'DB_NAME', 'JWT_SECRET'];
+const runtimeMode = source.DB_RUNTIME_MODE || 'development';
+const databaseRequired = runtimeMode === 'production'
+  ? ['DB_PRODUCTION_HOST', 'DB_PRODUCTION_PORT', 'DB_PRODUCTION_USER', 'DB_PRODUCTION_PASSWORD', 'DB_PRODUCTION_NAME', 'DB_PRODUCTION_TLS_CA']
+  : ['DB_HOST', 'DB_USER', 'DB_NAME'];
+const REQUIRED = [...databaseRequired, 'JWT_SECRET'];
 
 const missing = REQUIRED.filter((key) => !source[key]);
 if (missing.length > 0) {
@@ -27,11 +31,19 @@ const env = {
   APP_BASE: (source.APP_BASE || '/PROJECT-MANAGEMENT').replace(/\/+$/, ''),
 
   // Database (MariaDB)
+  DB_RUNTIME_MODE: source.DB_RUNTIME_MODE || 'development',
   DB_HOST: source.DB_HOST,
   DB_PORT: parseInt(source.DB_PORT, 10) || 3306,
   DB_USER: source.DB_USER,
   DB_PASSWORD: source.DB_PASSWORD || '',
   DB_NAME: source.DB_NAME,
+  DB_PRODUCTION_HOST: source.DB_PRODUCTION_HOST,
+  DB_PRODUCTION_PORT: source.DB_PRODUCTION_PORT,
+  DB_PRODUCTION_USER: source.DB_PRODUCTION_USER,
+  DB_PRODUCTION_PASSWORD: source.DB_PRODUCTION_PASSWORD,
+  DB_PRODUCTION_NAME: source.DB_PRODUCTION_NAME,
+  DB_PRODUCTION_TLS_CA: source.DB_PRODUCTION_TLS_CA,
+  DB_PRODUCTION_TLS_VERIFY: source.DB_PRODUCTION_TLS_VERIFY,
   DB_POOL_MAX: parseInt(source.DB_POOL_MAX, 10) || 10,
 
   // ลายเซ็น JWT — เปลี่ยนค่านี้ = ทุกคนต้อง login ใหม่

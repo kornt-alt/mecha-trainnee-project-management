@@ -74,6 +74,60 @@ test('runtime pool loader validates before invoking the pool importer', () => {
   assert.equal(poolImportCount, 1);
 });
 
+test('production runtime requires explicit production-only remote target and verified TLS configuration', () => {
+  const production = {
+    DB_RUNTIME_MODE: 'production', DB_PRODUCTION_HOST: 'db.production.example',
+    DB_PRODUCTION_PORT: '3306', DB_PRODUCTION_NAME: 'mecha_production',
+    DB_PRODUCTION_USER: 'mecha_runtime_app', DB_PRODUCTION_PASSWORD: 'production-test-secret',
+    DB_PRODUCTION_TLS_CA: '/tmp/mecha-test-ca.pem',
+  };
+  let loaded;
+  loadRuntimePool(production, 'api', (config) => { loaded = config; return {}; }, {
+    openFile: () => 12, fstat: () => ({ isFile: () => true, size: 100, mode: 0o100400, uid: process.geteuid() }),
+    readFile: () => '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----',
+    closeFile: () => {}, createSecureContext: () => ({}),
+  });
+  assert.deepEqual(loaded, {
+    host: 'db.production.example', port: 3306, database: 'mecha_production',
+    user: 'mecha_runtime_app', password: 'production-test-secret', charset: 'utf8mb4_unicode_ci',
+    ssl: { ca: '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----', rejectUnauthorized: true, verifyIdentity: true, servername: 'db.production.example' },
+  });
+});
+
+test('production runtime fails closed on missing, malformed, non-TLS, or development-fallback config', () => {
+  const production = {
+    DB_RUNTIME_MODE: 'production', DB_PRODUCTION_HOST: 'db.production.example',
+    DB_PRODUCTION_PORT: '3306', DB_PRODUCTION_NAME: 'mecha_production',
+    DB_PRODUCTION_USER: 'mecha_runtime_app', DB_PRODUCTION_PASSWORD: 'production-test-secret',
+    DB_PRODUCTION_TLS_CA: '/tmp/mecha-test-ca.pem', ...runtimeConfig,
+  };
+  for (const overrides of [
+    { DB_PRODUCTION_HOST: undefined }, { DB_PRODUCTION_PORT: '65536' },
+    { DB_PRODUCTION_NAME: 'bad-name;' }, { DB_PRODUCTION_USER: 'root' },
+    { DB_PRODUCTION_PASSWORD: '' }, { DB_PRODUCTION_TLS_CA: '' },
+    { DB_PRODUCTION_TLS_CA: 'relative-ca.pem' },
+    { DB_PRODUCTION_TLS_VERIFY: 'false' }, { DB_PRODUCTION_HOST: '127.0.0.1' },
+    { DB_PRODUCTION_NAME: 'project_management_dev' },
+  ]) {
+    let imports = 0;
+    assert.throws(() => loadRuntimePool({ ...production, ...overrides }, 'worker', () => { imports += 1; return {}; }, {
+      openFile: () => 12, fstat: () => ({ isFile: () => true, size: 100, mode: 0o100400, uid: process.geteuid() }),
+      readFile: () => '-----BEGIN CERTIFICATE-----\ntest\n-----END CERTIFICATE-----',
+      closeFile: () => {}, createSecureContext: () => ({}),
+    }), (error) => error.code === 'DATABASE_TARGET_REJECTED'
+      && !error.message.includes('production-test-secret') && !error.message.includes('db.production.example'));
+    assert.equal(imports, 0);
+  }
+  assert.throws(() => loadRuntimePool({ ...runtimeConfig, DB_RUNTIME_MODE: 'production' }, 'api', () => ({})), { code: 'DATABASE_TARGET_REJECTED' });
+  assert.throws(() => loadRuntimePool(production, 'api', () => ({}), { openFile: () => 12, fstat: () => ({ isFile: () => true, size: 20, mode: 0o100400, uid: process.geteuid() }), readFile: () => 'not a CA certificate', closeFile: () => {}, createSecureContext: () => { throw new Error('invalid certificate'); } }), { code: 'DATABASE_TARGET_REJECTED' });
+});
+
+test('migration-test target remains fixed and independent of production runtime config', () => {
+  assert.throws(() => validateDatabaseTarget({
+    host: 'db.production.example', port: 3306, database: 'project_management_migration_test', user: 'mecha_migration_test',
+  }, 'migrationTest'), { code: 'DATABASE_TARGET_REJECTED' });
+});
+
 test('migration loader accepts its own credentials and never falls back to runtime values', () => {
   const parsed = parseMigrationConfig(migrationValues);
   assert.deepEqual({ host: parsed.host, port: parsed.port, database: parsed.database, user: parsed.user }, {
@@ -257,7 +311,7 @@ test('worker accepts runtime credentials without loading migration or seed confi
   };
   const runtime = await runWorker({
     env: workerEnv,
-    pool: { ping: async () => { poolPings += 1; return null; }, close: async () => { poolCloses += 1; } },
+    pool: { verifyIdentity: async () => {}, ping: async () => { poolPings += 1; return null; }, close: async () => { poolCloses += 1; } },
     createPollingWorker: () => ({ start: async () => {}, stop: async () => {} }),
     createDeliveryWorker: () => ({ start: async () => {}, stop: async () => {} }),
     signalSource: new EventEmitter(), logger: { info() {}, warn() {}, error() {} },

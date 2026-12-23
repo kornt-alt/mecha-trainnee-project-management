@@ -31,7 +31,7 @@ test('Central delivery command overrides every employee-worker opt-in and starts
       TELEGRAM_DELIVERY_INTERVAL_MS: 15000, TELEGRAM_DELIVERY_CONCURRENCY: 3,
       TELEGRAM_CENTRAL_DELIVERY_INTERVAL_MS: 15000, TELEGRAM_CENTRAL_DELIVERY_CONCURRENCY: 2,
     },
-    pool: { ping: async () => null, close: async () => {} },
+    pool: { verifyIdentity: async () => {}, ping: async () => null, close: async () => {} },
     createPollingWorker: () => worker('polling'),
     createDeliveryWorker: () => worker('employee-delivery'),
     createCentralDeliveryWorker: () => worker('central-delivery'),

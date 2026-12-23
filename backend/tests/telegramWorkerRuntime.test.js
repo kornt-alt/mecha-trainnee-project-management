@@ -9,7 +9,7 @@ const { createTelegramWorkerRuntime } = require('../services/telegramWorkerRunti
 
 function makeRuntime(options = {}) {
   const events = [];
-  const counters = { ping: 0, close: 0, pollingCreated: 0, deliveryCreated: 0, starts: [], stops: [] };
+  const counters = { ping: 0, identity: 0, close: 0, pollingCreated: 0, deliveryCreated: 0, starts: [], stops: [] };
   const signalSource = options.signalSource || new EventEmitter();
   const config = options.config || {
     TELEGRAM_POLLING_WORKER_ENABLED: false,
@@ -22,6 +22,7 @@ function makeRuntime(options = {}) {
   };
   const runtime = createTelegramWorkerRuntime({
     config,
+    verifyIdentity: async () => { counters.identity += 1; if (options.identityError) throw options.identityError; },
     ping: async () => {
       counters.ping += 1;
       return options.ping ? options.ping(counters.ping) : null;
@@ -284,4 +285,51 @@ test('SIGINT triggers the same graceful shutdown path', async () => {
   assert.equal(result.complete, true);
   assert.deepEqual(counters.stops, ['delivery']);
   assert.equal(counters.close, 1);
+});
+
+
+test('worker identity failure prevents database readiness and worker startup', async () => {
+  const setup = makeRuntime({ identityError: Object.assign(new Error('sensitive driver detail'), { code: 'DB_IDENTITY_CHECK_FAILED' }), config: {
+    TELEGRAM_POLLING_WORKER_ENABLED: true, TELEGRAM_DELIVERY_WORKER_ENABLED: false,
+    TELEGRAM_CENTRAL_DELIVERY_WORKER_ENABLED: true, TELEGRAM_POLLING_INTERVAL_MS: 2000,
+    TELEGRAM_POLLING_CONCURRENCY: 1, TELEGRAM_DELIVERY_INTERVAL_MS: 15000,
+    TELEGRAM_DELIVERY_CONCURRENCY: 1, TELEGRAM_CENTRAL_DELIVERY_WORKER_ENABLED: true,
+    TELEGRAM_CENTRAL_DELIVERY_INTERVAL_MS: 15000, TELEGRAM_CENTRAL_DELIVERY_CONCURRENCY: 1,
+    TELEGRAM_WORKER_SHUTDOWN_TIMEOUT_MS: 30000,
+  } });
+  await assert.rejects(setup.runtime.start(), { code: 'DB_IDENTITY_CHECK_FAILED' });
+  assert.equal(setup.counters.identity, 1);
+  assert.equal(setup.counters.ping, 0);
+  assert.equal(setup.counters.pollingCreated, 0);
+  assert.equal(setup.counters.deliveryCreated, 0);
+  assert.equal(setup.events.some((event) => JSON.stringify(event).includes('sensitive driver detail')), false);
+  assert.equal(setup.counters.close, 1);
+});
+
+test('worker validates database identity before ping and before workers start', async () => {
+  const setup = makeRuntime({ config: {
+    TELEGRAM_POLLING_WORKER_ENABLED: true, TELEGRAM_DELIVERY_WORKER_ENABLED: false,
+    TELEGRAM_CENTRAL_DELIVERY_WORKER_ENABLED: false, TELEGRAM_POLLING_INTERVAL_MS: 2000,
+    TELEGRAM_POLLING_CONCURRENCY: 1, TELEGRAM_DELIVERY_INTERVAL_MS: 15000,
+    TELEGRAM_DELIVERY_CONCURRENCY: 1, TELEGRAM_WORKER_SHUTDOWN_TIMEOUT_MS: 30000,
+  } });
+  await setup.runtime.start();
+  assert.equal(setup.counters.identity, 1);
+  assert.equal(setup.counters.ping, 1);
+  assert.deepEqual(setup.counters.starts, ['polling']);
+  await setup.runtime.shutdown();
+});
+
+
+test('worker runtime fails closed when no identity verifier is supplied', async () => {
+  const runtime = createTelegramWorkerRuntime({
+    config: { TELEGRAM_POLLING_WORKER_ENABLED: true, TELEGRAM_DELIVERY_WORKER_ENABLED: false,
+      TELEGRAM_CENTRAL_DELIVERY_WORKER_ENABLED: false, TELEGRAM_POLLING_INTERVAL_MS: 2000,
+      TELEGRAM_POLLING_CONCURRENCY: 1, TELEGRAM_DELIVERY_INTERVAL_MS: 15000,
+      TELEGRAM_DELIVERY_CONCURRENCY: 1, TELEGRAM_WORKER_SHUTDOWN_TIMEOUT_MS: 30000 },
+    ping: async () => null, closePool: async () => {},
+    createPollingWorker: () => { throw new Error('worker must not be constructed'); },
+    createDeliveryWorker: () => { throw new Error('worker must not be constructed'); },
+  });
+  await assert.rejects(runtime.start(), { code: 'DB_IDENTITY_CHECK_FAILED' });
 });

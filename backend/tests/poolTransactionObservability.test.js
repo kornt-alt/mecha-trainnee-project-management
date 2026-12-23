@@ -1,14 +1,12 @@
-// Verifies transaction lifecycle observers run only after the corresponding DB operation.
+// Verifies transaction lifecycle observers with isolated fake connections.
 'use strict';
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { pool, withTx } = require('../db/pool');
+const { createTransactionRunner } = require('../services/transactionRunner');
 
-async function withConnection(connection, run) {
-  const originalGetConnection = pool.getConnection;
-  pool.getConnection = async () => connection;
-  try { await run(); } finally { pool.getConnection = originalGetConnection; }
+function makeRunner(connection) {
+  return createTransactionRunner(async () => connection);
 }
 
 test('withTx reports start and commit after the corresponding operations succeed', async () => {
@@ -20,10 +18,9 @@ test('withTx reports start and commit after the corresponding operations succeed
     async rollback() { events.push('rollback'); },
     release() { events.push('release'); },
   };
-  await withConnection(connection, async () => {
-    const result = await withTx(async () => 'ok', (stage) => stages.push(stage));
-    assert.equal(result, 'ok');
-  });
+  const withTx = makeRunner(connection);
+  const result = await withTx(async () => 'ok', (stage) => stages.push(stage));
+  assert.equal(result, 'ok');
   assert.deepEqual(events, ['begin', 'commit', 'release']);
   assert.deepEqual(stages, ['transaction_started', 'transaction_committed']);
 });
@@ -37,8 +34,7 @@ test('withTx reports rollback and preserves the original failure if rollback als
     async rollback() { throw new Error('rollback failed'); },
     release() {},
   };
-  await withConnection(connection, async () => {
-    await assert.rejects(withTx(async () => { throw original; }, (stage) => stages.push(stage)), (error) => error === original);
-  });
+  const withTx = makeRunner(connection);
+  await assert.rejects(withTx(async () => { throw original; }, (stage) => stages.push(stage)), (error) => error === original);
   assert.deepEqual(stages, ['transaction_started', 'transaction_rolled_back']);
 });

@@ -262,12 +262,12 @@ test('sendMessage classifies 200, 429 retry_after, 403 blocked, 401 unauthorized
     text: 'hello',
     fetchImpl: async () => jsonResponse(200, { ok: true, result: { message_id: 777 } }),
   });
-  assert.deepEqual(ok, { ok: true, messageId: '777' });
+  assert.deepEqual(ok, { ok: true, outcome: 'sent', messageId: '777', httpStatus: 200 });
 
   const rl = await sendMessage(SYNTHETIC_TOKEN, {
     chatId: '12345',
     text: 'hello',
-    fetchImpl: async () => jsonResponse(429, { ok: false, parameters: { retry_after: 12 } }),
+    fetchImpl: async () => jsonResponse(429, { ok: false, error_code: 429, parameters: { retry_after: 12 } }),
   });
   assert.equal(rl.code, 'RATE_LIMITED');
   assert.equal(rl.retryAfter, 12);
@@ -276,7 +276,7 @@ test('sendMessage classifies 200, 429 retry_after, 403 blocked, 401 unauthorized
   const blocked = await sendMessage(SYNTHETIC_TOKEN, {
     chatId: '12345',
     text: 'hello',
-    fetchImpl: async () => jsonResponse(403, { ok: false }),
+    fetchImpl: async () => jsonResponse(403, { ok: false, error_code: 403 }),
   });
   assert.equal(blocked.code, 'BOT_BLOCKED_OR_FORBIDDEN');
   assert.equal(blocked.permanent, true);
@@ -421,7 +421,7 @@ test('sendMessage enforces streaming UTF-8 byte limit, cancels oversized stream,
       }),
     }),
   });
-  assert.deepEqual(okRes, { ok: true, messageId: '42' });
+  assert.deepEqual(okRes, { ok: true, outcome: 'sent', messageId: '42', httpStatus: 200 });
 
   // Oversized stream cancels reader
   let cancelled = false;
@@ -459,7 +459,8 @@ test('sendMessage enforces streaming UTF-8 byte limit, cancels oversized stream,
       }),
     }),
   });
-  assert.equal(streamErrRes.code, 'TRANSIENT_NETWORK');
+  assert.equal(streamErrRes.code, 'RESPONSE_STREAM_FAILURE');
+  assert.equal(streamErrRes.ambiguous, true);
 
   // Missing body
   const missingBodyRes = await sendMessage(SYNTHETIC_TOKEN, {
@@ -468,6 +469,7 @@ test('sendMessage enforces streaming UTF-8 byte limit, cancels oversized stream,
     fetchImpl: async () => ({ status: 200, ok: true, body: null }),
   });
   assert.equal(missingBodyRes.code, 'RESPONSE_BODY_MISSING');
+  assert.equal(missingBodyRes.ambiguous, true);
 });
 
 test('Lease expiry blocks stale success/failure finalization and max_attempts blocks re-claim', async () => {

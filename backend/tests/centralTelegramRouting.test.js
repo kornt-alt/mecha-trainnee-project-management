@@ -3,7 +3,7 @@
 
 const test = require('node:test');
 const assert = require('node:assert/strict');
-const { createCentralTelegramRoutingService, validateDestination } = require('../services/centralTelegramRoutingService');
+const { createCentralTelegramRoutingService, validateDestination, EVENT_TYPES, EVENT_METADATA } = require('../services/centralTelegramRoutingService');
 const { createCentralTelegramDeliveryWorker, formatCentralMessage } = require('../services/centralTelegramDeliveryWorker');
 
 test('validates Supergroup/topic destination identity and rejects malformed values', () => {
@@ -17,6 +17,42 @@ test('route save rejects duplicate destination IDs and unsupported event types',
   const service = createCentralTelegramRoutingService({ withTx: (fn) => fn({ execute: async () => [[{ id: 1 }, { id: 2 }], {}] }) });
   await assert.rejects(service.saveRoute('TASK_ASSIGNED', { destinationIds: [1, 1] }), { status: 400 });
   await assert.rejects(service.saveRoute('NOT_A_REAL_EVENT', { destinationIds: [] }), { status: 400 });
+});
+
+test('route save rejects no-producer events without opening a transaction or writing', async () => {
+  const writes = [];
+  let transactionCalls = 0;
+  const service = createCentralTelegramRoutingService({
+    withTx: (fn) => { transactionCalls += 1; return fn({ execute: async (sql, params = []) => { writes.push({ sql, params }); return [[], {}]; } }); },
+  });
+  await assert.rejects(service.saveRoute('TASK_REASSIGNED', { destinationIds: [], enabled: true }), { status: 400 });
+  await assert.rejects(service.saveRoute('TASK_REASSIGNED', { destinationIds: [], enabled: false }), { status: 400 });
+  assert.deepEqual(writes, []);
+  assert.equal(transactionCalls, 0);
+});
+
+test('enqueue rejects no-producer and invalid events before querying even when a stale route exists', async () => {
+  let queryCalls = 0;
+  const service = createCentralTelegramRoutingService();
+  const conn = { execute: async () => { queryCalls += 1; return [[{ id: 9, bot_status: 'connected' }], {}]; } };
+  await assert.rejects(service.enqueueEvent(conn, { eventId: 'evt-reassigned', eventType: 'TASK_REASSIGNED' }), { status: 400 });
+  await assert.rejects(service.enqueueEvent(conn, { eventId: 'evt-invalid', eventType: 'NOT_A_REAL_EVENT' }), { status: 400 });
+  assert.equal(queryCalls, 0);
+});
+
+test('enqueue preserves every currently implemented event type', async () => {
+  const supported = EVENT_TYPES.filter((eventType) => EVENT_METADATA[eventType].producerStatus === 'implemented');
+  const enqueuedTypes = [];
+  const service = createCentralTelegramRoutingService();
+  for (const eventType of supported) {
+    const conn = { execute: async (sql, params = []) => {
+      if (sql.includes('FROM central_telegram_event_route_settings')) return [[{ id: 5, display_name: 'Ops', chat_id: '-100123456789', message_thread_id: 7, destination_version: 1, bot_version: 1, bot_status: 'connected' }], {}];
+      if (sql.includes('INSERT INTO central_telegram_deliveries')) enqueuedTypes.push(params[1]);
+      return [{ affectedRows: 1 }, {}];
+    } };
+    assert.deepEqual(await service.enqueueEvent(conn, { eventId: `evt-${eventType}`, eventType }), { enqueued: 1, unrouted: false });
+  }
+  assert.deepEqual(enqueuedTypes, supported);
 });
 
 test('route save persists explicit enabled state and validates active destination references', async () => {
@@ -148,7 +184,7 @@ test('Central delivery worker starts only when its dedicated opt-in is enabled',
     config: { TELEGRAM_POLLING_WORKER_ENABLED: false, TELEGRAM_DELIVERY_WORKER_ENABLED: false,
       TELEGRAM_CENTRAL_DELIVERY_WORKER_ENABLED: true, TELEGRAM_CENTRAL_DELIVERY_INTERVAL_MS: 15000,
       TELEGRAM_CENTRAL_DELIVERY_CONCURRENCY: 2, TELEGRAM_WORKER_SHUTDOWN_TIMEOUT_MS: 2000 },
-    ping: async () => null, closePool: async () => {},
+    ping: async () => null, verifyIdentity: async () => true, closePool: async () => {},
     createPollingWorker: () => makeWorker('employee-polling'), createDeliveryWorker: () => makeWorker('employee-delivery'),
     createCentralDeliveryWorker: (settings) => { assert.equal(settings.concurrency, 2); return makeWorker('central-delivery'); },
     signalSource: { on() {}, removeListener() {} }, logger: { info() {}, warn() {}, error() {} },

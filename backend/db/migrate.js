@@ -5,15 +5,22 @@ const crypto = require('node:crypto');
 const fs = require('node:fs');
 const path = require('node:path');
 const mysql = require('mysql2/promise');
-const { loadMigrationConfig, parseMigrationConfig } = require('../config/migrationDatabase');
+const { loadMigrationConfig, parseMigrationConfig, loadMigrationTestConfig, parseMigrationTestConfig } = require('../config/migrationDatabase');
 
 const CENTRAL_MIGRATIONS = {
+  'telegram_central_bot.sql': {
+    checksum: '3b09727cf17c6a41087243e4a132615591be006df47eeef9f81c258a36654141',
+    schema: [['central_telegram_bot_config', 'table']],
+  },
   'telegram_central_routing.sql': {
     checksum: '8af611c977e3ea829514bea0b07bdb33b172d1fe96401d4835ee666a3b095b4c',
+    dependsOn: 'telegram_central_bot.sql',
     schema: [
       ['central_telegram_destinations', 'table'], ['central_telegram_destinations', 'display_name'], ['central_telegram_destinations', 'chat_id'], ['central_telegram_destinations', 'message_thread_id'],
+      ['central_telegram_destinations', 'uq_central_destination_group_topic'],
       ['central_telegram_event_route_settings', 'table'], ['central_telegram_event_route_settings', 'event_type'],
       ['central_telegram_event_routes', 'table'], ['central_telegram_event_routes', 'event_type'], ['central_telegram_event_routes', 'destination_id'],
+      ['central_telegram_event_routes', 'fk_central_route_destination'],
       ['central_telegram_deliveries', 'table'], ['central_telegram_deliveries', 'event_id'], ['central_telegram_deliveries', 'destination_id'], ['central_telegram_deliveries', 'payload'], ['central_telegram_deliveries', 'uq_central_delivery_event_destination'],
       ['central_telegram_unrouted_events', 'table'], ['central_telegram_unrouted_events', 'event_id'],
     ],
@@ -95,8 +102,60 @@ const DELIVERY_V2=expectedTable(DELIVERY_COLUMNS.map(c=>c[0]==='status'?['status
 const DELIVERY_V3=expectedTable(DELIVERY_COLUMNS.map(c=>c[0]==='status'?['status',"enum('pending','processing','sent','retry_scheduled','failed','skipped','ambiguous','confirmed','retry_authorized')",'NO',"'pending'",'']:c),deliveryIndexes,[],['json_valid(payload)']);
 const ATTEMPTS_V3=expectedTable(ATTEMPTS_V2.columns,attemptsIndexes.concat([index('uq_central_attempt_delivery_id',true,['delivery_id','id'])]),attemptsFks);
 const RECON=expectedTable(RECON_COLUMNS,reconIndexes,reconFks);
+const CENTRAL_BOT_CONFIG = expectedTable([
+  ['singleton_id','tinyint(3) unsigned','NO',null,''],
+  ['bot_id','varchar(32)','NO',null,''],
+  ['bot_username','varchar(100)','NO',null,''],
+  ['display_name','varchar(255)','YES','NULL',''],
+  ['token_ciphertext','varchar(512)','YES','NULL',''],
+  ['token_iv','varchar(64)','YES','NULL',''],
+  ['token_tag','varchar(64)','YES','NULL',''],
+  ['connection_status',"enum('connected','disconnected')",'NO',"'connected'",''],
+  ['bot_version','int(10) unsigned','NO','1',''],
+  ['created_at','datetime','NO','current_timestamp()',''],
+  ['updated_at','datetime','NO','current_timestamp()','on update current_timestamp()'],
+], [index('PRIMARY',true,['singleton_id'])], [], ['singleton_id=1']);
+
+const ROUTING_DESTINATIONS = expectedTable([
+  ['id','bigint(20) unsigned','NO',null,'auto_increment'],['display_name','varchar(120)','NO',null,''],['chat_id','varchar(32)','NO',null,''],
+  ['message_thread_id','bigint(20) unsigned','NO',null,''],['description','varchar(500)','YES','NULL',''],['is_enabled','tinyint(1)','NO','1',''],
+  ['destination_version','int(10) unsigned','NO','1',''],['created_at','datetime','NO','current_timestamp()',''],['updated_at','datetime','NO','current_timestamp()','on update current_timestamp()'],
+], [index('PRIMARY',true,['id']),index('uq_central_destination_group_topic',true,['chat_id','message_thread_id']),index('idx_central_destination_enabled',false,['is_enabled'])]);
+const ROUTING_SETTINGS = expectedTable([
+  ['event_type','varchar(64)','NO',null,''],['is_enabled','tinyint(1)','NO','1',''],['updated_at','datetime','NO','current_timestamp()','on update current_timestamp()'],
+], [index('PRIMARY',true,['event_type'])]);
+const ROUTES = expectedTable([
+  ['event_type','varchar(64)','NO',null,''],['destination_id','bigint(20) unsigned','NO',null,''],['is_enabled','tinyint(1)','NO','1',''],
+  ['created_at','datetime','NO','current_timestamp()',''],['updated_at','datetime','NO','current_timestamp()','on update current_timestamp()'],
+], [index('PRIMARY',true,['event_type','destination_id']),index('idx_central_route_destination',false,['destination_id'])],
+[fk('fk_central_route_destination',['destination_id'],'central_telegram_destinations',['id'])]);
+const UNROUTED_EVENTS = expectedTable([
+  ['event_id','varchar(150)','NO',null,''],['event_type','varchar(64)','NO',null,''],['reason','varchar(64)','NO',"'NO_ENABLED_ROUTE'",''],['created_at','datetime','NO','current_timestamp()',''],
+], [index('PRIMARY',true,['event_id','event_type'])]);
 
 const CENTRAL_CONTRACTS = {
+  'telegram_central_bot.sql': {
+    tables: { central_telegram_bot_config: CENTRAL_BOT_CONFIG },
+    baselines: { central_telegram_bot_config: null },
+  },
+  'telegram_central_routing.sql': {
+    tables: {
+      central_telegram_destinations: ROUTING_DESTINATIONS,
+      central_telegram_event_route_settings: ROUTING_SETTINGS,
+      central_telegram_event_routes: ROUTES,
+      central_telegram_deliveries: DELIVERY_V1,
+      central_telegram_unrouted_events: UNROUTED_EVENTS,
+    },
+    baselines: {
+      central_telegram_destinations: null, central_telegram_event_route_settings: null, central_telegram_event_routes: null,
+      central_telegram_deliveries: null, central_telegram_unrouted_events: null,
+    },
+    appliedVariants: [
+      { central_telegram_destinations: ROUTING_DESTINATIONS, central_telegram_event_route_settings: ROUTING_SETTINGS, central_telegram_event_routes: ROUTES, central_telegram_deliveries: DELIVERY_V1, central_telegram_unrouted_events: UNROUTED_EVENTS },
+      { central_telegram_destinations: ROUTING_DESTINATIONS, central_telegram_event_route_settings: ROUTING_SETTINGS, central_telegram_event_routes: ROUTES, central_telegram_deliveries: DELIVERY_V2, central_telegram_unrouted_events: UNROUTED_EVENTS },
+      { central_telegram_destinations: ROUTING_DESTINATIONS, central_telegram_event_route_settings: ROUTING_SETTINGS, central_telegram_event_routes: ROUTES, central_telegram_deliveries: DELIVERY_V3, central_telegram_unrouted_events: UNROUTED_EVENTS },
+    ],
+  },
   'telegram_central_delivery_attempts.sql': { tables: { central_telegram_delivery_attempts: ATTEMPTS_V1, central_telegram_deliveries: DELIVERY_V1 }, baselines: { central_telegram_delivery_attempts: null, central_telegram_deliveries: DELIVERY_V1 }, appliedVariants: [
     { central_telegram_delivery_attempts: ATTEMPTS_V1, central_telegram_deliveries: DELIVERY_V1 },
     { central_telegram_delivery_attempts: ATTEMPTS_V2, central_telegram_deliveries: DELIVERY_V2 },
@@ -202,6 +261,7 @@ function schemaProbe([table, feature]) {
       uq_central_delivery_attempt_number: ['delivery_id,attempt_number', 1],
       uq_central_delivery_claim_token: ['claim_token', 1],
       uq_central_delivery_event_destination: ['event_id,destination_id', 1],
+      uq_central_destination_group_topic: ['chat_id,message_thread_id', 1],
       uq_central_reconciliation_attempt_decision: ['attempt_id,decision_type', 1],
       reconciliation_attempt_key: ['delivery_id,id', 1],
     };
@@ -216,6 +276,7 @@ function schemaProbe([table, feature]) {
   if (feature.startsWith('fk_')) {
     const foreignKeys = {
       fk_central_delivery_attempt_delivery: ['central_telegram_deliveries', 'delivery_id', 'id', 'RESTRICT', 'RESTRICT'],
+      fk_central_route_destination: ['central_telegram_destinations', 'destination_id', 'id', 'RESTRICT', 'RESTRICT'],
       fk_central_reconciliation_delivery: ['central_telegram_deliveries', 'delivery_id', 'id', 'RESTRICT', 'RESTRICT'],
       fk_central_reconciliation_attempt: ['central_telegram_delivery_attempts', 'delivery_id,attempt_id', 'delivery_id,id', 'RESTRICT', 'RESTRICT'],
       fk_central_reconciliation_admin: ['users', 'admin_user_id', 'userid', 'RESTRICT', 'RESTRICT'],
@@ -332,7 +393,10 @@ async function inspectMigration(connection, fileName, migrations = CENTRAL_MIGRA
     try { [rows] = await connection.execute(probe.sql, probe.params); }
     catch { return 'ambiguous'; }
     if (!rows.length) results.push(false);
-    else { const result = probe.evaluate(rows); results.push(result === true ? true : result === false ? false : null); }
+    else {
+      try { const result = probe.evaluate(rows); results.push(result === true ? true : result === false ? false : null); }
+      catch { return 'ambiguous'; }
+    }
   }
   if (results.includes(null)) return 'ambiguous';
   const present = results.filter(Boolean).length;
@@ -357,15 +421,24 @@ async function main(options = {}) {
     return { ok: false, state: 'checksum_drift' };
   }
 
+  const testTarget = options.targetKind === 'migrationTest';
+  const configParser = testTarget ? parseMigrationTestConfig : parseMigrationConfig;
+  const configLoader = testTarget ? loadMigrationTestConfig : loadMigrationConfig;
   const config = options.config
-    ? parseMigrationConfig({
+    ? configParser(testTarget ? {
+      DB_MIGRATION_TEST_HOST: options.config.host,
+      DB_MIGRATION_TEST_PORT: String(options.config.port),
+      DB_MIGRATION_TEST_NAME: options.config.database,
+      DB_MIGRATION_TEST_USER: options.config.user,
+      DB_MIGRATION_TEST_PASSWORD: options.config.password,
+    } : {
       DB_MIGRATION_HOST: options.config.host,
       DB_MIGRATION_PORT: String(options.config.port),
       DB_MIGRATION_NAME: options.config.database,
       DB_MIGRATION_USER: options.config.user,
       DB_MIGRATION_PASSWORD: options.config.password,
     })
-    : (options.loadConfig || loadMigrationConfig)();
+    : (options.loadConfig || configLoader)();
 
   let connection;
   try {
@@ -377,6 +450,14 @@ async function main(options = {}) {
       database: config.database,
       multipleStatements: false,
     });
+    if (testTarget) {
+      const [identityRows] = await connection.query('SELECT CURRENT_USER() AS authenticated_account, DATABASE() AS selected_database');
+      const identity = identityRows?.[0];
+      if (!identity || identity.authenticated_account !== 'mecha_migration_test@127.0.0.1' || identity.selected_database !== 'project_management_migration_test') {
+        logger.error('[migrate] migration test connection identity mismatch; no DDL executed');
+        return { ok: false, state: 'identity_mismatch' };
+      }
+    }
     if (spec) {
       const state = await (options.inspectMigration || inspectMigration)(connection, fileName, options.centralMigrations || CENTRAL_MIGRATIONS);
       let prerequisite = spec.dependsOn;
@@ -434,4 +515,4 @@ if (require.main === module) {
   });
 }
 
-module.exports = { main, splitSqlStatements, migrationChecksum, inspectMigration, readTableContract, contractMatches, CENTRAL_CONTRACTS };
+module.exports = { main, splitSqlStatements, migrationChecksum, inspectMigration, readTableContract, contractMatches, CENTRAL_CONTRACTS, CENTRAL_MIGRATIONS };
