@@ -2,8 +2,7 @@
 import React, { useMemo, useState } from 'react';
 import { Alert, Row, Col, Spinner } from 'react-bootstrap';
 import { useLoad } from '../utils/api';
-import { currentEmployees } from '../data/employeeStore';
-import { useMockData } from '../context/MockDataContext';
+import { useLoginSession } from '../utils/session';
 import MyWork from './dashboard/MyWork';
 import SummaryCards from './dashboard/SummaryCards';
 import DonutChart from './DonutChart/DonutChart';
@@ -15,14 +14,20 @@ import ProjectCategoryTreemap from './dashboard/ProjectCategoryTreemap';
 import { Info, CircleAlert } from './common/Icons';
 
 export default function Home() {
-  // Projects + Tasks จาก MockDataContext — dashboard จะอัปเดตตามการแก้ไขในหน้าอื่นทันที (mock-only phase)
-  // API integration ยังเป็น phase ถัดไป ตอนนี้ context คือแหล่งข้อมูลจริงของ Dashboard
-  const { projects, tasks, actorId, projectCosts } = useMockData();
-  const actor = currentEmployees().find((person) => String(person.id) === String(actorId));
+  const session = useLoginSession();
+  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
+  const { data: projectsData, error: projectsError, loading: projectsLoading } = useLoad('/projects');
+  const { data: tasksData, error: tasksError, loading: tasksLoading } = useLoad('/tasks');
+  const { data: employeesData, error: employeesError, loading: employeesLoading } = useLoad('/employees');
+  const projects = useMemo(() => (Array.isArray(projectsData) ? projectsData : []), [projectsData]);
+  const tasks = useMemo(() => (Array.isArray(tasksData) ? tasksData : []), [tasksData]);
+  const employees = Array.isArray(employeesData) ? employeesData : [];
+  const actor = employees.find((person) => String(person.id || person.userid) === String(actorId));
+  const dataLoading = projectsLoading || tasksLoading || employeesLoading;
+  const dataError = projectsError || tasksError || employeesError;
 
   // 1. เรียก API ตรวจสอบสถานะ backend/DB (เก็บไว้ทำ alert สถานะการเชื่อมต่อ — ไม่ใช้เป็นแหล่งข้อมูลจนกว่าจะเข้า Phase API Integration)
   const { data: healthData, error: healthError, loading: healthLoading } = useLoad('/health');
-  const { error: projectsError, loading: projectsLoading } = useLoad('/projects');
 
   // ตรวจสอบว่าระบบเชื่อมต่อ backend ได้หรือไม่
   const isBackendConnected = !healthError && healthData && healthData.status === 'ok';
@@ -32,8 +37,8 @@ export default function Home() {
   const [budgetRangeMonths, setBudgetRangeMonths] = useState(6);
   const { categories: budgetCategories, rangeNotice: budgetRangeNotice } = useMemo(
     // ยอดจ่ายจริงมาจากที่ Owner / Team Lead กรอกเดือนละครั้งในภาพรวมโปรเจกต์ (MockDataContext.projectCosts)
-    () => buildBudgetCategories(projects, projectCosts, budgetRangeMonths),
-    [projects, projectCosts, budgetRangeMonths],
+    () => buildBudgetCategories(projects, [], budgetRangeMonths),
+    [projects, budgetRangeMonths],
   );
 
   return (
@@ -57,14 +62,14 @@ export default function Home() {
       </div>
 
       {/* ── สถานะการเชื่อมต่อ API / โหมดตัวอย่าง ──────────────── */}
-      {healthLoading && projectsLoading && (
+      {healthLoading && dataLoading && (
         <Alert variant="secondary" className="d-flex align-items-center gap-2 py-2 mb-4">
           <Spinner animation="border" size="sm" />
           <span className="small">กำลังตรวจสอบการเชื่อมต่อระบบและข้อมูลโปรเจกต์…</span>
         </Alert>
       )}
 
-      {(!isBackendConnected || projectsError) && !healthLoading && (
+      {(!isBackendConnected || dataError) && !healthLoading && (
         <Alert variant="info" className="d-flex align-items-center gap-2 py-2 mb-4 alert-sample-mode">
           <Info size={18} className="flex-shrink-0" />
           <div className="small">
@@ -83,6 +88,8 @@ export default function Home() {
       )}
 
       {/* ── งานของฉัน (บนสุด — สิ่งแรกที่ผู้ใช้ต้องรู้คือวันนี้ต้องทำอะไร) ── */}
+      {dataLoading && <Alert variant="secondary" className="py-2">กำลังโหลดข้อมูล Dashboard…</Alert>}
+      {dataError && <Alert variant="danger" className="py-2">โหลดข้อมูล Dashboard ไม่สำเร็จ กรุณาลองใหม่อีกครั้ง</Alert>}
       <MyWork tasks={tasks} actorId={actorId} />
 
       {/* ── การ์ดสรุปโปรเจกต์ ─────────── */}
@@ -97,7 +104,7 @@ export default function Home() {
 
       {/* คอลัมน์ที่ 2 */}
         <Col xl={8} lg={6} xs={12} className="chart-col">
-          <EmployeeWorkloadChart />
+          <EmployeeWorkloadChart employees={employees} tasks={tasks} />
         </Col>
 
         <Col xs={12}>
@@ -106,6 +113,7 @@ export default function Home() {
     </Row>
 
       {/* ── กราฟแท่งเปรียบเทียบงบประมาณตามหมวดหมู่ (Side-by-Side Stacked Bar Chart) ── */}
+      <p className="small text-muted mb-2">ข้อมูลงบประมาณยังไม่พร้อมใช้งานจาก Backend</p>
       <BudgetBarChart
         categories={budgetCategories}
         rangeValue={budgetRangeMonths}

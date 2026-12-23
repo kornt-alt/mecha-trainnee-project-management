@@ -1,0 +1,2 @@
+-- Creates checklist groups without unresolved foreign keys; exactly one DDL statement.
+CREATE TABLE task_checklist_groups (id INT NOT NULL AUTO_INCREMENT, task_id INT NOT NULL, title VARCHAR(300) NOT NULL, sort INT NOT NULL DEFAULT 0, created_by VARCHAR(20) NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME NULL, PRIMARY KEY (id), KEY idx_checklist_groups_task_sort (task_id, sort, id)) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -28,7 +28,8 @@ import { APP_BASE } from './utils/config';
 import { MockDataProvider, useMockData } from './context/MockDataContext';
 import { NotificationCenterProvider } from './context/NotificationCenterContext';
 import LoginModal from './components/auth/LoginModal';
-import { continueAsGuest, setLoginSession, useLoginSession, getRememberedSession, clearRememberedSession } from './utils/session';
+import { continueAsGuest, setLoginSession, useLoginSession, getRememberedSession, clearRememberedSession, getSessionToken, clearAuthentication } from './utils/session';
+import { api } from './utils/api';
 
 // ⚠️ ไม่ import CSS ที่นี่ — ทั้งแอป import ที่ src/index.js ที่เดียวเพื่อคุมลำดับ
 
@@ -37,6 +38,8 @@ function RoutedApplication() {
   const { setActorId, employees } = useMockData();
   // เด้งครั้งเดียวต่อ session — login แล้ว หรือกดปิด (ผู้เยี่ยมชม) จะไม่เด้งอีกจนกว่าจะออกจากระบบ (utils/session.js)
   // แสดงได้ทุกหน้า รวมหน้าโปรเจกต์ (ลิงก์ตรงยังดูได้ — กดปิดเป็นผู้เยี่ยมชม) · ออกจากระบบแล้วเด้งทับหน้าเดิม = ใช้เปลี่ยนผู้ใช้
+
+  const [authChecked, setAuthChecked] = useState(() => !getSessionToken());
 
   // อ่านเซสชันจำอุปกรณ์จาก localStorage แบบ synchronous ระหว่าง render
   // เพื่อตัดสินใจแสดง LoginModal หรือไม่ ก่อนเบราว์เซอร์จะวาดหน้า (กันแวบขึ้นแล้วหาย)
@@ -48,7 +51,26 @@ function RoutedApplication() {
   const rememberedValid = Boolean(remembered)
     && Boolean(rememberedEmployee)
     && rememberedEmployee.isActive !== false;
-  const showLogin = !session && !rememberedValid;
+  const showLogin = authChecked && !session && !rememberedValid;
+
+  useEffect(() => {
+    const token = getSessionToken();
+    if (!token) { setAuthChecked(true); return undefined; }
+    let active = true;
+    api.get('/auth/me')
+      .then(({ user }) => {
+        if (!active || !user) return;
+        setLoginSession(user.employeeId || user.userid, token, user);
+        setActorId(user.employeeId || user.userid);
+        setAuthChecked(true);
+      })
+      .catch((error) => {
+        if (!active) return;
+        if (error.status === 401) clearAuthentication();
+        setAuthChecked(true);
+      });
+    return () => { active = false; };
+  }, [setActorId]);
 
   const [backgroundState, setBackgroundState] = useState('obscured');
   const isObscured = showLogin && backgroundState === 'obscured';
@@ -87,7 +109,6 @@ function RoutedApplication() {
 
   const handleLoggedIn = (employee) => {
     setActorId(employee.id);
-    setLoginSession(employee.id);
   };
 
   return (

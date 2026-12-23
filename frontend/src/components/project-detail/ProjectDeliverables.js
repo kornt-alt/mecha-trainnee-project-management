@@ -1,30 +1,26 @@
 // Project deliverables with reference-style completion controls.
 import { useMemo, useState } from 'react';
 import { Alert, Button, Card, Form } from 'react-bootstrap';
-import { useMockData } from '../../context/MockDataContext';
 import { taskStatusLabel } from '../../utils/labels';
 
-export default function ProjectDeliverables({ projectId }) {
-  const { projects, tasks, deliverables, createDeliverable, updateDeliverable, access } = useMockData();
-  const project = projects.find((item) => String(item.id) === String(projectId));
+export default function ProjectDeliverables({ projectId, project, tasks = [], deliverables = [], onCreate, onUpdate, onDelete, canManage = true }) {
   const [title, setTitle] = useState('');
   const [error, setError] = useState('');
-  const canManage = Boolean(project && access.canManage(project)); // mutation layer ตรวจซ้ำ — UI เป็นชั้นแรก
   const projectTasks = tasks.filter((task) => String(task.projectId) === String(projectId));
   const projectItems = useMemo(() => deliverables.filter((item) => String(item.projectId) === String(projectId)), [deliverables, projectId]);
   const completedCount = projectItems.filter((item) => item.status === 'completed').length;
   if (!project) return <div className="project-detail-empty">ไม่พบโปรเจกต์</div>;
 
-  const addItem = () => {
+  const addItem = async () => {
     if (!title.trim()) return;
-    const result = createDeliverable({ projectId: project.id, title: title.trim(), status: 'pending' });
+    const result = await onCreate?.({ title: title.trim(), status: 'pending' });
     if (!result || result.error) return setError(result?.error || 'เพิ่มสิ่งที่ส่งมอบไม่สำเร็จ');
     setTitle('');
     setError('');
   };
-  const toggleItem = (item) => {
+  const toggleItem = async (item) => {
     const completed = item.status !== 'completed';
-    const result = updateDeliverable(item.id, {
+    const result = await onUpdate?.(item.id, {
       status: completed ? 'completed' : 'pending',
       completedAt: completed ? new Date().toISOString() : null,
     }, {

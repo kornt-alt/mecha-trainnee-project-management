@@ -16,6 +16,7 @@ import {
 } from '../../utils/boardNavigation';
 import { DEFAULT_PEN_COLOR, DEFAULT_PEN_STYLE, DEFAULT_PEN_WIDTH, MAX_PEN_WIDTH, MIN_PEN_WIDTH, MIN_DRAWING_SIZE, PEN_STYLES, PEN_STYLE_ORDER, PEN_WIDTH_STEP, STICKY_COLORS, STICKY_COLOR_ORDER, clampPenWidth, defaultStickySize, normalizePenColor, penDashArray, penRenderWidth, resolvePenStyle } from './boardTypes';
 import { SMOOTHING_DEFAULT, smoothPoints, toStrokePath } from './strokeSmoothing';
+import { recognizeHeldShape } from './shapeRecognition';
 import {
   CONNECTOR_KIND_ORDER, CONNECTOR_KINDS, CONNECTOR_LIBRARY_LABEL, SHAPE_LIBRARY_CATEGORIES,
   connectorDash, connectorPath, connectorPoints, defaultShapeSize, resolveConnectorKind, shapeLabel, shapePath,
@@ -998,10 +999,18 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       // Seed with the press point only; pointermove appends smoothed samples.
       points: [[Math.round(wpt.x), Math.round(wpt.y)]],
       pen: currentPenSettings(),
+      recognized: null,
+      recognitionTimer: null,
+      lastPoint: [Math.round(wpt.x), Math.round(wpt.y)],
     };
   }, [panX, panY, scale, currentPenSettings]);
 
   const onViewportPointerDown = useCallback((e) => {
+    const active = interaction.current;
+    // Pointer Events are the primary input path. Ignore their compatibility mouse event, and
+    // never replace an in-progress gesture with a second pointer's pointerdown.
+    if (e.type === 'mousedown' && active?.pointerId !== undefined) return;
+    if (active && active.pointerId !== e.pointerId) return;
     if (e.button !== 0) return;
     if (!canEditBoard(boardStateRef.current, actorIdRef.current) && !spacePan && currentTool !== 'pan') return;
     const vp = boardRef.current; if (!vp) return;
@@ -1194,7 +1203,11 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   const onWindowPointerMove = useCallback((e) => {
     if (!interaction.current) return;
-    if (!canEditBoard(boardStateRef.current, actorIdRef.current) && interaction.current.type !== 'pan') { interaction.current = null; pendingHistoryRef.current = null; return; }
+    if (interaction.current.pointerId !== e.pointerId) return;
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current) && interaction.current.type !== 'pan') {
+      if (interaction.current.recognitionTimer) clearTimeout(interaction.current.recognitionTimer);
+      interaction.current = null; pendingHistoryRef.current = null; return;
+    }
     const b = board; if (!b) return;
     const vp = boardRef.current; const r = vp ? vp.getBoundingClientRect() : { left: 0, top: 0 };
     const wpt = screenToWorld(panX, panY, scale, r, e.clientX, e.clientY);
@@ -1206,9 +1219,28 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (interaction.current.type === 'draw') {
       // Smooth the *accumulated* samples, not just the newest one, so the preview follows the same
       // path the final stroke will. Smoothing twice (preview and commit) is deterministic.
-      interaction.current.points.push([Math.round(wpt.x), Math.round(wpt.y)]);
-      const pts = smoothPoints(interaction.current.points, SMOOTHING_DEFAULT);
+      const draw = interaction.current;
+      if (draw.recognitionTimer) clearTimeout(draw.recognitionTimer);
+      const nextPoint = [Math.round(wpt.x), Math.round(wpt.y)];
+      draw.points.push(nextPoint);
+      // Moving on after a preview cancels it; a new pause can independently qualify again.
+      draw.recognized = null;
+      draw.lastPoint = nextPoint;
+      const pts = smoothPoints(draw.points, SMOOTHING_DEFAULT);
       const d = toStrokePath(pts);
+      draw.recognitionTimer = setTimeout(() => {
+        if (interaction.current !== draw) return;
+        const candidate = recognizeHeldShape(smoothPoints(draw.points, SMOOTHING_DEFAULT));
+        if (!candidate) return;
+        draw.recognized = candidate;
+        const live = document.getElementById('liveDrawLayer');
+        if (live) {
+          const pen = draw.pen;
+          const style = resolvePenStyle(pen.style);
+          const width = penRenderWidth(pen.style, pen.width);
+          live.innerHTML = `<path d="${candidate.path}" fill="none" stroke="${pen.color}" stroke-width="${width}" stroke-linecap="${style.linecap}" stroke-linejoin="${style.linejoin}"/>`;
+        }
+      }, 600);
       const layer = document.getElementById('liveDrawLayer');
       if (layer) {
         // The preview uses the settings captured at pointerdown, so it matches the saved stroke
@@ -1291,8 +1323,9 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     const active = interaction.current;
     if (!active) return;
     // Ignore cancellation from a different simultaneous pointer when the browser supplies ids.
-    if (active.pointerId !== undefined && e.pointerId !== undefined && active.pointerId !== e.pointerId) return;
+    if (active.pointerId !== e.pointerId) return;
 
+    if (active.recognitionTimer) clearTimeout(active.recognitionTimer);
     interaction.current = null;
     pendingHistoryRef.current = null;
     pendingMutationRef.current = null;
@@ -1318,7 +1351,9 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (active.selectionBefore) setSelectedIds(new Set(active.selectionBefore));
   }, [setGuides, setBoard, applyTransform]);
 
-  const onWindowPointerUp = useCallback(() => {
+  const onWindowPointerUp = useCallback((e) => {
+    const active = interaction.current;
+    if (!active || active.pointerId !== e.pointerId) return;
     setSpaceDragging(false);
     setIsPanning(false);
     // Guides are strictly a drag-time affordance: they disappear the moment the drag ends.
@@ -1367,8 +1402,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     } else if (interaction.current.type === 'draw') {
       pendingHistoryRef.current = null;
       const layer = document.getElementById('liveDrawLayer'); if (layer) layer.innerHTML = '';
-      const pts = interaction.current.points;
-      const pen = interaction.current.pen;
+      const draw = interaction.current;
+      if (draw.recognitionTimer) clearTimeout(draw.recognitionTimer);
+      const pts = draw.recognized ? draw.recognized.points : draw.points;
+      const pen = draw.pen;
       // A tap (one point) or a hairline is not a stroke: committing it would leave invisible objects.
       // Bounds come from the raw samples so the item box always encloses the smoothed path.
       const minX = Math.min(...pts.map((p) => p[0])); const minY = Math.min(...pts.map((p) => p[1]));
@@ -1381,14 +1418,16 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
         // store it on the item, so the stroke can never be restyled by a later settings change.
         const strokeWidth = penRenderWidth(pen.style, pen.width);
         const pad = Math.ceil(strokeWidth / 2) + 2;
-        const smoothPts = smoothPoints(pts, SMOOTHING_DEFAULT);
+        const smoothPts = draw.recognized ? pts : smoothPoints(pts, SMOOTHING_DEFAULT);
+        const recognizedPath = draw.recognized ? draw.recognized.path.replace(/(-?[\d.]+)\s+(-?[\d.]+)/g, (_, x, y) => `${Number(x) - minX + pad} ${Number(y) - minY + pad}`) : null;
         const drawing = newItem('drawing', {
           x: minX - pad, y: minY - pad,
           width: Math.max(MIN_DRAWING_SIZE, (maxX - minX) + pad * 2),
           height: Math.max(MIN_DRAWING_SIZE, (maxY - minY) + pad * 2),
           // Shift the path by the same padding so it stays centred inside the item box.
-          path: toStrokePath(smoothPts, -minX + pad, -minY + pad),
+          path: recognizedPath || toStrokePath(smoothPts, -minX + pad, -minY + pad),
           points: smoothPts,
+          ...(draw.recognized ? { recognizedShape: draw.recognized.kind } : {}),
           strokeColor: pen.color,
           strokeWidth,
           strokeStyle: pen.style,
@@ -1531,7 +1570,16 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     };
   }, [onKeyDown, onKeyUp, onResizeModifierChange]);
 
-  useEffect(() => () => { clearTimeout(textSaveTimer.current); }, []);
+  useEffect(() => () => {
+    clearTimeout(textSaveTimer.current);
+    const active = interaction.current;
+    if (active?.type === 'draw') {
+      if (active.recognitionTimer) clearTimeout(active.recognitionTimer);
+      active.recognitionTimer = null;
+      active.recognized = null;
+      interaction.current = null;
+    }
+  }, []);
 
   useEffect(() => {
     const vp = boardRef.current; if (!vp) return;

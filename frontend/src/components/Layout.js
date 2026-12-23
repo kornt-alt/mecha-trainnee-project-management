@@ -24,7 +24,8 @@ import {
   Users,
 } from './common/Icons';
 import { useMockData } from '../context/MockDataContext';
-import { clearLoginSession, clearRememberedSession, hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
+import { clearLoginSession, clearRememberedSession, getSessionToken, hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
+import { api } from '../utils/api';
 import { useEmployeeTheme } from '../utils/themePreferences';
 
 const ICONS = {
@@ -74,6 +75,8 @@ export default function Layout() {
   // ใช้เปลี่ยนผู้ใช้ด้วย — ข้อมูล mock ไม่หายเพราะไม่ได้รีโหลดหน้า
   const logout = () => {
     setMenuOpen(false);
+    const token = getSessionToken();
+    if (token) api.post('/auth/logout').catch(() => {});
     clearLoginSession();
     clearRememberedSession();
   };

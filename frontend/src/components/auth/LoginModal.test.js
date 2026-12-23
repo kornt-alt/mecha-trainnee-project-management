@@ -22,6 +22,16 @@ jest.mock('react-router-dom', () => {
   };
 });
 
+
+jest.mock('../../utils/api', () => ({
+  useLoad: () => ({ data: [], error: null, loading: false, reload: jest.fn() }),
+  api: {
+    publicPost: () => Promise.resolve({ token: 'test-token', user: { userid: 'emp-001', employeeId: 'emp-001', name: 'Employee One', role: 'USER' } }),
+    get: () => Promise.resolve({ userid: 'emp-001', employeeId: 'emp-001', name: 'Employee One', role: 'USER' }),
+    post: () => Promise.resolve({}),
+  },
+}));
+
 globalThis.IS_REACT_ACT_ENVIRONMENT = true;
 
 const REMEMBERED_KEY = 'mecha.remembered';
@@ -119,7 +129,7 @@ test('successful remembered login keeps only the remembered identity and expiry'
   setInputValue(view.container.querySelector('#login-employee-id'), 'emp-001');
   setInputValue(view.container.querySelector('#login-password'), 'test-password');
   act(() => view.container.querySelector('#login-remember-device').click());
-  act(() => view.container.querySelector('.login-submit').click());
+  await act(async () => { view.container.querySelector('.login-submit').click(); await Promise.resolve(); });
   const rememberedAfterSubmit = window.localStorage.getItem(REMEMBERED_KEY);
   expect(JSON.parse(rememberedAfterSubmit)).toEqual({
     employeeId: 'emp-001',
@@ -127,7 +137,7 @@ test('successful remembered login keeps only the remembered identity and expiry'
   });
   await completeReducedMotionLogin();
 
-  expect(JSON.parse(window.sessionStorage.getItem(SESSION_KEY))).toEqual({ employeeId: 'emp-001' });
+  expect(JSON.parse(window.sessionStorage.getItem(SESSION_KEY))).toMatchObject({ employeeId: 'emp-001', token: 'test-token', user: { userid: 'emp-001' } });
   expect(window.localStorage.getItem(REMEMBERED_KEY)).toBe(rememberedAfterSubmit);
   expect(window.localStorage.getItem(REMEMBERED_KEY)).not.toContain('password');
   expect(view.container.querySelector('[role="dialog"]')).toBeNull();
@@ -144,7 +154,7 @@ test('logout through the profile menu removes tab and remembered sessions', asyn
   setInputValue(view.container.querySelector('#login-employee-id'), 'emp-001');
   setInputValue(view.container.querySelector('#login-password'), 'test-password');
   act(() => view.container.querySelector('#login-remember-device').click());
-  act(() => view.container.querySelector('.login-submit').click());
+  await act(async () => { view.container.querySelector('.login-submit').click(); await Promise.resolve(); });
   await completeReducedMotionLogin();
 
   expect(window.sessionStorage.getItem(SESSION_KEY)).not.toBeNull();

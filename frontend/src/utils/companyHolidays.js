@@ -6,6 +6,18 @@ const EVENT = 'mecha-company-holidays-change';
 const DEFAULT_COLOR = '#f08070';
 export function isDateKey(value) { if (!/^\d{4}-\d{2}-\d{2}$/.test(String(value || ''))) return false; const date = new Date(`${value}T00:00:00Z`); return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value; }
 export function isColor(value) { return /^#[\da-f]{6}$/i.test(String(value || '')); }
+export function resolveCompanyHolidayColor(value) { return isColor(value) ? value.toUpperCase() : '#E8F5E9'; }
+export function companyHolidayColorPresentation(value) {
+  const valid = isColor(value);
+  const source = resolveCompanyHolidayColor(value);
+  const rgb = source.slice(1).match(/../g).map((part) => parseInt(part, 16));
+  const blend = (white) => `#${rgb.map((channel) => Math.round(channel + (255 - channel) * white).toString(16).padStart(2, '0')).join('').toUpperCase()}`;
+  const background = valid ? blend(0.7) : source;
+  const textRgb = background.slice(1).match(/../g).map((part) => parseInt(part, 16) / 255).map((channel) => channel <= 0.04045 ? channel / 12.92 : ((channel + 0.055) / 1.055) ** 2.4);
+  const luminance = 0.2126 * textRgb[0] + 0.7152 * textRgb[1] + 0.0722 * textRgb[2];
+  return { background, accent: blend(0.35), text: luminance > 0.179 ? '#000000' : '#FFFFFF' };
+}
+export function companyHolidayTextColor(value) { return companyHolidayColorPresentation(value).text; }
 function notify() { window.dispatchEvent(new Event(EVENT)); }
 function persist(key, value) { try { window.localStorage.setItem(key, JSON.stringify(value)); notify(); return true; } catch { return false; } }
 

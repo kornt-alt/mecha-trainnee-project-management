@@ -8,7 +8,7 @@
 import React, { useMemo, useState } from 'react';
 import { Card, Col, Form, Row } from 'react-bootstrap';
 import { useNavigate } from 'react-router-dom';
-import { useMockData } from '../context/MockDataContext';
+import { useLoad } from '../utils/api';
 import { deadlineEntriesForView, deadlineRoleFor, isValidDateKey, memberWorkloadSummary, taskDeadlineStatus, TASK_SIZE_POINTS } from '../utils/workload';
 import useLocalDay from '../utils/useLocalDay';
 import { WORKLOAD_LEVEL_LABELS, taskSizeLabel, taskStatusLabel } from '../utils/labels';
@@ -98,7 +98,14 @@ function DeadlineTask({ task, onOpen, dateFormat, projectName, responsibleEmploy
 
 export default function Workload() {
   // peopleInView = เฉพาะคนที่ผู้ใช้ปัจจุบันมีสิทธิ์เห็น (utils/access.js) · tasks / projects ถูกกรองตามสิทธิ์มาแล้ว
-  const { peopleInView: employees, tasks, projects, teams } = useMockData();
+  const { data: employeesData } = useLoad('/employees');
+  const { data: projectsData } = useLoad('/projects');
+  const { data: tasksData, loading, error } = useLoad('/tasks');
+  const { data: teamsData } = useLoad('/teams');
+  const employees = useMemo(() => (Array.isArray(employeesData) ? employeesData.filter((person) => person.isActive !== false) : []), [employeesData]);
+  const tasks = useMemo(() => (Array.isArray(tasksData) ? tasksData : []), [tasksData]);
+  const projects = useMemo(() => (Array.isArray(projectsData) ? projectsData : []), [projectsData]);
+  const teams = useMemo(() => (Array.isArray(teamsData) ? teamsData : []), [teamsData]);
   const [dateFormat] = useEmployeeDateFormat();
   const navigate = useNavigate();
   const [teamId, setTeamId] = useState('all');
@@ -188,6 +195,8 @@ export default function Workload() {
 
   return (
     <div className="workload-page">
+      {loading && <p role="status">กำลังโหลดภาระงาน...</p>}
+      {error && <p className="text-danger" role="alert">{error}</p>}
       <div className="mb-3">
         <h1 className="page-title mb-1">{pageView === 'workload' ? 'ภาระงานของทีม (Workload)' : 'กำหนดส่งงานของทีม'}</h1>
         {pageView === 'workload' && <p className="text-muted small mb-0">

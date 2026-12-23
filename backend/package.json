@@ -14,7 +14,9 @@
     "user:disable": "node scripts/user.js disable",
     "user:card": "node scripts/user.js card",
     "user:role": "node scripts/user.js role",
-    "user:list": "node scripts/user.js list"
+    "user:list": "node scripts/user.js list",
+    "db:migrate": "node db/migrate.js up",
+    "db:reconcile": "node db/migrate.js reconcile"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

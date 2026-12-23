@@ -68,10 +68,24 @@ export function smoothPoints(points, smoothing = SMOOTHING_DEFAULT) {
   return out;
 }
 
-// Rounded integer path data for the SVG renderer. `pad` shifts the whole path into the item's local box
-// (the item is positioned at minX-pad / minY-pad, so every point moves by the same offset).
+// Quadratic midpoint interpolation rounds sampled jitter without moving the recorded source points.
+// `pad` shifts the path into the item's local box; short paths stay linear for exact dabs and corners.
 export function toStrokePath(points, offsetX = 0, offsetY = 0) {
-  return points
-    .map((p, i) => `${i === 0 ? 'M' : 'L'} ${Math.round(p[0] + offsetX)} ${Math.round(p[1] + offsetY)}`)
-    .join(' ');
+  if (!Array.isArray(points) || !points.length) return '';
+  const xy = (point) => [Math.round(point[0] + offsetX), Math.round(point[1] + offsetY)];
+  const [firstX, firstY] = xy(points[0]);
+  if (points.length < 3) return points.map((point, index) => {
+    const [x, y] = xy(point);
+    return `${index === 0 ? 'M' : 'L'} ${x} ${y}`;
+  }).join(' ');
+  let path = `M ${firstX} ${firstY}`;
+  for (let index = 1; index < points.length - 1; index += 1) {
+    const [controlX, controlY] = xy(points[index]);
+    const [nextX, nextY] = xy(points[index + 1]);
+    const endX = Math.round((controlX + nextX) / 2);
+    const endY = Math.round((controlY + nextY) / 2);
+    path += ` Q ${controlX} ${controlY} ${endX} ${endY}`;
+  }
+  const [lastX, lastY] = xy(points[points.length - 1]);
+  return `${path} L ${lastX} ${lastY}`;
 }

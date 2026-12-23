@@ -18,6 +18,15 @@ jest.mock('../../context/MockDataContext', () => ({
   }),
 }));
 
+jest.mock('../../utils/session', () => ({ useLoginSession: () => ({ employeeId: 'emp-001', user: { userid: 'emp-001', role: 'ADMIN' } }) }));
+jest.mock('../../utils/api', () => ({
+  api: { post: jest.fn(), patch: jest.fn(), del: jest.fn() },
+  useLoad: (url) => ({
+    data: url === '/projects/1' ? { id: 1, name: 'Example project', status: 'in_progress', managerId: 'emp-001' } : [],
+    loading: false, error: null, reload: jest.fn(),
+  }),
+}));
+
 jest.mock('./ProjectHeader', () => () => null);
 jest.mock('./ProjectOverview', () => () => null);
 jest.mock('./ProjectTasks', () => () => null);

@@ -3,18 +3,26 @@
 // ตัดส่วนชั่วโมงตามแผนก / การ์ด Trainee / ชั่วโมงบันทึกสะสมออกแล้ว (ข้อมูลว่าง แสดง 0 หรือชื่อตายตัว — ไม่เก็บชั่วโมงทำงานแล้ว)
 import React, { useMemo, useState } from 'react';
 import { Button, Card, Col, Form, ProgressBar, Row } from 'react-bootstrap';
-import { useMockData } from '../context/MockDataContext';
+import { useLoad } from '../utils/api';
 import ExecutiveOverview from './reports/ExecutiveOverview';
 import { Folder } from './common/Icons';
 import useLocalDay from '../utils/useLocalDay';
 import { toLocalDateKey } from '../utils/localDate';
-import { MOCK_DEPARTMENTS } from '../data/mockData';
+
 import { buildReportCsv, filterReportData, projectHealth, projectSpend } from '../utils/executiveMetrics';
 import { ownerOf } from '../utils/projectTrackingUtils';
 
 export default function Reports() {
   // Projects + Tasks จาก Context — สถิติรายงานตามข้อมูลล่าสุดจากหน้าโปรเจกต์/งาน (mock-only phase)
-  const { projects: allProjects, tasks: allTasks, projectCosts, peopleInView: employees } = useMockData();
+  const { data: projectsData, loading: projectsLoading, error: projectsError } = useLoad('/projects');
+  const { data: tasksData, loading: tasksLoading, error: tasksError } = useLoad('/tasks');
+  const { data: employeesData, loading: employeesLoading, error: employeesError } = useLoad('/employees');
+  const { data: departmentsData } = useLoad('/departments');
+  const allProjects = useMemo(() => (Array.isArray(projectsData) ? projectsData : []), [projectsData]);
+  const allTasks = useMemo(() => (Array.isArray(tasksData) ? tasksData : []), [tasksData]);
+  const employees = useMemo(() => (Array.isArray(employeesData) ? employeesData.filter((person) => person.isActive !== false) : []), [employeesData]);
+  const projectCosts = [];
+  const departments = Array.isArray(departmentsData) ? departmentsData : [];
   const [startDate, setStartDate] = useState('');
   const [endDate, setEndDate] = useState('');
   const [departmentId, setDepartmentId] = useState('all');
@@ -100,6 +108,8 @@ export default function Reports() {
 
   return (
     <div className="reports-container">
+      {(projectsLoading || tasksLoading || employeesLoading) && <p role="status">กำลังโหลดรายงาน...</p>}
+      {(projectsError || tasksError || employeesError) && <p className="text-danger" role="alert">{projectsError || tasksError || employeesError}</p>}
       {/* ── แถบหัวข้อ ─────────────────────────────────────────── */}
       <div className="d-flex flex-column flex-md-row justify-content-between align-items-start align-items-md-center gap-2 mb-3">
         <div>
@@ -128,7 +138,7 @@ export default function Reports() {
             <Form.Label className="small text-muted mb-1">แผนก</Form.Label>
             <Form.Select size="sm" aria-label="กรองตามแผนก" value={departmentId} onChange={(e) => setDepartmentId(e.target.value)}>
               <option value="all">ทุกแผนก</option>
-              {MOCK_DEPARTMENTS.map((dept) => (
+              {departments.map((dept) => (
                 <option key={dept.id} value={dept.id}>{dept.name}</option>
               ))}
             </Form.Select>

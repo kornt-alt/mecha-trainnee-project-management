@@ -4,7 +4,8 @@
 // เพิ่มค่าใหม่ใน .env เมื่อไหร่ ให้เพิ่มที่ไฟล์นี้ + .env.example ด้วยเสมอ (ห้ามอ่าน process.env ที่ไฟล์อื่น)
 'use strict';
 
-require('dotenv').config();
+const path = require('path');
+require('dotenv').config({ path: path.join(__dirname, '../.env') });
 
 // DB_PASSWORD ไม่อยู่ในลิสต์เพราะ user ที่ตั้งแบบไม่มีรหัสผ่านก็มีจริง
 // JWT_SECRET ห้ามมีค่า default ที่เดาได้ (บทเรียนจาก MECHA1_DAILY_RECORD)

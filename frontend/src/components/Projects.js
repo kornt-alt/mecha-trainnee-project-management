@@ -20,7 +20,6 @@ import { PRIORITY_LABELS } from '../utils/labels';
 import { today } from '../utils/localDate';
 import { useLoginSession } from '../utils/session';
 import { getProjectsDefaultView } from '../utils/browserViewPreferences';
-import { useMockData } from '../context/MockDataContext';
 import { currentEmployees } from '../data/employeeStore';
 import { MOCK_DEPARTMENTS, MOCK_DIVISIONS } from '../data/mockData';
 import ProjectsTrackingTable from './ProjectsTrackingTable';
@@ -85,6 +84,7 @@ export default function Projects() {
   const [filter, setFilter] = useState('');
   const [viewMode, setViewMode] = useState(getProjectsDefaultView); // 'table' | 'card'; browser-local initial default
   useEffect(() => { setViewMode(getProjectsDefaultView()); }, [session?.employeeId]);
+  const { data: tasksData } = useLoad('/tasks');
   const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`);
   const [editing, setEditing] = useState(null); // null = ปิด Modal · {} ไม่มี id = เพิ่มใหม่
   const [deleting, setDeleting] = useState(null); // โปรเจกต์ที่รอยืนยันการลบ
@@ -99,12 +99,12 @@ export default function Projects() {
   const consumedEditKeyRef = useRef(null);
 
   // Mock Mode ใช้ชุดข้อมูลกลางจาก MockDataContext (แชร์ข้ามหน้า กับ Tasks) — ไม่มี local copy อีกต่อไป
-  const { projects, setProjects, tasks, deliverables, actorId, access } = useMockData();
-  // ซ่อนปุ่มแก้ไข/ลบตาม baseline (mutation layer ตรวจซ้ำอยู่แล้ว — UI เป็นเพียงชั้นแรก)
-  const canEditProject = (project) => access.canManage(project);
-  const canDeleteProject = (project) => access.canDeleteProject(project);
-  // สร้างโปรเจกต์: ADMIN หรือ MANAGEMENT (USER / guest ปฏิเสธ)
-  const canCreateProject = access.canCreateProject;
+  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
+  const currentUser = session?.user;
+  const canManage = (project) => currentUser?.role === 'ADMIN' || String(project.managerId ?? project.manager_id) === String(currentUser?.userid || actorId) || String(project.teamLeadId ?? project.team_lead_id) === String(currentUser?.userid || actorId);
+  const canEditProject = canManage;
+  const canDeleteProject = canManage;
+  const canCreateProject = currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGEMENT';
 
   useEffect(() => {
     const requestedId = location.state?.editProjectId;
@@ -112,23 +112,15 @@ export default function Projects() {
     const locationKey = location.key;
     if (consumedEditKeyRef.current === locationKey) return; // history entry นี้ถูกประมวลผลไปแล้ว
     consumedEditKeyRef.current = locationKey;
-    const target = projects.find((project) => String(project.id) === String(requestedId));
+    const target = (Array.isArray(data) ? data : []).find((project) => String(project.id) === String(requestedId));
     if (target) { setSaveError(''); setEditing(target); }
     setReturnTo(location.state?.returnTo || null);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, location.key, navigate, projects]);
+  }, [location.pathname, location.state, location.key, navigate, data]);
 
-  // Empty API responses do not replace the existing mock records in frontend-only mode.
-  // A non-empty array is the only API result that can become the current project source.
-  // The workspace renders from the shared mock workspace records (visibleProjects), so the
-  // list must not link to projects the workspace cannot open — otherwise a click lands on
-  // "ไม่พบโปรเจกต์". When the backend is connected, surface only API projects that also
-  // exist in the shared mock workspace, using the mock records as the single source of truth.
-  const isApiConnected = Array.isArray(data) && data.length > 0;
-  const apiProjectIds = new Set(Array.isArray(data) ? data.map((d) => String(d.id)) : []);
-  const baseProjects = isApiConnected
-    ? projects.filter((p) => apiProjectIds.has(String(p.id)))
-    : projects.filter((p) => !filter || p.status === filter);
+  // The server response is authoritative; an empty successful response means no projects.
+  const isApiConnected = Array.isArray(data);
+  const baseProjects = isApiConnected ? data : [];
 
   // ค้นหา (ชื่อและผู้รับผิดชอบ) — ค้นหาแบบ client-side ทับทั้งแถวที่มาจาก API และ mock
   const q = search.trim().toLowerCase();
@@ -154,27 +146,6 @@ export default function Projects() {
     if (!p) return;
     setActionError('');
     setDeleteError('');
-    if (!isApiConnected) {
-      // Policy B (ผ่านการอนุมัติ): มีงาน (Tasks) ผูกกับโปรเจกต์นี้อยู่ → ห้ามลบ ให้จัดการงานก่อน
-      // (เช็คเฉพาะ Mock Mode เพราะ tasks ใน Context คือ mock; ฝั่ง API ต้องตรวจที่ backend — deferred)
-      // (id เทียบแบบ String เพราะ project.id และ task.projectId ผ่านฟอร์ม input เป็น string ได้)
-      const hasRelatedTasks = tasks.some((t) => String(t.projectId) === String(p.id));
-      const hasRelatedDeliverables = deliverables.some((item) => String(item.projectId) === String(p.id));
-      if (hasRelatedTasks || hasRelatedDeliverables) {
-        // ลบถูกบล็อค — คง popup เปิดไว้และแสดงเหตุผลใน popup (ข้อความ/พฤติกรรม Policy B ไม่เปลี่ยน)
-        setDeleteError('ไม่สามารถลบโปรเจกต์ได้ เนื่องจากยังมีงานหรือสิ่งที่ส่งมอบผูกอยู่ — กรุณาจัดการข้อมูลที่เกี่ยวข้องก่อนลบโปรเจกต์');
-        return;
-      }
-      // โหมดตัวอย่าง: ลบจาก shared mock state โดยตรง (ไม่ยิง API) — immutable update
-      // ชั้น mutation ตรวจสิทธิ์/Policy B ซ้ำและคืน { error } เมื่อถูกปฏิเสธ — ถ้าถูกปฏิเสธให้คง popup เปิดไว้
-      const result = setProjects((prev) => prev.filter((item) => item.id !== p.id));
-      if (result && result.error) {
-        setDeleteError(result.error);
-        return;
-      }
-      setDeleting(null);
-      return;
-    }
     try {
       await api.del(`/projects/${p.id}`);
       setDeleting(null);
@@ -187,7 +158,7 @@ export default function Projects() {
   };
 
   // สถานะของลิสต์: ยังไม่มีโปรเจกต์เลยในระบบ (ไม่มี mock ก็คือไม่มีข้อมูล API ด้วย)
-  const noProjectsAtAll = !isApiConnected && projects.length === 0;
+  const noProjectsAtAll = isApiConnected && data.length === 0;
 
   return (
     <>
@@ -205,9 +176,9 @@ export default function Projects() {
         )}
       </div>
 
-      {!isApiConnected && error && (
+      {error && (
         <Alert variant="info" dismissible className="py-2 small">
-          โหมดข้อมูลจำลอง: กำลังแสดงชุดข้อมูลตัวอย่าง — จะซิงก์กับฐานข้อมูลจริงเมื่อเปิด Backend
+          โหลดข้อมูลโปรเจกต์จาก Backend ไม่สำเร็จ — กรุณาลองใหม่อีกครั้ง
         </Alert>
       )}
 
@@ -324,6 +295,7 @@ export default function Projects() {
                     <Col key={p.id} xs={12} md={6} lg={4}>
                       <ProjectCard
                         project={p}
+                        tasks={Array.isArray(tasksData) ? tasksData.filter((task) => String(task.projectId) === String(p.id)) : []}
                         onEdit={canEditProject(p) ? (proj) => { setSaveError(''); setEditing(proj); } : undefined}
                         onDelete={canDeleteProject(p) ? (proj) => setDeleting(proj) : undefined}
                       />
@@ -334,6 +306,7 @@ export default function Projects() {
             ) : (
               <ProjectsTrackingTable
                 projects={sortedProjects}
+                tasks={Array.isArray(tasksData) ? tasksData : []}
                 canEdit={canEditProject}
                 canDelete={canDeleteProject}
                 onEdit={(proj) => { setSaveError(''); setEditing(proj); }}
@@ -355,30 +328,10 @@ export default function Projects() {
             setSaveError('');
             if (returnTo) navigate(returnTo);
           }}
-          mockMode={!isApiConnected}
-          onSaved={(savedProject) => {
-            if (isApiConnected) {
-              setEditing(null);
-              if (returnTo) navigate(returnTo);
-              reload();
-              return;
-            }
-            // โหมดตัวอย่าง: ชั้น mutation (setProjects) ตรวจสิทธิ์และคืน { error } เมื่อถูกปฏิเสธ
-            // ถ้าถูกปฏิเสธ → คงฟอร์มเปิดไว้ แสดง error และไม่นำทางราวกับบันทึกสำเร็จ
-            const result = setProjects((prev) => {
-              if (savedProject.id) {
-                return prev.map((item) => (item.id === savedProject.id ? { ...item, ...savedProject } : item));
-              }
-              // create: id ใหม่ต่อจากตัวใหญ่สุดของชุดปัจจุบัน (เทคนิคเดิม)
-              const newId = Math.max(0, ...prev.map((m) => m.id)) + 1;
-              return [...prev, { ...savedProject, id: newId, totalTasks: 0, completedTasks: 0, unfinishedTasks: 0, progress: 0 }];
-            });
-            if (result && result.error) {
-              setSaveError(result.error);
-              return;
-            }
+          onSaved={() => {
             setEditing(null);
             if (returnTo) navigate(returnTo);
+            reload();
           }}
         />
       )}

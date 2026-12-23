@@ -2,7 +2,6 @@
 // อ่านข้อมูลจาก MockDataContext (แหล่งเดียวร่วมกับหน้าโปรเจกต์) · สถานะ "ล่าช้า" คือการแสดงผลจากวันกำหนดส่งแล้ว ไม่แก้ข้อมูลจริง
 import { Badge, Button, ProgressBar, Table } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
-import { useMockData } from '../context/MockDataContext';
 import { projectHealth } from '../utils/executiveMetrics';
 import HealthBadge from './common/HealthBadge';
 import { statusLabel } from '../utils/config';
@@ -15,10 +14,10 @@ import {
   statsFrom,
 } from '../utils/projectTrackingUtils';
 
-export default function ProjectsTrackingTable({ projects: propProjects, onEdit, onDelete, canEdit, canDelete }) {
-  const { projects: contextProjects, tasks, projectCosts } = useMockData();
+export default function ProjectsTrackingTable({ projects: propProjects, tasks = [], onEdit, onDelete, canEdit, canDelete }) {
+  const projectCosts = [];
   const [dateFormat] = useEmployeeDateFormat();
-  const displayProjects = propProjects !== undefined ? propProjects : contextProjects;
+  const displayProjects = propProjects || [];
   const mayEdit = (project) => (canEdit ? canEdit(project) : Boolean(onEdit));
   const mayDelete = (project) => (canDelete ? canDelete(project) : Boolean(onDelete));
 

@@ -20,8 +20,9 @@ jest.mock('react-router-dom', () => ({
 
 jest.mock('../utils/api', () => ({
   api: { get: jest.fn(() => Promise.resolve(null)), post: jest.fn(), patch: jest.fn(), del: jest.fn() },
-  useLoad: () => ({ data: null, error: null, loading: false, reload: jest.fn() }),
+  useLoad: (url) => ({ data: url === '/tasks' ? [] : [{ id: 1, name: 'Project One', visibility: 'public', sectionIds: ['dept-1'], teamMemberIds: ['emp-008'], managerId: 'emp-008', status: 'in_progress' }], error: null, loading: false, reload: jest.fn() }),
 }));
+jest.mock('../utils/session', () => ({ ...jest.requireActual('../utils/session'), useLoginSession: () => ({ employeeId: 'emp-008', user: { userid: 'emp-008', role: 'ADMIN' } }) }));
 
 // Ensure the Projects list renders cards so the edit control is available.
 jest.mock('react-bootstrap', () => {
@@ -50,7 +51,9 @@ const makeContext = (setProjects) => ({
 const flush = async () => { await act(async () => { await Promise.resolve(); }); };
 
 test('H2: rejected setProjects keeps the form open, does not navigate, and shows the error', async () => {
-  const setProjects = jest.fn(() => ({ error: 'คุณไม่มีสิทธิ์จัดการโปรเจกต์นี้' }));
+  const setProjects = jest.fn();
+  const { api } = require('../utils/api');
+  api.post.mockRejectedValueOnce(new Error('คุณไม่มีสิทธิ์จัดการโปรเจกต์นี้'));
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -79,7 +82,7 @@ test('H2: rejected setProjects keeps the form open, does not navigate, and shows
   await flush();
 
   // Form must stay open (no navigation) and the mutation error must be visible.
-  expect(setProjects).toHaveBeenCalled();
+  expect(api.post).toHaveBeenCalled();
   expect(document.querySelector('form')).not.toBeNull();
   expect(document.body.textContent).toContain('คุณไม่มีสิทธิ์จัดการโปรเจกต์นี้');
   expect(mockNavigate).not.toHaveBeenCalled();
@@ -89,7 +92,9 @@ test('H2: rejected setProjects keeps the form open, does not navigate, and shows
 });
 
 test('M1: rejected setProjects keeps the delete confirmation open and shows an accessible error', async () => {
-  const setProjects = jest.fn(() => ({ error: 'คุณไม่มีสิทธิ์ลบโปรเจกต์นี้' }));
+  const setProjects = jest.fn();
+  const { api } = require('../utils/api');
+  api.del.mockRejectedValueOnce(new Error('คุณไม่มีสิทธิ์ลบโปรเจกต์นี้'));
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -109,7 +114,7 @@ test('M1: rejected setProjects keeps the delete confirmation open and shows an a
   act(() => confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await flush();
 
-  expect(setProjects).toHaveBeenCalled();
+  expect(api.del).toHaveBeenCalled();
   // Modal must remain open and the rejection must be exposed through role="alert".
   expect(document.body.textContent).toContain('ยืนยันการลบโปรเจกต์');
   const alerts = Array.from(document.querySelectorAll('[role="alert"]'));
@@ -120,7 +125,9 @@ test('M1: rejected setProjects keeps the delete confirmation open and shows an a
 });
 
 test('M1: successful deletion closes the confirmation modal', async () => {
-  const setProjects = jest.fn(() => undefined); // success contract
+  const setProjects = jest.fn();
+  const { api } = require('../utils/api');
+  api.del.mockResolvedValueOnce({});
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -137,7 +144,7 @@ test('M1: successful deletion closes the confirmation modal', async () => {
   act(() => confirmBtn.dispatchEvent(new MouseEvent('click', { bubbles: true })));
   await flush();
 
-  expect(setProjects).toHaveBeenCalled();
+  expect(api.del).toHaveBeenCalled();
   expect(document.body.textContent).not.toContain('ยืนยันการลบโปรเจกต์');
 
   act(() => root.unmount());

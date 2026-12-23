@@ -32,7 +32,20 @@ function save(value) {
   window.dispatchEvent(new Event(SESSION_CHANGE_EVENT));
 }
 
-export const setLoginSession = (employeeId) => save({ employeeId: String(employeeId) });
+export const setLoginSession = (employeeId, token = null, user = null) => save({
+  employeeId: String(employeeId),
+  ...(token ? { token: String(token) } : {}),
+  ...(user ? { user } : {}),
+});
+export const getSessionToken = () => getLoginSession()?.token || null;
+export const getSessionUser = () => getLoginSession()?.user || null;
+export const setAuthenticatedSession = ({ token, user }) => {
+  if (!token || !user?.employeeId && !user?.userid) return false;
+  const employeeId = user.employeeId || user.userid;
+  setLoginSession(employeeId, token, { ...user, employeeId: String(employeeId) });
+  return true;
+};
+export const clearAuthentication = () => clearLoginSession();
 export const continueAsGuest = () => save({ guest: true });
 export const clearLoginSession = () => save(null);
 export const hasAuthenticatedEmployee = (session) => Boolean(session?.employeeId);

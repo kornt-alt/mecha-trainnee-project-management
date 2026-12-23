@@ -3,10 +3,13 @@
 import React from 'react';
 import { Link } from 'react-router-dom';
 import { useMockData } from '../../context/MockDataContext';
+import { useLoginSession } from '../../utils/session';
 
 export default function RequireAdmin({ children }) {
   const { access } = useMockData();
-  if (access.isAdmin) return children;
+  const session = useLoginSession();
+  const backendAdmin = session?.user?.role === 'ADMIN';
+  if (access.isAdmin || backendAdmin) return children;
   return (
     <div className="admin-denied" role="alert">
       <h1 className="h5 fw-bold mb-1">หน้านี้สำหรับผู้ดูแลระบบ</h1>

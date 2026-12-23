@@ -2,16 +2,15 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import Reports from './Reports';
-import { useMockData } from '../context/MockDataContext';
+import { useLoad } from '../utils/api';
 
 jest.mock('react-router-dom', () => ({
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => jest.fn(),
 }));
 
-jest.mock('../context/MockDataContext', () => ({
-  useMockData: jest.fn(),
-}));
+jest.mock('../utils/api', () => ({ useLoad: jest.fn() }));
+jest.mock('./reports/ExecutiveOverview', () => () => null);
 
 const setInputValue = (el, value) => {
   const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
@@ -41,7 +40,7 @@ describe('Reports', () => {
   let root;
 
   beforeEach(() => {
-    useMockData.mockReturnValue(mockData);
+    useLoad.mockImplementation((url) => ({ data: url === '/projects' ? mockData.projects : url === '/tasks' ? mockData.tasks : url === '/employees' ? mockData.peopleInView : [], loading: false, error: null }));
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -58,7 +57,7 @@ describe('Reports', () => {
     act(() => {
       root.render(<Reports />);
     });
-    expect(container.textContent).toContain('จากทั้งหมด 2 โปรเจกต์');
+    expect(container.textContent).toContain('เสร็จ 1 จาก 2 โปรเจกต์');
     expect(container.textContent).toContain('พัฒนา');
     expect(container.textContent).toContain('การตลาด');
 
@@ -66,7 +65,7 @@ describe('Reports', () => {
     act(() => {
       setInputValue(projectSelect, '1');
     });
-    expect(container.textContent).toContain('จากทั้งหมด 1 โปรเจกต์');
+    expect(container.textContent).toContain('เสร็จ 0 จาก 1 โปรเจกต์');
     expect(container.textContent).toContain('พัฒนา1 งาน100% ของทั้งหมด');
     expect(container.textContent).not.toContain('การตลาด1 งาน');
 
@@ -74,7 +73,7 @@ describe('Reports', () => {
     act(() => {
       resetBtn.click();
     });
-    expect(container.textContent).toContain('จากทั้งหมด 2 โปรเจกต์');
+    expect(container.textContent).toContain('เสร็จ 1 จาก 2 โปรเจกต์');
   });
 
   it('แสดงข้อความแจ้งเตือนเมื่อช่วงวันที่ไม่ถูกต้องและแสดง empty state เมื่อไม่พบงาน', () => {

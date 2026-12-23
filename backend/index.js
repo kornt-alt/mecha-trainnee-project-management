@@ -27,7 +27,10 @@ app.get(`${API}/health`, health);
 app.use(`${API}/auth`, require('./routes/auth'));
 app.use(`${API}/users`, require('./routes/users'));
 app.use(`${API}/projects`, require('./routes/projects'));
+app.use(`${API}/tasks`, require('./routes/tasks'));
 app.use(`${API}/notifications`, require('./routes/notifications'));
+app.use(`${API}/company-holidays`, require('./routes/companyHolidays'));
+app.use(`${API}/company-calendar`, require('./routes/companyCalendar'));
 app.use(API, require('./routes/reference')); // /employees, /departments, /teams, /labels
 
 // เส้นเขียนที่ยังไม่ทำตอบ 501 (รอ Phase B) — ต้องอยู่หลัง router จริง

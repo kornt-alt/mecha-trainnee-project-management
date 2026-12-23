@@ -4,15 +4,19 @@
 // ⚠️ ถ้าเพิ่มระบบ login ทีหลัง: 401 ห้าม redirect เตะผู้ใช้ออก — ดูแบบใน MECHA2_QC_GAUGE_SYSTEM
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { API_ORIGIN, APP_BASE } from './config';
+import { getSessionToken } from './session';
 
 export const API_BASE = `${API_ORIGIN}${APP_BASE}/api`;
 
-async function request(method, url, body) {
+async function request(method, url, body, options = {}) {
   let res;
   try {
     res = await fetch(API_BASE + url, {
       method,
-      headers: body ? { 'Content-Type': 'application/json' } : {},
+      headers: {
+        ...(body ? { 'Content-Type': 'application/json' } : {}),
+        ...(!options.public && getSessionToken() ? { Authorization: `Bearer ${getSessionToken()}` } : {}),
+      },
       body: body ? JSON.stringify(body) : undefined,
     });
   } catch {
@@ -35,7 +39,8 @@ async function request(method, url, body) {
 
 export const api = {
   get: (url) => request('GET', url),
-  post: (url, body) => request('POST', url, body ?? {}),
+  post: (url, body, options) => request('POST', url, body ?? {}, options),
+  publicPost: (url, body) => request('POST', url, body ?? {}, { public: true }),
   put: (url, body) => request('PUT', url, body ?? {}),
   patch: (url, body) => request('PATCH', url, body ?? {}),
   del: (url) => request('DELETE', url),

@@ -6,6 +6,7 @@ export const DATE_PREFERENCE_STORAGE_KEY = 'mecha.personal-preferences.v1';
 export const DATE_FORMATS = Object.freeze({ THAI_ABBREVIATED: 'thai-abbreviated', NUMERIC: 'numeric' });
 export const DEFAULT_DATE_FORMAT = DATE_FORMATS.THAI_ABBREVIATED;
 const CHANGE_EVENT = 'mecha-date-preference-change';
+const THAI_MONTH_NAMES = ['ม.ค.', 'ก.พ.', 'มี.ค.', 'เม.ย.', 'พ.ค.', 'มิ.ย.', 'ก.ค.', 'ส.ค.', 'ก.ย.', 'ต.ค.', 'พ.ย.', 'ธ.ค.'];
 
 function readStore() {
   try {
@@ -59,10 +60,8 @@ export function formatDateDisplay(value, format = DEFAULT_DATE_FORMAT, fallback 
   const year = Number(yearText);
   const month = Number(monthText);
   const day = Number(dayText);
-  const date = new Date(Date.UTC(year, month - 1, day));
-  if (date.getUTCFullYear() !== year || date.getUTCMonth() !== month - 1 || date.getUTCDate() !== day) return fallback;
+  if (month < 1 || month > 12 || day < 1 || day > new Date(year, month, 0).getDate()) return fallback;
   const buddhistYear = String(year + 543);
   if (format === DATE_FORMATS.NUMERIC) return `${dayText}/${monthText}/${buddhistYear}`;
-  const monthLabel = new Intl.DateTimeFormat('th-TH-u-ca-gregory', { month: 'short', timeZone: 'UTC' }).format(date);
-  return `${day} ${monthLabel} ${buddhistYear}`;
+  return `${day} ${THAI_MONTH_NAMES[month - 1]} ${buddhistYear}`;
 }

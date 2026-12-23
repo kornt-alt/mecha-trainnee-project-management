@@ -1,5 +1,5 @@
 // Verifies safe date-only company holiday persistence without touching task records.
-import { addCompanyHoliday, addCompanyHolidayPreset, COMPANY_HOLIDAYS_KEY, COMPANY_HOLIDAY_PRESETS_KEY, deleteCompanyHoliday, deleteCompanyHolidayPreset, readCompanyHolidays, readCompanyHolidayPresets, updateCompanyHoliday, updateCompanyHolidayPreset } from './companyHolidays';
+import { companyHolidayColorPresentation, companyHolidayTextColor, resolveCompanyHolidayColor, addCompanyHoliday, addCompanyHolidayPreset, COMPANY_HOLIDAYS_KEY, COMPANY_HOLIDAY_PRESETS_KEY, deleteCompanyHoliday, deleteCompanyHolidayPreset, readCompanyHolidays, readCompanyHolidayPresets, updateCompanyHoliday, updateCompanyHolidayPreset } from './companyHolidays';
 
 beforeEach(() => window.localStorage.removeItem(COMPANY_HOLIDAYS_KEY));
 
@@ -50,4 +50,23 @@ test('rejects invalid preset colors and names', () => {
 test('prevents duplicate holiday titles on the same date', () => {
   expect(addCompanyHoliday({ date: '2026-05-01', name: 'Labour Day', color: '#f08070' })).not.toBeNull();
   expect(addCompanyHoliday({ date: '2026-05-01', name: ' labour day ', color: '#ef765f' })).toBeNull();
+});
+
+test('resolves valid record colors and uses green only for missing or invalid values', () => {
+  expect(resolveCompanyHolidayColor('#FFA500')).toBe('#FFA500');
+  expect(resolveCompanyHolidayColor('#00AA55')).toBe('#00AA55');
+  expect(resolveCompanyHolidayColor(null)).toBe('#E8F5E9');
+  expect(resolveCompanyHolidayColor('not-a-color')).toBe('#E8F5E9');
+  expect(companyHolidayTextColor('#FFA500')).toBe('#000000');
+  expect(companyHolidayTextColor('#00AA55')).toBe('#000000');
+  expect(companyHolidayTextColor('#000000')).toBe('#000000');
+});
+
+
+test.each([
+  ['#FFA500', { background: '#FFE4B3', accent: '#FFC559', text: '#000000' }],
+  ['#00AA55', { background: '#B3E6CC', accent: '#59C891', text: '#000000' }],
+  [null, { background: '#E8F5E9', accent: '#F0F9F1', text: '#000000' }],
+])('derives consistent pastel and accent colors for %s', (source, expected) => {
+  expect(companyHolidayColorPresentation(source)).toEqual(expected);
 });

@@ -5,8 +5,7 @@
 // ไม่มีช่องชั่วโมงแล้ว — Workload วัดจากงานค้าง (utils/workload.js) · ผู้ตรวจเลือก "ตรวจเอง" ได้ (ผู้ตรวจ = ผู้รับผิดชอบ)
 import { useEffect, useMemo, useState } from 'react';
 import { Alert, Button, Form, Modal } from 'react-bootstrap';
-import { currentEmployees } from '../../data/employeeStore';
-import { useMockData } from '../../context/MockDataContext';
+import { useLoginSession } from '../../utils/session';
 import { WORKSPACE_LABEL_PALETTE } from '../TaskBadges';
 import { PRIORITY_OPTIONS, TASK_SIZE_HINTS, TASK_SIZE_LABELS } from '../../utils/labels';
 import { attachmentService } from '../../utils/attachmentService';
@@ -44,9 +43,10 @@ const makeChecklistItem = (title, actorId, ownerId) => ({
   updatedAt: new Date().toISOString(),
 });
 
-export default function TaskFormModal({ project: initialProject, task, projects: projectOptions, workspaceMode = false, onClose, onSave }) {
-  const { projects, actorId, labels, createLabel, access } = useMockData();
-  const availableProjects = projectOptions || projects;
+export default function TaskFormModal({ project: initialProject, task, projects: projectOptions, workspaceMode = false, onClose, onSave, employees = [], labels = [], onCreateLabel }) {
+  const session = useLoginSession();
+  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
+  const availableProjects = projectOptions || (initialProject ? [initialProject] : []);
   const [projectId, setProjectId] = useState(String(initialProject?.id ?? task?.projectId ?? ''));
   const project = initialProject || availableProjects.find((item) => String(item.id) === projectId);
   const [form, setForm] = useState(() => {
@@ -77,8 +77,8 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     const ids = memberIdsOf(project);
     // บัญชีที่ปิดแล้วไม่ขึ้นให้เลือก — ยกเว้นคนที่งานนี้ใช้อยู่ (แก้งานเดิมได้โดยค่าไม่หาย)
     const keep = new Set([task?.assigneeId, task?.reviewerId, ...(task?.collaborators || [])].filter(Boolean).map(String));
-    return currentEmployees().filter((employee) => ids.has(String(employee.id)) && (employee.isActive !== false || keep.has(String(employee.id))));
-  }, [project, task]);
+    return employees.filter((employee) => ids.has(String(employee.id)) && (employee.isActive !== false || keep.has(String(employee.id))));
+  }, [employees, project, task]);
   // แก้ไขงานที่มีข้อมูลเสริมอยู่แล้ว → เปิด "ตัวเลือกเพิ่มเติม" ไว้ให้เห็นเลย
   const hasExtras = Boolean(task && (task.category || task.benefitDetails || (task.labelIds || []).length || (task.attachments || []).length));
 
@@ -91,10 +91,10 @@ export default function TaskFormModal({ project: initialProject, task, projects:
   const projectOwner = project?.managerId;
 
   const set = (key) => (event) => setForm((previous) => ({ ...previous, [key]: event.target.value }));
-  const canManageChecklistItem = (item) => !task || String(actorId) === String(projectOwner) || Boolean(project && access.ownsByScope(project))
+  const canManageChecklistItem = (item) => !task || String(actorId) === String(projectOwner) || String(actorId) === String(project?.teamLeadId)
     || String(item.ownerId || item.createdBy) === String(actorId);
   const canManageGroups = !task || (!['pending_review', 'completed'].includes(task.status)
-    && (String(actorId) === String(projectOwner) || Boolean(project && access.ownsByScope(project))));
+    && (String(actorId) === String(projectOwner) || String(actorId) === String(project?.teamLeadId)));
   const needsUngrouping = (item) => {
     const original = task?.checklist?.find(({ id }) => id === item.id);
     return original?.groupId && !groups.some(({ id }) => id === original.groupId);
@@ -252,10 +252,10 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     );
   };
   // สร้างป้ายใหม่บรรทัดเดียว — สีวนตามจานสีอัตโนมัติ ไม่ต้องเลือกเอง แล้วติ๊กให้งานนี้ทันที
-  const addLabel = () => {
+  const addLabel = async () => {
     const name = labelName.trim();
     if (!name) return;
-    const label = createLabel({ name, color: LABEL_PALETTE[labels.length % LABEL_PALETTE.length] });
+    const label = await onCreateLabel?.({ name, color: LABEL_PALETTE[labels.length % LABEL_PALETTE.length] });
     if (!label) return;
     setForm((previous) => ({ ...previous, labelIds: [...new Set([...previous.labelIds, String(label.id)])] }));
     setLabelName('');

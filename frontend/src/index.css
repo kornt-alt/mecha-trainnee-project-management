@@ -3109,13 +3109,13 @@ body {
 
 /* Company holidays use a full-cell coral wash; selection remains the stronger state. */
 .calendar-day-btn.has-holiday:not(.is-selected) {
-  background: color-mix(in srgb, var(--holiday-color, #f08070) 24%, white);
-  color: #70251e;
-  border-color: #f2c2b9;
+  background: var(--holiday-color, #E8F5E9);
+  color: var(--holiday-ink, #000000);
+  border-color: var(--holiday-accent, var(--holiday-color, #E8F5E9));
 }
 .calendar-day-btn.has-holiday:not(.is-selected):hover {
-  background: color-mix(in srgb, var(--holiday-color, #f08070) 34%, white);
-  color: #5b1d17;
+  background: var(--holiday-color, #E8F5E9);
+  color: var(--holiday-ink, #000000);
 }
 .calendar-day-btn.is-selected.has-holiday {
   background: var(--surface-selected) !important;
@@ -3281,3 +3281,133 @@ body {
     flex-wrap: wrap;
   }
 }
+.company-api-indicator-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--blue); display: inline-block; margin: 0 1px; }
+.company-api-duplicate-dot { background: var(--amber); }
+.calendar-api-events { border-top: 1px solid var(--line); }
+.calendar-source-actions { display: inline-flex; gap: 4px; margin-left: 4px; }
+.calendar-source-groups { display: flex; flex-direction: column; gap: 5px; }
+.calendar-source-group { display: flex; flex-direction: column; gap: 2px; }
+.calendar-source-label { color: var(--muted); font-size: .68rem; font-weight: 700; }
+.calendar-source-group .calendar-holiday-actions button { font-size: .7rem; }
+
+.calendar-day-btn.is-sunday { background: color-mix(in srgb, #ef4444 8%, var(--surface)); color: #b91c1c; }
+.calendar-day-btn.is-saturday { background: color-mix(in srgb, #2563eb 8%, var(--surface)); color: #1d4ed8; }
+.calendar-day-btn.is-sunday.is-selected, .calendar-day-btn.is-saturday.is-selected { color: inherit; }
+.minebea-holiday-label { display: block; max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; color: #b45309; font-size: .65rem; font-weight: 700; line-height: 1.2; }
+.calendar-day-btn.other-month .minebea-holiday-label { opacity: .7; }
+
+.calendar-weekdays-row,.calendar-days-grid { grid-template-columns: repeat(7, minmax(0, 1fr)); }
+.calendar-days-grid { grid-auto-rows: minmax(42px, auto); align-items: stretch; }
+.calendar-day-btn { aspect-ratio: auto; min-width: 0; min-height: 42px; transform: none; overflow: hidden; }
+.calendar-day-btn:hover,.calendar-day-btn.is-selected { transform: none; }
+.calendar-day-btn.is-selected { box-shadow: 0 2px 6px rgba(var(--blue-rgb), 0.24); }
+.calendar-day-btn .day-number { position: absolute; top: 50%; left: 50%; line-height: 1.1; transform: translate(-50%, -50%); }
+.calendar-indicators { position: absolute; left: 50%; bottom: 5px; max-width: 100%; min-width: 0; overflow: hidden; justify-content: center; transform: translateX(-50%); }
+.calendar-expanded .calendar-day-btn { min-height: 56px; }
+@media (max-width: 480px) {.calendar-days-grid { gap: 2px; padding-inline: 8px; grid-auto-rows: minmax(38px, auto); }.calendar-weekdays-row { padding-inline: 8px; }.calendar-day-btn { min-height: 38px; font-size: .76rem; border-radius: 6px; }.minebea-holiday-label { font-size: .55rem; }}
+
+
+/* Minebea background records add only their source-provided color to the compact grid. */
+.calendar-day-btn.has-minebea-background { background: var(--minebea-background); }
+.calendar-day-btn.is-selected.has-minebea-background { background: var(--minebea-background) !important; border-color: var(--blue); color: var(--ink) !important; }
+
+/* Unified holiday agenda cards: compact, neutral, and source-readable. */
+.calendar-holiday-item {
+  align-items: center;
+  gap: 8px;
+  padding: 7px 9px;
+  border: 1px solid var(--line);
+  border-left: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  margin-bottom: 5px;
+  min-width: 0;
+}
+.calendar-holiday-content { display: flex; align-items: center; gap: 8px; flex: 1 1 auto; min-width: 0; }
+.calendar-holiday-icon { display: inline-flex; align-items: center; justify-content: center; width: 27px; height: 27px; flex: 0 0 27px; border-radius: 7px; background: var(--blue-tint); color: var(--blue); }
+.calendar-holiday-copy { display: flex; flex-direction: column; min-width: 0; flex: 1 1 auto; }
+.calendar-holiday-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .78rem; }
+.calendar-holiday-copy span { color: var(--muted); font-size: .68rem; }
+.calendar-holiday-source { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: var(--blue-tint); color: var(--blue); font-size: .62rem; font-weight: 700; }
+.calendar-holiday-source-minebea { background: var(--green-tint); color: var(--green); }
+.calendar-holiday-source-mecha { background: var(--amber-tint); color: var(--amber); }
+@media (max-width: 480px) { .calendar-holiday-item { padding: 6px 7px; } .calendar-holiday-content { gap: 6px; } .calendar-holiday-icon { width: 24px; height: 24px; flex-basis: 24px; } .calendar-holiday-source { padding-inline: 6px; } }
+
+/* Keep company holidays in the original compact horizontal agenda row. */
+.calendar-holiday-item {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 8px;
+  border: 1px solid #f0dfbd;
+  border-left: 3px solid #c99b54;
+  border-radius: 6px;
+  background: #FFF3D6;
+  color: var(--ink);
+  font-size: .75rem;
+  margin-bottom: 4px;
+}
+.calendar-holiday-content { display: flex; min-width: 0; flex: 1 1 auto; }
+.calendar-holiday-copy { display: flex; flex-direction: column; min-width: 0; }
+.calendar-holiday-copy strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: .75rem; }
+.calendar-holiday-copy span { color: var(--muted); font-size: .68rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.calendar-holiday-source { font-style: normal; font-weight: 700; font-size: .6rem; color: #86652e; }
+.calendar-holiday-source-minebea { color: #38734a; }
+.calendar-holiday-source-mecha { color: #86652e; }
+
+/* Final compact holiday presentation: left-aligned MECHA blue row. */
+.calendar-holiday-item { background: #EEF6FF; border-color: #D5E5F5; border-left-color: #82A9D2; color: #23384d; }
+.calendar-holiday-content { justify-content: flex-start; text-align: left; }
+.calendar-holiday-copy { text-align: left; }
+.calendar-holiday-copy strong { line-height: 1.25; }
+.calendar-holiday-copy span { display: block; margin-top: 2px; line-height: 1.2; }
+.calendar-holiday-source { color: #52779d; }
+.calendar-holiday-source-minebea { color: #477c5a; }
+.calendar-holiday-source-mecha { color: #52779d; }
+.calendar-day-btn.has-minebea-background { color: #30485b; }
+.calendar-day-btn .minebea-holiday-label { display: block; max-width: 100%; margin-top: 2px; padding-inline: 2px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; line-height: 1.1; font-size: .6rem; color: #466b58; }
+.calendar-holiday-item > .calendar-holiday-content { justify-content: flex-start; text-align: left; margin-right: auto; }
+.calendar-holiday-item > .calendar-source-groups { margin-left: auto; }
+/* The agenda row itself owns alignment; children must not be centered by flex defaults. */
+.calendar-holiday-item { justify-content: flex-start; text-align: left; }
+.calendar-holiday-item > .calendar-holiday-content { flex: 1 1 auto; width: 100%; align-items: flex-start; justify-content: flex-start; }
+.calendar-holiday-item .calendar-holiday-copy { flex: 0 1 auto; align-items: flex-start; text-align: left; }
+.calendar-day-btn .minebea-holiday-label { font-size: 10px; line-height: 1.15; min-width: 0; width: 100%; margin-top: 3px; padding: 0 2px; text-align: center; }
+.calendar-day-btn.has-minebea-background[style*="--minebea-background"] { background: var(--minebea-background); }
+.calendar-day-btn .minebea-holiday-label { flex: 0 0 auto; width: auto; max-width: 100%; min-height: 13px; overflow: hidden; font-size: 11px; font-weight: 600; line-height: 1.2; white-space: nowrap; text-overflow: ellipsis; }
+/* Company-holiday agenda only: soft green compact row. */
+.calendar-holidays > .calendar-holiday-item {
+  background: #E8F5E9;
+  border-color: #CBE8D2;
+  border-left-color: #43A66B;
+  color: var(--ink);
+}
+.calendar-holidays > .calendar-holiday-item .calendar-holiday-copy strong { font-size: 14px; font-weight: 600; }
+.calendar-holidays > .calendar-holiday-item .calendar-holiday-copy span { font-size: 12px; }
+.calendar-holidays > .calendar-holiday-item .calendar-holiday-source { font-size: 11px; }
+.calendar-source-label { white-space: nowrap; }
+/* Managed holiday rows use each API-persisted color; Minebea rows are not in this section. */
+.calendar-holidays > .calendar-holiday-item {
+  background: var(--holiday-color, #E8F5E9);
+  border-left-color: var(--holiday-accent, var(--holiday-color, #43A66B));
+}
+/* Company holiday rows: green legacy fallback, per-record color when present, readable text. */
+.calendar-holidays > .calendar-holiday-item { color: #1f3b2a; }
+.calendar-holidays > .calendar-holiday-item .calendar-holiday-copy strong { color: #1f3b2a; }
+.calendar-holidays > .calendar-holiday-item .calendar-holiday-copy span { color: #365847; }
+.calendar-holidays > .calendar-holiday-item .calendar-holiday-source-mecha { color: #2f6b46; }
+.calendar-holidays > .calendar-holiday-item .calendar-holiday-source-minebea { color: #2f6b46; }
+
+/* MECHA holiday colors are exact per record; Minebea rows retain their existing styling. */
+.calendar-holidays > .calendar-holiday-item-mecha .calendar-holiday-copy strong,
+.calendar-holidays > .calendar-holiday-item-mecha .calendar-holiday-copy span,
+.calendar-holidays > .calendar-holiday-item-mecha .calendar-holiday-source,
+.calendar-holidays > .calendar-holiday-item-mecha .calendar-source-label { color: var(--holiday-ink, #000000); }
+
+.calendar-holidays > .calendar-holiday-item-mecha .calendar-source-label { color: #495057; font-weight: 400; }
+
+.calendar-indicators.has-minebea-label .personal-event-indicator-dot { align-self: center; transform: translateY(1.5px); }
+
+.calendar-indicators.has-minebea-label .minebea-holiday-label { position: relative; top: 1px; z-index: 1; }
+.calendar-indicators.has-minebea-label { overflow: visible; }
+.calendar-day-btn:has(.calendar-indicators.has-minebea-label) .day-number { top: calc(50% - 2px); }

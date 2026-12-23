@@ -1,7 +1,6 @@
 // Task timeline rendered from project dates and shared task records.
 import { useMemo } from 'react';
 import { Card } from 'react-bootstrap';
-import { useMockData } from '../../context/MockDataContext';
 import { today } from '../../utils/projectTrackingUtils';
 import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 
@@ -19,10 +18,9 @@ const statusColor = {
   completed: '#15803D',
 };
 
-export default function ProjectTimeline({ projectId, onOpenTask }) {
-  const { projects, tasks } = useMockData();
+export default function ProjectTimeline({ projectId, project, tasks = [], onOpenTask }) {
   const [dateFormat] = useEmployeeDateFormat();
-  const project = projects.find((item) => String(item.id) === String(projectId));
+
   const rangeStart = project ? project.startDate || today() : today();
   const rangeEnd = project ? project.dueDate || rangeStart : rangeStart;
   const rangeStartDay = parseDay(rangeStart);

@@ -1,0 +1,2 @@
+-- Creates lazy user preferences without unresolved user-retention foreign keys; exactly one DDL statement.
+CREATE TABLE user_preferences (userid VARCHAR(20) NOT NULL, preferences LONGTEXT NOT NULL, created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP, updated_at DATETIME(6) NULL, PRIMARY KEY (userid), CONSTRAINT chk_user_preferences_json CHECK (JSON_VALID(preferences))) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

@@ -4,7 +4,6 @@
 import React, { useMemo } from 'react';
 import { Badge, ProgressBar } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
-import { useMockData } from '../context/MockDataContext';
 import { projectHealth } from '../utils/executiveMetrics';
 import HealthBadge from './common/HealthBadge';
 import { currentEmployees } from '../data/employeeStore';
@@ -47,8 +46,7 @@ const getAvatarStyle = (idx, size = 28, fontSize = 11) => {
   };
 };
 
-export default function ProjectCard({ project, onEdit, onDelete }) {
-  const { tasks, projectCosts } = useMockData();
+export default function ProjectCard({ project, tasks = [], onEdit, onDelete }) {
   const [dateFormat] = useEmployeeDateFormat();
 
   // งานที่เกี่ยวข้องกับโปรเจกต์นี้
@@ -66,7 +64,7 @@ export default function ProjectCard({ project, onEdit, onDelete }) {
   }, [relatedTasks, project]);
 
   // สุขภาพโปรเจกต์ (คำนวณเอง ไม่ต้องกรอก) — ดู utils/executiveMetrics.js
-  const health = useMemo(() => projectHealth(project, relatedTasks, { costs: projectCosts }), [project, relatedTasks, projectCosts]);
+  const health = useMemo(() => projectHealth(project, relatedTasks, { costs: [] }), [project, relatedTasks]);
 
   const delayed = useMemo(() => {
     return isDelayed(project);
