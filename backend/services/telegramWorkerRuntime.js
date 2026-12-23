@@ -18,6 +18,7 @@ function safeErrorFields(error) {
 function createTelegramWorkerRuntime({
   config,
   ping,
+  verifyIdentity,
   closePool,
   createPollingWorker,
   createDeliveryWorker,
@@ -103,6 +104,12 @@ function createTelegramWorkerRuntime({
     installSignalHandlers();
     startPromise = (async () => {
       try {
+        if (typeof verifyIdentity !== 'function') {
+          const error = new Error('DB_IDENTITY_CHECK_FAILED');
+          error.code = 'DB_IDENTITY_CHECK_FAILED';
+          throw error;
+        }
+        await verifyIdentity();
         const databaseReady = await waitForDatabase();
         if (!databaseReady || stopping) return { enabled: false, interrupted: true };
         if (pollingEnabled) {

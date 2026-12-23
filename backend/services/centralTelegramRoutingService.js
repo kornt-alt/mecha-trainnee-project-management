@@ -26,6 +26,13 @@ const MAX_TEXT = 4000;
 const TEST_MESSAGE = 'MECHA Central Bot connection test';
 const TEST_SEND_COOLDOWN_MS = 60000;
 
+function validateProducerEventType(eventType) {
+  if (!EVENT_TYPES.includes(eventType)) throw new AppError('ประเภทเหตุการณ์ไม่รองรับ', 400);
+  if (EVENT_METADATA[eventType].producerStatus === 'no_producer') {
+    throw new AppError('เหตุการณ์นี้ยังไม่มีตัวสร้างเหตุการณ์', 400);
+  }
+}
+
 function validateDestination(input = {}) {
   const displayName = String(input.displayName || '').trim();
   const chatId = String(input.chatId || '').trim();
@@ -148,8 +155,10 @@ function createCentralTelegramRoutingService(deps = {}) {
     return Object.values(byEvent);
   }
 
-  async function saveRoute(eventType, { destinationIds = [], enabled = true } = {}) {
-    if (!EVENT_TYPES.includes(eventType)) throw new AppError('ประเภทเหตุการณ์ไม่รองรับ', 400);
+  async function saveRoute(eventType, options = {}) {
+    validateProducerEventType(eventType);
+    if (!options || typeof options !== 'object' || Array.isArray(options)) throw new AppError('ข้อมูลเส้นทางไม่ถูกต้อง', 400);
+    const { destinationIds = [], enabled = true } = options;
     if (!Array.isArray(destinationIds) || destinationIds.some((id) => !Number.isSafeInteger(Number(id)) || Number(id) < 1)
       || new Set(destinationIds.map(Number)).size !== destinationIds.length) throw new AppError('รายการปลายทางไม่ถูกต้องหรือซ้ำกัน', 400);
     return withTx(async (conn) => {
@@ -169,8 +178,11 @@ function createCentralTelegramRoutingService(deps = {}) {
     });
   }
 
-  async function enqueueEvent(conn, { eventId, eventType, payload = {} }) {
-    if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 150 || !EVENT_TYPES.includes(eventType)) {
+  async function enqueueEvent(conn, event = {}) {
+    validateProducerEventType(event?.eventType);
+    if (!event || typeof event !== 'object' || Array.isArray(event)) throw new AppError('ข้อมูลเหตุการณ์ไม่ถูกต้อง', 400);
+    const { eventId, eventType, payload = {} } = event;
+    if (typeof eventId !== 'string' || !eventId.trim() || eventId.length > 150) {
       throw new AppError('ข้อมูลเหตุการณ์ไม่ถูกต้อง', 400);
     }
     const safePayload = {};

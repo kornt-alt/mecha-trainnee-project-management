@@ -5,7 +5,7 @@ const test = require('node:test');
 const assert = require('node:assert/strict');
 const fs = require('node:fs');
 const path = require('node:path');
-const { main, splitSqlStatements, inspectMigration, CENTRAL_CONTRACTS } = require('../db/migrate');
+const { main, splitSqlStatements, inspectMigration, CENTRAL_CONTRACTS, CENTRAL_MIGRATIONS } = require('../db/migrate');
 
 const config = { host: '127.0.0.1', port: 3306, database: 'project_management_dev', user: 'mecha_dev_migrator', password: 'not-logged-test-secret' };
 const clone = value => structuredClone(value);
@@ -72,6 +72,174 @@ test('runner enums and http_status position match the checked-in migration SQL',
   const httpColumn=CENTRAL_CONTRACTS['telegram_central_delivery_outcomes.sql'].tables.central_telegram_delivery_attempts.columns.findIndex(c=>c[0]==='http_status');
   const outcomeColumn=CENTRAL_CONTRACTS['telegram_central_delivery_outcomes.sql'].tables.central_telegram_delivery_attempts.columns.findIndex(c=>c[0]==='outcome');
   assert.equal(httpColumn,outcomeColumn+1);
+});
+
+test('Central Bot schema is the first registered Central migration and routing depends on it', () => {
+  const centralFiles = [
+    'telegram_central_bot.sql',
+    'telegram_central_routing.sql',
+    'telegram_central_delivery_attempts.sql',
+    'telegram_central_delivery_outcomes.sql',
+    'telegram_central_reconciliation.sql',
+  ];
+  assert.deepEqual(Object.keys(CENTRAL_MIGRATIONS), centralFiles);
+  assert.equal(CENTRAL_MIGRATIONS['telegram_central_routing.sql'].dependsOn, 'telegram_central_bot.sql');
+  assert.equal(CENTRAL_MIGRATIONS['telegram_central_delivery_attempts.sql'].dependsOn, 'telegram_central_routing.sql');
+  assert.equal(CENTRAL_MIGRATIONS['telegram_central_delivery_outcomes.sql'].dependsOn, 'telegram_central_delivery_attempts.sql');
+  assert.equal(CENTRAL_MIGRATIONS['telegram_central_reconciliation.sql'].dependsOn, 'telegram_central_delivery_outcomes.sql');
+  const script = require('../package.json').scripts['db:apply'];
+  assert.match(script, /telegram_central_bot\.sql/);
+  for (let index = 1; index < centralFiles.length; index += 1) {
+    assert.ok(script.indexOf(centralFiles[index]) > script.indexOf(centralFiles[index - 1]));
+  }
+});
+
+test('routing contract validates every routing table, index, unique key, and foreign key', async () => {
+  const file = 'telegram_central_routing.sql';
+  assert.ok(CENTRAL_CONTRACTS[file]);
+  const exact = schemaFor(file, true);
+  assert.equal(await inspectMigration(metadataConnection({ state: exact }).connection, file), 'applied');
+
+  const destinationIndex = exact.central_telegram_destinations.indexes.find((item) => item.name === 'uq_central_destination_group_topic');
+  assert.deepEqual(destinationIndex.columns, ['chat_id', 'message_thread_id']);
+  const routeForeignKey = exact.central_telegram_event_routes.foreignKeys.find((item) => item.name === 'fk_central_route_destination');
+  assert.deepEqual([routeForeignKey.refTable, routeForeignKey.columns, routeForeignKey.refColumns], [
+    'central_telegram_destinations', ['destination_id'], ['id'],
+  ]);
+  assert.equal(await inspectMigration(metadataConnection({ state: schemaFor(file) }).connection, file), 'unapplied');
+});
+
+test('routing contract accepts only supported later delivery status enum variants', async () => {
+  const file = 'telegram_central_routing.sql';
+  const original = schemaFor(file, true);
+  const status = (state) => state.central_telegram_deliveries.columns.find((column) => column[0] === 'status');
+  assert.equal(await inspectMigration(metadataConnection({ state: original }).connection, file), 'applied');
+
+  for (const enumType of [
+    "enum('pending','processing','sent','retry_scheduled','failed','skipped','ambiguous')",
+    "enum('pending','processing','sent','retry_scheduled','failed','skipped','ambiguous','confirmed','retry_authorized')",
+  ]) {
+    const later = clone(original);
+    status(later)[1] = enumType;
+    assert.equal(await inspectMigration(metadataConnection({ state: later }).connection, file), 'applied');
+  }
+
+  for (const enumType of [
+    "enum('pending','processing','sent','retry_scheduled','failed')",
+    "enum('pending','processing','sent','retry_scheduled','failed','skipped','surprise')",
+  ]) {
+    const unsupported = clone(original);
+    status(unsupported)[1] = enumType;
+    assert.equal(await inspectMigration(metadataConnection({ state: unsupported }).connection, file), 'ambiguous');
+  }
+});
+
+test('routing compatibility variants keep routing indexes and foreign keys exact', async () => {
+  const file = 'telegram_central_routing.sql';
+  const state = schemaFor(file, true);
+  state.central_telegram_deliveries.columns.find((column) => column[0] === 'status')[1] = "enum('pending','processing','sent','retry_scheduled','failed','skipped','ambiguous')";
+  state.central_telegram_destinations.indexes.find((item) => item.name === 'uq_central_destination_group_topic').columns.reverse();
+  assert.equal(await inspectMigration(metadataConnection({ state }).connection, file), 'ambiguous');
+  const wrongForeignKey = schemaFor(file, true);
+  wrongForeignKey.central_telegram_event_routes.foreignKeys[0].onDelete = 'CASCADE';
+  assert.equal(await inspectMigration(metadataConnection({ state: wrongForeignKey }).connection, file), 'ambiguous');
+  const partial = schemaFor(file, true);
+  partial.central_telegram_event_routes.indexes = partial.central_telegram_event_routes.indexes.filter((index) => index.name !== 'idx_central_route_destination');
+  assert.equal(await inspectMigration(metadataConnection({ state: partial }).connection, file), 'partial');
+});
+
+test('routing schema contract matches every checked-in table, column, index, and foreign key', () => {
+  const file = 'telegram_central_routing.sql';
+  const sql = fs.readFileSync(path.join(__dirname, '../db', file), 'utf8');
+  const statements = splitSqlStatements(sql);
+  const contracts = CENTRAL_CONTRACTS[file].tables;
+  assert.equal(statements.length, Object.keys(contracts).length);
+
+  for (const [tableName, contract] of Object.entries(contracts)) {
+    const statement = statements.find((item) => item.startsWith('CREATE TABLE IF NOT EXISTS ' + tableName + ' '));
+    assert.ok(statement, tableName);
+    const match = statement.match(/^CREATE TABLE IF NOT EXISTS [A-Za-z0-9_]+\s*\(([\s\S]*?)\)\s*ENGINE=([A-Za-z0-9_]+)\s+DEFAULT CHARSET=[A-Za-z0-9_]+ COLLATE=([A-Za-z0-9_]+)/i);
+    assert.ok(match, tableName);
+    const body = match[1];
+    const columns = body.split('\n').map((line) => line.trim()).filter((line) => /^[A-Za-z][A-Za-z0-9_]*\s/.test(line)
+      && !/^(PRIMARY|UNIQUE|KEY|CONSTRAINT|REFERENCES)\b/i.test(line)).map((line) => line.match(/^([A-Za-z][A-Za-z0-9_]*)\s/)[1]);
+    assert.deepEqual(columns, contract.columns.map((column) => column[0]), tableName);
+
+    const indexes = [];
+    for (const line of body.split('\n')) {
+      const primary = line.trim().match(/^PRIMARY KEY\s*\(([^)]+)\)/i);
+      const named = line.trim().match(/^(UNIQUE\s+)?KEY\s+([A-Za-z0-9_]+)\s*\(([^)]+)\)/i);
+      if (primary) indexes.push({ name: 'PRIMARY', unique: true, columns: primary[1].split(',').map((column) => column.trim()) });
+      else if (named) indexes.push({ name: named[2], unique: Boolean(named[1]), columns: named[3].split(',').map((column) => column.trim()) });
+    }
+    assert.deepEqual(indexes, contract.indexes.map(({ name, unique, columns }) => ({ name, unique, columns })), tableName);
+
+    const foreignKeys = [...body.matchAll(/CONSTRAINT\s+([A-Za-z0-9_]+)\s+FOREIGN KEY\s*\(([^)]+)\)\s+REFERENCES\s+([A-Za-z0-9_]+)\s*\(([^)]+)\)(?:\s+ON DELETE\s+(\w+))?(?:\s+ON UPDATE\s+(\w+))?/gi)]
+      .map(([, name, columns, refTable, refColumns, onDelete, onUpdate]) => ({
+        name, columns: columns.split(',').map((column) => column.trim()), refTable,
+        refColumns: refColumns.split(',').map((column) => column.trim()), onDelete: onDelete || 'RESTRICT', onUpdate: onUpdate || 'RESTRICT',
+      }));
+    assert.deepEqual(foreignKeys, contract.foreignKeys, tableName);
+    assert.equal(match[2].toLowerCase(), contract.engine.toLowerCase(), tableName);
+    assert.equal(match[3].toLowerCase(), contract.collation.toLowerCase(), tableName);
+  }
+});
+
+test('routing migration false-positive fixture is partial when required unique key or foreign key is missing', async () => {
+  const file = 'telegram_central_routing.sql';
+  const missingUnique = schemaFor(file, true);
+  missingUnique.central_telegram_destinations.indexes = missingUnique.central_telegram_destinations.indexes
+    .filter((item) => item.name !== 'uq_central_destination_group_topic');
+  assert.equal(await inspectMigration(metadataConnection({ state: missingUnique }).connection, file), 'partial');
+
+  const missingForeignKey = schemaFor(file, true);
+  missingForeignKey.central_telegram_event_routes.foreignKeys = [];
+  assert.equal(await inspectMigration(metadataConnection({ state: missingForeignKey }).connection, file), 'partial');
+
+  const oldFalsePositive = schemaFor(file, true);
+  oldFalsePositive.central_telegram_destinations.indexes = oldFalsePositive.central_telegram_destinations.indexes
+    .filter((item) => item.name !== 'uq_central_destination_group_topic');
+  oldFalsePositive.central_telegram_event_routes.foreignKeys = [];
+  assert.notEqual(await inspectMigration(metadataConnection({ state: oldFalsePositive }).connection, file), 'applied');
+});
+
+test('routing migration classifies a foreign key with wrong references as ambiguous', async () => {
+  const file = 'telegram_central_routing.sql';
+  const state = schemaFor(file, true);
+  state.central_telegram_event_routes.foreignKeys[0].refTable = 'central_telegram_deliveries';
+  assert.equal(await inspectMigration(metadataConnection({ state }).connection, file), 'ambiguous');
+});
+
+test('Central Bot schema contract detects fresh, applied, and partial existing installations', async () => {
+  const file = 'telegram_central_bot.sql';
+  assert.equal(await inspectMigration(metadataConnection({ state: schemaFor(file) }).connection, file), 'unapplied');
+  assert.equal(await inspectMigration(metadataConnection({ state: schemaFor(file, true) }).connection, file), 'applied');
+  const partialState = schemaFor(file, true);
+  partialState.central_telegram_bot_config.checks = [];
+  assert.equal(await inspectMigration(metadataConnection({ state: partialState }).connection, file), 'partial');
+});
+
+test('fresh Central Bot installation applies once and verifies the full contract', async () => {
+  const file = 'telegram_central_bot.sql';
+  const state = {};
+  const fake = metadataConnection({ state, onDdl: () => {
+    state.central_telegram_bot_config = clone(CENTRAL_CONTRACTS[file].tables.central_telegram_bot_config);
+  } });
+  const migration = fs.readFileSync(path.join(__dirname, '../db', file), 'utf8');
+  const result = await main({ fileName: file, config, readMigrationFile: () => migration,
+    createConnection: async () => fake.connection, logger: logger() });
+  assert.deepEqual(result, { ok: true, state: 'applied' });
+  assert.equal(fake.ddl.length, 1);
+});
+
+test('reapplying the existing exact Central Bot schema performs no DDL', async () => {
+  const file = 'telegram_central_bot.sql';
+  const fake = metadataConnection({ state: schemaFor(file, true) });
+  const migration = fs.readFileSync(path.join(__dirname, '../db', file), 'utf8');
+  const result = await main({ fileName: file, config, readMigrationFile: () => migration,
+    createConnection: async () => fake.connection, logger: logger() });
+  assert.deepEqual(result, { ok: true, state: 'applied' });
+  assert.equal(fake.ddl.length, 0);
 });
 
 test('each migration exact full contract is applied and exact known baseline is unapplied', async () => {

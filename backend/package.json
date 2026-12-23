@@ -9,7 +9,7 @@
     "dev": "nodemon index.js",
     "worker": "node worker.js",
     "worker:central-delivery": "node worker.js --central-only",
-    "db:apply": "node db/migrate.js schema.sql",
+    "db:apply": "node db/migrate.js schema.sql && node db/migrate.js telegram_central_bot.sql && node db/migrate.js telegram_central_routing.sql && node db/migrate.js telegram_central_delivery_attempts.sql && node db/migrate.js telegram_central_delivery_outcomes.sql && node db/migrate.js telegram_central_reconciliation.sql",
     "db:seed": "node scripts/seedMock.js",
     "user:add": "node scripts/user.js add",
     "user:passwd": "node scripts/user.js passwd",
@@ -17,7 +17,9 @@
     "user:card": "node scripts/user.js card",
     "user:role": "node scripts/user.js role",
     "user:list": "node scripts/user.js list",
-    "worker:polling": "node scripts/runTelegramPollingWorker.js"
+    "worker:polling": "node scripts/runTelegramPollingWorker.js",
+    "db:migrate-test": "node db/migrateTest.js",
+    "db:migrate-production": "node db/productionMigrate.js"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

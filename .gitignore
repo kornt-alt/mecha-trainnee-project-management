@@ -17,3 +17,6 @@ CLAUDE.md
 .env.seed
 .env.legacy-local
 backend/.env.user-admin
+/backend/.env.migration-test
+/backend/.env.migration.rotate-*.tmp
+/backend/.env.migration-test.provision-*.recovery

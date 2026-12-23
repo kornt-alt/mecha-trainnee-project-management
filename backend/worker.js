@@ -62,6 +62,7 @@ async function main(options = {}) {
   const runtime = createTelegramWorkerRuntime({
     config: env,
     ping: pool.ping,
+    verifyIdentity: pool.verifyIdentity,
     closePool: pool.close,
     createPollingWorker,
     createDeliveryWorker,

@@ -15,6 +15,7 @@ const runtimePool = loadRuntimePool(env, 'api');
 const { ping } = runtimePool;
 const { errorHandler, notFoundApi } = require('./middleware/errorHandler');
 const { notImplemented } = require('./middleware/notImplemented');
+const { startApiAfterIdentity } = require('./services/runtimeApiStartup');
 
 const app = express();
 const API = `${env.APP_BASE}/api`;
@@ -53,11 +54,17 @@ async function health(req, res) {
 const validationIpcEnabled = process.argv.slice(2).length === 1 && process.argv[2] === '--runtime-db-identity-ipc';
 let ipc;
 let shutdownPromise;
-const server = app.listen(env.PORT, async () => {
+let server;
+async function startApi() {
+  server = await startApiAfterIdentity({
+    verifyIdentity: runtimePool.verifyIdentity,
+    closePool: runtimePool.close,
+    log: (category) => console.error(`[db] ${category}`),
+    listen: () => app.listen(env.PORT, async () => {
   console.log(`[server] พร้อมใช้งานที่ port ${env.PORT} · API อยู่ที่ ${API}`);
-  const dbErr = await ping();
-  if (dbErr) console.warn(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ไม่ได้: ${dbErr} — ทุก API ที่แตะ DB จะตอบ 500`);
-  else console.log(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ได้`);
+  const dbStatus = await ping();
+  if (dbStatus) console.warn(`[db] ${dbStatus}`);
+  else console.log('[db] DB_READY');
   if (validationIpcEnabled) {
     try {
       const { createRuntimeIdentityIpc } = require('./services/runtimeDatabaseIdentityIpc');
@@ -70,13 +77,17 @@ const server = app.listen(env.PORT, async () => {
       process.exitCode = 1;
     }
   }
-});
+    }),
+  });
+  if (!server) process.exitCode = 1;
+}
+void startApi();
 
 async function shutdown() {
   if (shutdownPromise) return shutdownPromise;
   shutdownPromise = (async () => {
     await ipc?.close().catch(() => {});
-    await new Promise((resolve) => server.close(resolve));
+    if (server) await new Promise((resolve) => server.close(resolve));
     await runtimePool.close?.().catch(() => {});
   })();
   return shutdownPromise;

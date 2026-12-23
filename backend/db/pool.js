@@ -6,16 +6,13 @@
 
 const mysql = require('mysql2/promise');
 const env = require('../config/env');
-require('../config/databaseTarget').validateDatabaseTarget({
-  host: env.DB_HOST, port: env.DB_PORT, database: env.DB_NAME, user: env.DB_USER,
-}, 'runtime');
-
-const pool = mysql.createPool({
-  host: env.DB_HOST,
-  port: env.DB_PORT,
-  user: env.DB_USER,
-  password: env.DB_PASSWORD,
-  database: env.DB_NAME,
+const { resolveRuntimeDatabaseConfig } = require('../config/runtimeDatabase');
+const { validateRuntimeConnectionIdentity } = require('../services/runtimeDatabaseIdentity');
+const { createIdentityCheckedPool } = require('../services/identityCheckedDatabasePool');
+const { createTransactionRunner } = require('../services/transactionRunner');
+const runtimeDatabase = resolveRuntimeDatabaseConfig(env);
+const driverPool = mysql.createPool({
+  ...runtimeDatabase,
   waitForConnections: true,
   connectionLimit: env.DB_POOL_MAX,
   queueLimit: 0,
@@ -24,49 +21,22 @@ const pool = mysql.createPool({
   multipleStatements: false,
 });
 
-const query = (sql, params = []) => pool.query(sql, params);
-const execute = (sql, params = []) => pool.execute(sql, params);
+const pool = createIdentityCheckedPool(driverPool, runtimeDatabase, validateRuntimeConnectionIdentity);
+const { query, execute, verifyIdentity } = pool;
 
 let closePromise = null;
 const close = () => {
-  if (!closePromise) closePromise = pool.end();
+  if (!closePromise) closePromise = driverPool.end();
   return closePromise;
 };
 
-/** งานหลายคำสั่งที่ต้องสำเร็จพร้อมกัน — fn(conn) ใช้ conn.execute/query · throw = rollback ทั้งหมด */
-const withTx = async (fn, observer) => {
-  const observe = (stage) => {
-    try { observer?.(stage); } catch { /* diagnostics must not affect transactions */ }
-  };
-  const conn = await pool.getConnection();
-  let transactionStarted = false;
-  try {
-    await conn.beginTransaction();
-    transactionStarted = true;
-    observe('transaction_started');
-    const out = await fn(conn);
-    await conn.commit();
-    observe('transaction_committed');
-    return out;
-  } catch (err) {
-    if (transactionStarted) {
-      try { await conn.rollback(); } catch { /* preserve the original transaction error */ }
-      observe('transaction_rolled_back');
-    }
-    throw err;
-  } finally {
-    conn.release();
-  }
-};
+const withTx = createTransactionRunner(() => pool.getConnection());
 
 // เช็คตอน start ว่าต่อ DB ได้ — คืน error message หรือ null
 const ping = async () => {
-  try {
-    await pool.query('SELECT 1');
-    return null;
-  } catch (err) {
-    return err.message;
-  }
+  try { await query('SELECT 1'); return null; }
+  catch (error) { return error?.code === 'DB_IDENTITY_CHECK_FAILED' ? 'DB_IDENTITY_CHECK_FAILED' : 'DB_CONNECTION_FAILED'; }
 };
 
-module.exports = { pool, query, execute, withTx, ping, close };
+pool.end = close;
+module.exports = { pool, query, execute, withTx, ping, close, verifyIdentity };

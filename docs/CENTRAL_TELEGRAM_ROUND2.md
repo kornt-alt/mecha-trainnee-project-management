@@ -1,5 +1,7 @@
 # Central Telegram Group/Topic Delivery (Round 2)
 
+Apply the Central Telegram schema through `cd backend && npm run db:apply`. The registered order is `telegram_central_bot.sql`, `telegram_central_routing.sql`, `telegram_central_delivery_attempts.sql`, `telegram_central_delivery_outcomes.sql`, then `telegram_central_reconciliation.sql`. The runner verifies each schema contract and prerequisites; exact existing tables are skipped, while partial or ambiguous schemas stop for manual inspection.
+
 ## Routing and snapshots
 
 Each destination is keyed by `(chat_id, message_thread_id)`; Topic IDs are scoped to a group. Routes are explicitly configured for the five supported task events. Events without enabled routes, enabled destinations, or an active Central Bot are recorded in `central_telegram_unrouted_events` with a reason. Outbox insertion happens inside the originating workflow transaction and is idempotent by `(event_id, destination_id)`.

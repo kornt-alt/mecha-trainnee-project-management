@@ -7,6 +7,7 @@ const http = require('node:http');
 const express = require('express');
 const { AppError, errorHandler } = require('../middleware/errorHandler');
 const { createCentralTelegramRoutingRouter } = require('../routes/telegramCentralRouting');
+const { createCentralTelegramRoutingService } = require('../services/centralTelegramRoutingService');
 
 function admin(req, _res, next) {
   if (!req.get('x-role')) return next(new AppError('กรุณาเข้าสู่ระบบก่อน', 401));
@@ -30,6 +31,30 @@ test('Central destinations, route, discovery and delivery history reject unauthe
     }
     assert.equal((await fetch(base + '/api/telegram/central-destinations/discover', { method: 'POST', headers: { 'content-type': 'application/json' } })).status, 401);
   });
+});
+
+test('Admin API cannot enable or save TASK_REASSIGNED routes', async () => {
+  const app = express(); app.use(express.json());
+  const writes = [];
+  const service = createCentralTelegramRoutingService({
+    withTx: (fn) => fn({ execute: async (sql, params = []) => { writes.push({ sql, params }); return [[], {}]; } }),
+  });
+  app.use('/api/telegram', createCentralTelegramRoutingRouter({ requireAdmin: admin, service })); app.use(errorHandler);
+  await withServer(app, async (base) => {
+    for (const body of [
+      { destinationIds: [], enabled: true },
+      { destinationIds: [], enabled: false },
+      { destinationIds: [1], enabled: true },
+      { eventType: 'TASK_ASSIGNED', destinationIds: [1], enabled: true },
+      null,
+    ]) {
+      const response = await fetch(base + '/api/telegram/central-routes/TASK_REASSIGNED', {
+        method: 'PUT', headers: { 'content-type': 'application/json', 'x-role': 'ADMIN' }, body: JSON.stringify(body),
+      });
+      assert.equal(response.status, 400);
+    }
+  });
+  assert.deepEqual(writes, []);
 });
 
 test('destination discovery returns only observed group/topic IDs without acknowledging updates', async () => {
