@@ -2,6 +2,7 @@
 // ตัวเลือกโหมด/สถานะ + แหล่งสีรายหมวด + adapter แปลงข้อมูลโปรเจกต์และ cost record ของระบบ
 // เป็นโครงข้อมูล categories ที่ BudgetBarChart ใช้ (รูปแบบเดียวกับ reference dashboard)
 import { PROJECT_STATUSES } from '../../utils/config.js';
+import { THAI_MONTH_NAMES_FULL } from '../../utils/thaiMonths';
 import { currentEmployees } from '../../data/employeeStore';
 import {
   CATEGORY_COLORS,
@@ -62,16 +63,11 @@ export const RANGE_OPTIONS = [
   { value: 12, label: '12 เดือน (1 ปี) ย้อนหลัง' },
 ];
 
-const THAI_MONTH_NAMES = [
-  'มกราคม', 'กุมภาพันธ์', 'มีนาคม', 'เมษายน', 'พฤษภาคม', 'มิถุนายน',
-  'กรกฎาคม', 'สิงหาคม', 'กันยายน', 'ตุลาคม', 'พฤศจิกายน', 'ธันวาคม',
-];
-
 export const formatThaiMonth = (yearMonth) => {
   if (!yearMonth || typeof yearMonth !== 'string') return '';
   const [yyyy, mm] = yearMonth.split('-').map(Number);
   if (!yyyy || !mm || mm < 1 || mm > 12) return yearMonth;
-  return `${THAI_MONTH_NAMES[mm - 1]} ${yyyy + 543}`;
+  return `${THAI_MONTH_NAMES_FULL[mm - 1]} ${yyyy + 543}`;
 };
 
 // โครงสีแม่แบบอ้างอิงจาก Project Category Distribution (ProjectCategoryTreemap.js)

@@ -10,16 +10,47 @@ const TAB_ICONS = {
 };
 
 export default function ProjectNavigation({ activeSection, onSelect, sections }) {
+  const handleTabKeyDown = (event, index) => {
+    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+
+    let nextIndex;
+    switch (event.key) {
+      case 'ArrowRight':
+        nextIndex = (index + 1) % sections.length;
+        break;
+      case 'ArrowLeft':
+        nextIndex = (index + sections.length - 1) % sections.length;
+        break;
+      case 'Home':
+        nextIndex = 0;
+        break;
+      case 'End':
+        nextIndex = sections.length - 1;
+        break;
+      default:
+        return;
+    }
+
+    event.preventDefault();
+    const nextSection = sections[nextIndex];
+    event.currentTarget.ownerDocument.getElementById(nextSection.tabId)?.focus();
+    onSelect(nextSection.key);
+  };
+
   return (
     <nav className="project-detail-navigation" role="tablist" aria-label="เมนูโปรเจกต์">
-      {sections.map((section) => (
+      {sections.map((section, index) => (
         <button
           key={section.key}
           type="button"
+          id={section.tabId}
           role="tab"
+          aria-controls={section.panelId}
+          tabIndex={activeSection === section.key ? 0 : -1}
           className={`project-detail-nav-button ${activeSection === section.key ? 'active' : ''}`}
           aria-selected={activeSection === section.key}
           aria-label={section.count !== null && section.count !== undefined ? `${section.label} ${section.count}` : section.label}
+          onKeyDown={(event) => handleTabKeyDown(event, index)}
           onClick={() => onSelect(section.key)}
         >
           <svg className="project-detail-nav-icon" width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">

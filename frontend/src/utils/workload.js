@@ -8,6 +8,44 @@
 //   — คนที่ไม่ได้รับผิดชอบงานแต่ถือรายการก็มีภาระ · ผลรวมทุกคน = remainingPoints ของงาน (ไม่นับซ้ำ ไม่คิดร่วมทำ ½ อีก)
 // ⚠️ สูตรย่อซ้ำอยู่ที่ mcp/lib/workload.js — แก้ที่นี่ต้องแก้ที่นั่นด้วย
 import { checklistProgressPercent } from './projectTrackingUtils';
+import { toLocalDateKey } from './localDate';
+
+
+// Validate date-only task due dates without local-time conversions.
+export function isValidDateKey(value) {
+  if (typeof value !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return false;
+  const date = new Date(`${value}T00:00:00Z`);
+  return Number.isFinite(date.getTime()) && date.toISOString().slice(0, 10) === value;
+}
+
+export function taskDeadlineStatus(task, today, weekEnd) {
+  if (!isValidDateKey(task.dueDate)) return 'undated';
+  if (task.dueDate < today) return 'overdue';
+  if (task.dueDate === today) return 'today';
+  if (task.dueDate <= weekEnd) return 'soon';
+  return 'upcoming';
+}
+
+export function deadlineRoleFor(task, employeeId) {
+  if (task.status === 'completed') return null;
+  const id = String(employeeId);
+  const assignee = String(task.assigneeId) === id;
+  const collaborator = !assignee && (task.collaborators || []).some((personId) => String(personId) === id);
+  const reviewer = task.status === 'pending_review' && String(task.reviewerId) === id && !assignee && !collaborator;
+  return assignee ? 'owner' : collaborator ? 'collaborator' : reviewer ? 'reviewer' : null;
+}
+
+export function deadlineEntriesForView(rows, teams, teamId, view) {
+  if (view === 'people') return rows.filter((row) => row.tasks.length > 0).flatMap((row) => row.tasks);
+  const selectedTeams = teams.filter((team) => teamId === 'all' || String(team.id) === String(teamId));
+  const memberships = new Set(teams.flatMap((team) => (team.memberEmployeeIds || []).map(String)));
+  const teamEntries = selectedTeams.flatMap((team) => rows
+    .filter((row) => (team.memberEmployeeIds || []).some((id) => String(id) === String(row.employee.id)))
+    .flatMap((row) => row.tasks));
+  const unassignedEntries = rows.filter((row) => !memberships.has(String(row.employee.id)))
+    .flatMap((row) => row.tasks);
+  return [...teamEntries, ...unassignedEntries];
+}
 
 export const TASK_SIZE_POINTS = { small: 1, medium: 3, large: 8 };
 
@@ -21,7 +59,6 @@ export const WORKLOAD_RULES = {
 
 export const WORKLOAD_ORDER = { over: 0, heavy: 1, normal: 2, free: 3 };
 
-const localISO = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
 const round1 = (value) => Math.round(value * 10) / 10;
 const PRIORITY_RANK = { urgent: 0, high: 1, medium: 2, normal: 2, low: 3, none: 4 };
 
@@ -48,10 +85,10 @@ const median = (values) => {
 
 // งานของคนหนึ่ง เรียงจากเร่งสุด: เลยกำหนด → ใกล้ส่ง → ความสำคัญ → วันส่ง
 export function sortByUrgency(tasks, now = new Date()) {
-  const today = localISO(now);
+  const today = toLocalDateKey(now);
   const limit = new Date(now);
   limit.setDate(limit.getDate() + WORKLOAD_RULES.dueWindowDays);
-  const weekLimit = localISO(limit);
+  const weekLimit = toLocalDateKey(limit);
   const urgency = (task) => (task.dueDate && task.dueDate < today ? 0 : task.dueDate && task.dueDate <= weekLimit ? 1 : 2);
   return [...tasks].sort((a, b) => urgency(a) - urgency(b)
     || (PRIORITY_RANK[a.priority] ?? 4) - (PRIORITY_RANK[b.priority] ?? 4)
@@ -62,10 +99,10 @@ export function sortByUrgency(tasks, now = new Date()) {
 // role = owner (รับผิดชอบ) | helper (ร่วมงาน ½ — เฉพาะงานไม่มีเช็กลิสต์) | checklist (ถือรายการเช็กลิสต์) | review (รอเขาตรวจ ¼)
 // เรียงหนักสุดก่อน · projectId (ไม่บังคับ) = นับเฉพาะงานของโปรเจกต์นั้น · ค่ากลางคิดจากคนที่ส่งเข้ามา (กรองทีมก่อนส่ง = เทียบในทีม)
 export function memberWorkloadSummary(employees = [], tasks = [], { now = new Date(), projectId = null } = {}) {
-  const today = localISO(now);
+  const today = toLocalDateKey(now);
   const limit = new Date(now);
   limit.setDate(limit.getDate() + WORKLOAD_RULES.dueWindowDays);
-  const weekLimit = localISO(limit);
+  const weekLimit = toLocalDateKey(limit);
   const openTasks = tasks.filter((task) => task.status !== 'completed'
     && (projectId === null || projectId === 'all' || String(task.projectId) === String(projectId)));
 

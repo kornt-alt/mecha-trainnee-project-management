@@ -4,18 +4,12 @@ import { useNavigate } from 'react-router-dom';
 import { currentEmployees } from '../../data/employeeStore';
 import { statusLabel } from '../../utils/config';
 import { initials, ownerOf, today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { Pencil } from '../common/Icons';
 import HealthBadge from '../common/HealthBadge';
 
 const employeeById = (id) => currentEmployees().find((employee) => String(employee.id) === String(id));
 
-const formatDate = (value, includeYear = true) => {
-  if (!value) return '';
-  const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat('th-TH-u-ca-gregory', { day: 'numeric', month: 'short', ...(includeYear ? { year: 'numeric' } : {}) }).format(date);
-};
 
 const daysBetween = (from, to) => Math.round((Date.parse(`${to}T00:00:00Z`) - Date.parse(`${from}T00:00:00Z`)) / 86400000);
 
@@ -32,8 +26,9 @@ function PersonSummary({ label, person }) {
   );
 }
 
-export default function ProjectHeader({ project, stats, priority, health, actorId, actorRoleLabel, onOpenClosure }) {
+export default function ProjectHeader({ project, stats, priority, health, actorId, actorRoleLabel, onOpenClosure, canEdit = true }) {
   const navigate = useNavigate();
+  const [dateFormat] = useEmployeeDateFormat();
   const owner = ownerOf(project) || (project.owner ? { name: project.owner } : null);
   const teamLead = project.teamLeadId ? employeeById(project.teamLeadId) : null;
   const completion = Math.max(0, Math.min(100, stats.progress));
@@ -110,8 +105,8 @@ export default function ProjectHeader({ project, stats, priority, health, actorI
                   <span>
                     <span className="project-detail-person-label">ช่วงโปรเจกต์</span>
                     <strong>
-                      {project.startDate ? formatDate(project.startDate, !project.dueDate) : 'ไม่ระบุวันเริ่ม'}
-                      {project.dueDate ? ` → ${formatDate(project.dueDate)}` : ''}
+                      {project.startDate ? formatDateDisplay(project.startDate, dateFormat, '') : 'ไม่ระบุวันเริ่ม'}
+                      {project.dueDate ? ` → ${formatDateDisplay(project.dueDate, dateFormat, '')}` : ''}
                     </strong>
                   </span>
                 </div>
@@ -137,15 +132,17 @@ export default function ProjectHeader({ project, stats, priority, health, actorI
               </div>
             </div>
             <div className="project-detail-header-actions">
-              <Button
-                type="button"
-                variant="outline-secondary"
-                className="project-detail-edit-button"
-                onClick={() => navigate('/projects', { state: { editProjectId: project.id, returnTo: `/projects/${project.id}` } })}
-              >
-                <Pencil size={16} />
-                แก้ไขโปรเจกต์
-              </Button>
+              {canEdit && (
+                <Button
+                  type="button"
+                  variant="outline-secondary"
+                  className="project-detail-edit-button"
+                  onClick={() => navigate('/projects', { state: { editProjectId: project.id, returnTo: `/projects/${project.id}` } })}
+                >
+                  <Pencil size={16} />
+                  แก้ไขโปรเจกต์
+                </Button>
+              )}
               <Button
                 type="button"
                 className="project-detail-closure-button"

@@ -1,5 +1,5 @@
 // frontend/src/utils/executiveMetrics.test.js — เทสสูตรตัวเลขผู้บริหาร (สุขภาพโปรเจกต์ / งบ / ระยะเวลาแต่ละสถานะ / รอตัดสินใจ)
-import { averageCycle, formatDuration, pendingDecisions, projectHealth, projectSpend, statusDurations } from './executiveMetrics';
+import { averageCycle, buildReportCsv, filterReportData, formatDuration, pendingDecisions, projectHealth, projectSpend, statusDurations } from './executiveMetrics';
 
 const TODAY = '2026-11-21';
 const project = (patch = {}) => ({ id: 1, name: 'P', status: 'in_progress', startDate: '2026-11-01', dueDate: '2026-12-31', ...patch });
@@ -97,5 +97,83 @@ describe('pendingDecisions', () => {
     );
     expect(items.map((item) => item.kind)).toEqual(['closure', 'blocked', 'stale_review']);
     expect(items[1].detail).toContain('รออะไหล่');
+  });
+});
+
+describe('filterReportData', () => {
+  const employees = [
+    { id: 10, name: 'สมชาย', departmentId: 'eng' },
+    { id: 20, name: 'สมหญิง', departmentId: 'mkt' },
+  ];
+  const projects = [
+    project({ id: 1, name: 'ระบบหลัก', managerId: 10, startDate: '2026-11-01', dueDate: '2026-11-30' }),
+    project({ id: 2, name: 'แคมเปญ', managerId: 20, startDate: '2026-12-01', dueDate: '2026-12-31' }),
+    project({ id: 3, name: 'ไม่มีวันที่', departmentId: 'eng', startDate: '', dueDate: '' }),
+  ];
+  const tasks = [
+    task({ id: 101, projectId: 1, assigneeId: 10, dueDate: '2026-11-15' }),
+    task({ id: 102, projectId: 1, assigneeId: 20, dueDate: '2026-11-30' }),
+    task({ id: 201, projectId: 2, assigneeId: 20, dueDate: '2026-12-10' }),
+    task({ id: 301, projectId: 3, assigneeId: 10, dueDate: '' }),
+  ];
+
+  it('กรองตามช่วงวันที่และขอบเขต inclusive', () => {
+    const res = filterReportData({ projects, tasks, employees, startDate: '2026-11-01', endDate: '2026-11-30' });
+    expect(res.projects.map((p) => p.id)).toEqual([1]);
+    expect(res.tasks.map((t) => t.id)).toEqual([101, 102]);
+  });
+
+  it('กรองตามแผนกผ่านความสัมพันธ์โปรเจกต์/เจ้าของ/ผู้รับผิดชอบ', () => {
+    const res = filterReportData({ projects, tasks, employees, departmentId: 'eng' });
+    expect(res.projects.map((p) => p.id)).toEqual([1, 3]);
+    expect(res.tasks.map((t) => t.id)).toEqual([101, 301]);
+  });
+
+  it('กรองร่วมกัน (แผนก + โปรเจกต์ + ช่วงวันที่)', () => {
+    const res = filterReportData({
+      projects,
+      tasks,
+      employees,
+      departmentId: 'mkt',
+      projectId: '1',
+      startDate: '2026-11-20',
+      endDate: '2026-11-30',
+    });
+    expect(res.projects.map((p) => p.id)).toEqual([1]);
+    expect(res.tasks.map((t) => t.id)).toEqual([102]);
+  });
+
+  it('คืนค่าว่างเมื่อ startDate มากกว่า endDate', () => {
+    const res = filterReportData({ projects, tasks, employees, startDate: '2026-12-01', endDate: '2026-11-01' });
+    expect(res.projects).toEqual([]);
+    expect(res.tasks).toEqual([]);
+  });
+});
+
+describe('buildReportCsv', () => {
+  it('ขึ้นต้นด้วย UTF-8 BOM, รองรับภาษาไทย, escape เครื่องหมายพิเศษ และค่าว่าง', () => {
+    const csv = buildReportCsv([
+      {
+        project: { name: 'โปรเจกต์ "A", รุ่น 1\nทดสอบ', status: 'in_progress' },
+        owner: 'สมชาย, ใจดี',
+        health: { level: 'on_track' },
+        done: 3,
+        total: 5,
+        percent: 60,
+        spend: { budget: 10000, spent: 4500 },
+      },
+      {
+        project: { name: null, status: undefined },
+        owner: '',
+        health: {},
+        spend: {},
+      },
+    ]);
+    expect(csv.startsWith('\uFEFF')).toBe(true);
+    const lines = csv.slice(1).split('\r\n');
+    expect(lines[0]).toContain('โปรเจกต์,เจ้าของ,สถานะ');
+    expect(lines[1]).toContain('"โปรเจกต์ ""A"", รุ่น 1\nทดสอบ"');
+    expect(lines[1]).toContain('"สมชาย, ใจดี"');
+    expect(lines[2]).toBe(',,, ,0,0,0,0,0'.replace(' ,', ','));
   });
 });

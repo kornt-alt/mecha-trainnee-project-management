@@ -221,6 +221,14 @@ field เสริมของแต่ละ type (เช่น `reason`) อ�
 | `markNotificationsRead` | `POST /notifications/read-all` | ของตัวเองเท่านั้น |
 | `addTaskWorkEntry` (`comments`) | `POST /tasks/:id/comments` `{ text }` · อ่านด้วย `GET` เส้นเดียวกัน | ผู้ที่เห็นโปรเจกต์ (ต้อง login) · ตาราง `task_comments` (`source` = user / git) · shape `{ id, taskId, projectId, actorId, text, source, timestamp }` = entry ใน `MockDataContext.taskWork` · **เลิกเก็บบันทึกชั่วโมง (time-logs) แล้ว** ไม่ต้องทำเส้นนี้ |
 
+### ปฏิทินบริษัท ✅
+| Method | Path | สิทธิ์ / หมายเหตุ |
+|---|---|---|
+| GET | `/company-holidays` | login · `[{ id, title, date, description, color, createdBy, createdAt, updatedAt }]` เรียงตามวัน |
+| POST / PATCH `/:id` | `/company-holidays` | ADMIN · `{ title ≤200, date, description? ≤2000, color? #RRGGBB }` (PATCH ส่งครบทุก field) · วันเดียวกันชื่อซ้ำ = 409 |
+| DELETE | `/company-holidays/:id` | ADMIN → `{ ok: true }` |
+| GET | `/company-calendar?start=&end=` | login · proxy ปฏิทิน Minebea (array ดิบจากต้นทาง) · ต้นทางล่ม / ช้าเกิน 8 วินาที = 502 · เครื่อง server ต้องออกไปถึง `dmail2.minebea.co.th` |
+
 ตัวเลขผู้บริหาร (สุขภาพโปรเจกต์ / งบใช้ไป / เวลาเฉลี่ยต่องาน / รายการรอตัดสินใจ) และ **Workload (แต้มตาม `size` ที่ยังเหลือ เทียบค่ากลางทีม — `utils/workload.js`)** **ไม่ต้องมีเส้นใหม่** — หน้าเว็บคำนวณจาก projects + tasks (`statusHistory`) + costs ด้วย `utils/executiveMetrics.js` (ถ้าข้อมูลเยอะค่อยย้ายสูตรไป `GET /reports/executive`)
 
 `backend/middleware/notImplemented.js` ยังเก็บไว้ (`PENDING_PREFIXES = []`) — หมวดใหม่ที่ยังทำไม่เสร็จใส่ prefix ไว้ได้ จะตอบ 501 แทน 404

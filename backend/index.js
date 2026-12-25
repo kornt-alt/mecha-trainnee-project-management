@@ -38,6 +38,8 @@ app.use(`${API}/integrations`, require('./routes/integrations'));
 app.use(`${API}/logs`, require('./routes/logs')); // บันทึกการตรวจสอบ (ADMIN)
 app.use(`${API}/attachments`, require('./routes/attachments')); // ไฟล์แนบของงาน (อัปโหลดดิบ ≤ 10MB)
 app.use(`${API}/boards`, require('./routes/boards')); // บอร์ด Post-it
+app.use(`${API}/company-holidays`, require('./routes/companyHolidays')); // วันหยุดบริษัทที่ ADMIN เพิ่ม
+app.use(`${API}/company-calendar`, require('./routes/companyCalendar')); // ปฏิทิน Minebea (proxy)
 app.use(API, require('./routes/workspace')); // /deliverables, /activities, /costs (เส้นรวม) + แก้ / ลบสิ่งส่งมอบ
 app.use(API, require('./routes/reference')); // /employees, /departments, /teams
 

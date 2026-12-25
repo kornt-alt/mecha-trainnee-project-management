@@ -270,6 +270,8 @@ test('Project form: Team Lead is chosen from team members and shown in the works
 });
 
 test('Dual-View: สลับระหว่างมุมมอง Table และ Card ค้นหา กรอง และเรียกใช้ Action ได้อย่างถูกต้อง', async ({ page }) => {
+  // ปุ่มแก้ไข / ลบขึ้นเฉพาะคนที่มีสิทธิ์ (backend ก็ไม่ให้คนอื่นแก้) — ใช้ ADMIN emp-008
+  await switchUser(page, 'emp-008');
   // ตรวจสอบค่าเริ่มต้นเป็น Card View
   const tableToggle = page.getByRole('button', { name: /มุมมองตาราง/ });
   const cardToggle = page.getByRole('button', { name: /มุมมองการ์ด/ });
@@ -339,6 +341,7 @@ test('Dual-View: สลับระหว่างมุมมอง Table แ�
 });
 
 test('Card View: แสดงข้อมูล Priority, Status, และ Milestone Progress สอดคล้องกับ Table View', async ({ page }) => {
+  await switchUser(page, 'emp-008'); // ปุ่มแก้ไข / ลบขึ้นเฉพาะคนที่มีสิทธิ์
   // สลับไปยัง Card View
   const cardToggle = page.getByRole('button', { name: /มุมมองการ์ด/ });
   await cardToggle.click();
@@ -499,6 +502,7 @@ test('Project Workspace: Overview ใช้งานได้บนหน้า�
 });
 
 test('Project Workspace: ใช้ข้อมูลจริงใน Header และเปิด Project Edit modal เดิม', async ({ page }) => {
+  await switchUser(page, 'emp-008'); // เจ้าของโปรเจกต์ 5 — ปุ่มแก้ไขขึ้นเฉพาะคนที่มีสิทธิ์
   await openWorkspaceProject(page, 5);
 
   const header = page.locator('.project-detail-header');
@@ -956,10 +960,10 @@ test('Project Workspace: inline detail matches reference dimensions and wraps at
     expect(measurements.padding).toBe('22px');
     expect(measurements.declaredBorder).toMatch(/^1\.5px solid/);
     expect(measurements.borderTopWidth).toBe('1px');
-    expect(measurements.borderTopColor).toBe('rgb(47, 91, 208)');
+    expect(measurements.borderTopColor).toBe('rgb(226, 232, 240)'); // --line (สีตามธีม)
     expect(measurements.borderRadius).toBe('20px');
     expect(measurements.backgroundColor).toBe('rgb(255, 255, 255)');
-    expect(measurements.boxShadow).toContain('rgba(47, 91, 208, 0.2) 0px 18px 44px');
+    expect(measurements.boxShadow).toContain('rgba(11, 31, 58, 0.05) 0px 1px 3px'); // --shadow-card (ตามธีม)
     expect(measurements.display).toBe('flex');
     expect(measurements.flexWrap).toBe('wrap');
     expect(measurements.gap).toBe('16px');
@@ -1070,6 +1074,24 @@ test('Project Workspace: all seven sections remain usable on mobile without page
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
   }
 
+  const tabList = page.getByRole('tablist');
+  const firstTab = tabList.getByRole('tab').first();
+  const lastTab = tabList.getByRole('tab').last();
+  expect(await tabList.evaluate((element) => element.scrollWidth > element.clientWidth)).toBe(true);
+  await expect(tabList.getByRole('tab', { selected: true })).toHaveCount(1);
+
+  await lastTab.press('ArrowRight');
+  await expect(firstTab).toBeFocused();
+  await expect(firstTab).toHaveAttribute('aria-selected', 'true');
+  await expect.poll(() => tabList.evaluate((element) => element.scrollLeft)).toBe(0);
+
+  await page.keyboard.press('End');
+  await expect(lastTab).toBeFocused();
+  await expect(lastTab).toHaveAttribute('aria-selected', 'true');
+  await expect(lastTab).toHaveCSS('outline-style', 'solid');
+  await expect.poll(() => tabList.evaluate((element) => element.scrollLeft)).toBeGreaterThan(0);
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(390);
+
   expect(browserErrors).toEqual([]);
 });
 
@@ -1146,21 +1168,20 @@ test('Project Workspace: reference text colors and interface contrast targets', 
     { selector: '.project-detail-task-row .workspace-task-metadata-priority' },
   ]);
   await expect(page.locator('.project-detail-status-legend i').first()).toHaveCSS('background-color', 'rgb(148, 163, 184)');
+  // แท็บที่เลือกเป็นสีพื้นตามธีม (--surface-selected) ไม่ใช่ไล่สีแล้ว — ตัวอักษรยังต้องอ่านออก
   const activeTabStyle = await page.locator('.project-detail-navigation .project-detail-nav-button.active').evaluate((element) => ({
     foreground: getComputedStyle(element).color,
-    backgroundImage: getComputedStyle(element).backgroundImage,
+    background: getComputedStyle(element).backgroundColor,
   }));
-  const activeTabGradientStops = activeTabStyle.backgroundImage.match(/rgb\([^)]+\)/g) || [];
-  expect(activeTabGradientStops.length).toBeGreaterThanOrEqual(2);
-  const activeTabGradientContrast = activeTabGradientStops.map((background) => contrastRatio(activeTabStyle.foreground, background));
-  expect(Math.min(...activeTabGradientContrast)).toBeGreaterThanOrEqual(4.5);
+  const activeTabContrast = contrastRatio(activeTabStyle.foreground, activeTabStyle.background);
+  expect(activeTabContrast).toBeGreaterThanOrEqual(4.5);
   const statusSegmentColors = await page.locator('.project-detail-status-bar span').evaluateAll((segments) => (
     segments.map((segment) => getComputedStyle(segment).backgroundColor)
   ));
   expect(statusSegmentColors).toContain('rgb(148, 163, 184)');
 
   await page.getByRole('tab', { name: /^งาน/ }).click();
-  await expect(page.locator('.project-detail-nav-button.active')).toHaveCSS('background-image', /linear-gradient/);
+  await expect(page.locator('.project-detail-nav-button.active')).toHaveCSS('background-image', 'none');
   const taskPairs = await assertReadable([
     { selector: '.project-tasks-row' },
     { selector: '.project-tasks-title-button' },
@@ -1179,8 +1200,7 @@ test('Project Workspace: reference text colors and interface contrast targets', 
   ]);
   const taskDetailCloseButton = page.getByRole('button', { name: 'ปิดรายละเอียดงาน' });
   await taskDetailCloseButton.hover();
-  await expect(taskDetailCloseButton).toHaveCSS('background-color', 'rgb(241, 245, 249)');
-  await expect(taskDetailCloseButton).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(taskDetailCloseButton).toHaveCSS('background-color', 'rgb(234, 240, 249)'); // --blue-tint
   const taskDetailHoverPairs = await assertReadable([
     { selector: '.workspace-task-detail-close' },
   ]);
@@ -1226,7 +1246,7 @@ test('Project Workspace: reference text colors and interface contrast targets', 
 
   console.log('Project Workspace contrast ratios:', JSON.stringify({
     overview: overviewPairs,
-    activeTabGradient: activeTabGradientContrast.map((ratio) => Number(ratio.toFixed(2))),
+    activeTab: Number(activeTabContrast.toFixed(2)),
     statusSegmentColors,
     tasks: {
       text: taskPairs,

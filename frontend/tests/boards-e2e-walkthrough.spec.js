@@ -382,27 +382,31 @@ test.describe('Boards end-to-end walkthrough', () => {
     await page.waitForTimeout(300);
     await expect(textArea).toHaveValue('หัวข้อทดสอบ');
 
-    // Shapes: rectangle, card (rounded), circle, diamond
+    // Shapes: the picker is icon-only, so each button is identified by its accessible name/tooltip
+    // instead of visible text. Shape text is a centred label (edited only on double-click), so the
+    // shape carries a label span, not a permanent input. Four representative silhouettes are created;
+    // the full library is covered by tests/boards-flowchart.spec.js.
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.locator('.board-shape-btn').filter({ hasText: /สี่เหลี่ยมผืนผ้า/ }).click();
+    await expect(page.locator('.board-shape-btn')).toHaveCount(18);
+    await page.getByRole('button', { name: 'กระบวนการ (สี่เหลี่ยม)', exact: true }).click();
     await page.waitForTimeout(300);
-    await expect(page.locator('.board-shape-input')).toHaveCount(1);
+    await expect(page.locator('.board-shape-label')).toHaveCount(1);
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.locator('.board-shape-btn').filter({ hasText: /การ์ด/ }).click();
+    await page.getByRole('button', { name: 'จุดเริ่ม/จุดสิ้นสุด (ปลายมนมน)', exact: true }).click();
     await page.waitForTimeout(300);
-    await expect(page.locator('.board-shape-input')).toHaveCount(2);
+    await expect(page.locator('.board-shape-label')).toHaveCount(2);
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.locator('.board-shape-btn').filter({ hasText: /วงกลม/ }).click();
+    await page.getByRole('button', { name: 'วงกลม', exact: true }).click();
     await page.waitForTimeout(300);
-    await expect(page.locator('.board-shape-input')).toHaveCount(3);
+    await expect(page.locator('.board-shape-label')).toHaveCount(3);
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.locator('.board-shape-btn').filter({ hasText: /ขนมเปียกปูน/ }).click();
+    await page.getByRole('button', { name: 'การตัดสินใจ (ขนมเปียกปูน)', exact: true }).click();
     await page.waitForTimeout(300);
-    await expect(page.locator('.board-shape-input')).toHaveCount(4);
+    await expect(page.locator('.board-shape-label')).toHaveCount(4);
 
     // Connector: draw arrow between two items
     await page.getByTitle('รูปทรงและลูกศรเชื่อม').first().click();
-    await page.locator('.board-shape-connector').click();
+    await page.getByTestId('connector-arrow').click();
     await page.waitForTimeout(300);
     await expect(page.locator('.board-connector-banner')).toBeVisible();
     const firstSticky = page.locator('.board-sticky').first();
@@ -413,7 +417,7 @@ test.describe('Boards end-to-end walkthrough', () => {
     const secondBox = await secondSticky.boundingBox();
     await page.mouse.click(secondBox.x + 15, secondBox.y + 15);
     await page.waitForTimeout(300);
-    await expect(page.locator('#connectorsLayer line')).toHaveCount(1);
+    await expect(page.locator('#connectorsLayer .board-connector')).toHaveCount(1);
     await expect(page.locator('.board-connector-banner')).toBeHidden();
 
     // Stickers
@@ -426,9 +430,9 @@ test.describe('Boards end-to-end walkthrough', () => {
     await page.getByTitle('วาดมืออิสระ (P)').first().click();
     await expect(page.locator('#liveDrawLayer')).toBeVisible();
 
-    // Return to select tool after drawing (click Done on the draw flyout),
-    // otherwise subsequent canvas clicks are treated as draw, not select.
-    await page.locator('.board-flyout-done').first().click();
+    // Return to the select tool after drawing. The pencil now stays armed until another tool is
+    // chosen, so there is no "Done" button — selecting the arrow tool is the way out.
+    await page.getByTitle('เลือกและย้าย (V)').click();
     await page.waitForTimeout(300);
 
     // Image upload button present
@@ -460,7 +464,22 @@ test.describe('Boards end-to-end walkthrough', () => {
     await shiftSelectAdd(page, page.locator('.board-sticky').nth(1));
     await page.waitForTimeout(300);
     await expect(page.locator('.board-selection-count')).toHaveText(/2 รายการที่เลือก/);
+    // กรอบกลุ่มเป็นเครื่องมือลากวาด: เลือกเครื่องมือแล้วลากบนที่ว่างของแคนวาส
     await page.getByTitle('สร้างกรอบกลุ่ม (G)').first().click();
+    const blank = await page.evaluate(() => {
+      const viewport = document.querySelector('.board-viewport');
+      const r = viewport.getBoundingClientRect();
+      for (let y = r.top + 20; y < r.bottom - 20; y += 20) for (let x = r.left + 20; x < r.right - 20; x += 20) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit && viewport.contains(hit) && !hit.closest('button, input, .board-canvas-item, .board-connector, .board-group')) return { x, y };
+      }
+      return null;
+    });
+    expect(blank).not.toBeNull();
+    await page.mouse.move(blank.x, blank.y);
+    await page.mouse.down();
+    await page.mouse.move(blank.x + 12, blank.y + 12, { steps: 3 });
+    await page.mouse.up();
     await page.waitForTimeout(300);
     await expect((await page.locator('.board-group').count())).toBeGreaterThanOrEqual(8);
 
@@ -592,7 +611,7 @@ test.describe('Boards end-to-end walkthrough', () => {
 
     // Project association
     await page.getByTitle(/เชื่อมโยงโปรเจกต์|Link Project/).first().click();
-    await page.getByPlaceholder(/รหัสโปรเจกต์/).fill('QA-PROJECT-01');
+    await page.getByTestId('board-link-project').selectOption('1');
     await page.getByRole('button', { name: /บันทึกลิงก์/ }).click();
     await page.waitForTimeout(300);
 

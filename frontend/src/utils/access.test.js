@@ -1,5 +1,6 @@
 // frontend/src/utils/access.test.js — เทสกฎการเห็น / จัดการโปรเจกต์ตามโครงองค์กร (utils/access.js)
-import { canManageProject, canSeeProject, orgOf, projectRoleOf, scopeSectionIds } from './access';
+import { memberWorkloadSummary } from './workload';
+import { canManageProject, canSeeProject, orgOf, peopleInView, projectRoleOf, scopeSectionIds } from './access';
 
 const org = {
   divisions: [{ id: 'div-1' }, { id: 'div-2' }],
@@ -82,5 +83,32 @@ describe('canManageProject / projectRoleOf', () => {
     expect(canManageProject(p, who('u-c'), ctx)).toBe(false);
     expect(canManageProject(p, who('mgr-c'), ctx)).toBe(false);
     expect(projectRoleOf(p, who('mgr-a'), ctx)).toBe('Management');
+  });
+});
+
+
+describe('peopleInView workload eligibility', () => {
+  const inactiveEmployees = [...employees, person('inactive-a', { isActive: false, sectionIds: ['s-a'] })];
+  const inactiveContext = { employees: inactiveEmployees, org };
+  const visible = [project({ visibility: 'private', teamMemberIds: ['u-a', 'inactive-a'] })];
+
+  it.each([who('admin'), who('mgr-a'), who('u-a')])('excludes inactive people for viewer role %s', (viewer) => {
+    const result = peopleInView(viewer, inactiveContext, visible);
+    expect(result.map((employee) => employee.id)).not.toContain('inactive-a');
+    expect(result.every((employee) => employee.isActive !== false)).toBe(true);
+  });
+
+  it('retains active employees and existing visibility/scope rules', () => {
+    expect(peopleInView(who('admin'), inactiveContext, visible).map((employee) => employee.id)).toContain('u-a');
+    expect(peopleInView(who('mgr-a'), inactiveContext, visible).map((employee) => employee.id)).toContain('u-a');
+    expect(peopleInView(who('u-a'), inactiveContext, visible).map((employee) => employee.id)).toContain('u-a');
+    expect(peopleInView(who('u-a'), inactiveContext, visible).map((employee) => employee.id)).toContain('u-b');
+    const activeOnlyRows = memberWorkloadSummary(peopleInView(who('admin'), inactiveContext, visible), [
+      { id: 'active-task', assigneeId: 'u-a', status: 'in_progress', size: 'medium' },
+      { id: 'inactive-task', assigneeId: 'inactive-a', status: 'in_progress', size: 'large' },
+    ]);
+    expect(activeOnlyRows.rows.map((row) => row.employee.id)).not.toContain('inactive-a');
+    expect(activeOnlyRows.rows.find((row) => row.employee.id === 'u-a').points).toBe(3);
+    expect(activeOnlyRows.median).toBe(3);
   });
 });

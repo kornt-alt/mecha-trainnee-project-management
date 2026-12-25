@@ -7,6 +7,7 @@ import { ChartPie } from '../common/Icons';
 import { statusLabel } from '../../utils/config';
 // สี category จากไฟล์กลาง — ผูกสีกับ "ชื่อ" ประเภท (ไม่ใช่ลำดับ) เพื่อให้ได้สีเดิมเสมอแม้ filter แล้วเหลือ category น้อย
 import { categoryColorVariable } from '../../utils/categoryColors';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 
 // ArrowLeft (Lucide) — วาด inline ในไฟล์นี้เพราะ common/Icons.js เป็นไฟล์ shared ที่เพื่อนร่วมทีมใช้
 const ArrowLeft = ({ size = 18, strokeWidth = 2 }) => (
@@ -36,12 +37,6 @@ function makeColumns(categories) {
 }
 
 // คืน null เมื่อไม่มีวันที่จริง — แยกกรณีค่าว่างออกจากกรณีมีวันที่ให้ format
-const formatDate = (date) => {
-  if (!date) return null;
-  const d = new Date(date);
-  if (Number.isNaN(d.getTime())) return date;
-  return d.toLocaleDateString('th-TH', { year: 'numeric', month: 'short', day: 'numeric' });
-};
 
 export default function ProjectCategoryTreemap({ projects = [] }) {
   // hover แบบ name เดียว (ไม่ใช้ :hover ล้วน เพราะ tooltip ต้องรู้ว่า tile ไหนถูกชี้)
@@ -49,6 +44,7 @@ export default function ProjectCategoryTreemap({ projects = [] }) {
   // selected = ประเภทที่เปิด Detail Mode · null = Overview Mode · เก็บเป็น name ตามที่ Treemap จับกลุ่ม
   const [selectedName, setSelectedName] = useState(null);
   const [search, setSearch] = useState('');
+  const [dateFormat] = useEmployeeDateFormat();
 
   const categories = useMemo(() => {
     const counts = projects.reduce((result, project) => {
@@ -201,7 +197,7 @@ export default function ProjectCategoryTreemap({ projects = [] }) {
                       <tr key={p.id ?? p.name}>
                         <td className="category-detail-name">{p.name}</td>
                         <td className="text-nowrap"><span className={`badge category-detail-status ${STATUS_BADGE_CLASS[p.status] ?? 'category-status-on-hold'}`}>{statusLabel(p.status)}</span></td>
-                        <td className="text-nowrap">{formatDate(p.dueDate) ?? <span className="text-muted">ไม่ระบุ</span>}</td>
+                        <td className="text-nowrap">{p.dueDate ? formatDateDisplay(p.dueDate, dateFormat) : <span className="text-muted">ไม่ระบุ</span>}</td>
                       </tr>
                     ))}
                   </tbody>

@@ -1,15 +1,17 @@
-// frontend/src/components/project-detail/ProjectOverview.js — แท็บภาพรวมโปรเจกต์ (KPI, ต้องจับตา, งาน, ทีม, งบประมาณ, การปิดโปรเจกต์)
+// frontend/src/components/project-detail/ProjectOverview.js — แท็บภาพรวมโปรเจกต์ (KPI, งานที่ต้องติดตาม, งาน, ทีม, งบประมาณ, การปิดโปรเจกต์)
 import { useState } from 'react';
 import { Badge, Button, Form, ProgressBar } from 'react-bootstrap';
 import { projectSpend } from '../../utils/executiveMetrics';
 import { TASK_STATUS_ORDER, taskStatusLabel } from '../../utils/labels';
 import { currentEmployees } from '../../data/employeeStore';
 import { useMockData } from '../../context/MockDataContext';
-import { daysBetween, initials, shortThaiDate, today } from '../../utils/projectTrackingUtils';
+import { daysBetween, initials, today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { Plus } from '../common/Icons';
 import { WorkspaceTaskMetadata, WORKSPACE_AVATAR_COLORS } from '../TaskBadges';
+import { ATTENTION_ORDER, buildAttention } from './projectAttention';
 import ProjectClosure from './ProjectClosure';
-import { Link } from 'react-router-dom';
+import ProjectBoardsPanel from '../boards/ProjectBoardsPanel';
 
 // ชื่อสถานะมาจาก utils/labels.js ที่เดียว — ที่นี่เก็บแค่สีของแถบ
 const STATUS_COLORS = {
@@ -21,41 +23,8 @@ const STATUS_COLORS = {
 const TASK_STATUSES = TASK_STATUS_ORDER.map((key) => ({ key, label: taskStatusLabel(key), color: STATUS_COLORS[key] }));
 
 const employeeById = (id) => currentEmployees().find((employee) => String(employee.id) === String(id));
-const formatDate = (value) => {
-  if (!value) return '';
-  const date = new Date(`${value}T00:00:00`);
-  return Number.isNaN(date.getTime())
-    ? value
-    : new Intl.DateTimeFormat('th-TH-u-ca-gregory', { day: 'numeric', month: 'short', year: 'numeric' }).format(date);
-};
 
-function buildAttention(tasks, currentDay) {
-  return tasks.reduce((items, task) => {
-    if (task.status === 'completed') return items;
-    const daysUntilDue = task.dueDate ? daysBetween(currentDay, task.dueDate) : null;
-
-    let kind = '';
-    let detail = '';
-    if (task.blocked && task.status !== 'pending_review') {
-      kind = 'ติดปัญหา';
-      detail = task.blocked.reason || `แจ้งโดย ${employeeById(task.blocked.by)?.name || 'สมาชิก'}`;
-    } else if (daysUntilDue !== null && daysUntilDue < 0) {
-      kind = 'เลยกำหนด';
-      detail = `เลยกำหนด ${Math.abs(daysUntilDue)} วัน · ครบ ${shortThaiDate(task.dueDate)}`;
-    } else if (task.status === 'pending_review') {
-      kind = 'รอตรวจ';
-      detail = task.dueDate
-        ? `รอ ${employeeById(task.reviewerId)?.name || 'ผู้ตรวจ'} ตรวจ · ครบ ${shortThaiDate(task.dueDate)}`
-        : 'รอการตรวจสอบ';
-    } else if (daysUntilDue !== null && daysUntilDue <= 14) {
-      kind = 'ใกล้ครบ';
-      detail = daysUntilDue === 0 ? 'ครบกำหนดวันนี้' : `ครบกำหนดใน ${daysUntilDue} วัน · ${shortThaiDate(task.dueDate)}`;
-    }
-
-    if (kind) items.push({ task, kind, detail });
-    return items;
-  }, []);
-}
+const ATTENTION_TITLE = 'งานที่ต้องติดตาม';
 
 function getScheduleProgress(project, currentDay) {
   if (!project.startDate || !project.dueDate) return null;
@@ -125,7 +94,7 @@ function StatusKpi({ tasks }) {
   );
 }
 
-function DeadlineKpi({ project, currentDay }) {
+function DeadlineKpi({ project, currentDay, dateFormat }) {
   const daysUntilDue = project.dueDate ? daysBetween(currentDay, project.dueDate) : null;
   const elapsed = getScheduleProgress(project, currentDay);
   const closed = ['done', 'cancelled'].includes(project.status);
@@ -134,7 +103,7 @@ function DeadlineKpi({ project, currentDay }) {
     : closed
       ? 'ปิดแล้ว'
       : String(daysUntilDue);
-  const displayedDate = formatDate(project.dueDate);
+  const displayedDate = formatDateDisplay(project.dueDate, dateFormat, '');
   const dateText = project.dueDate
     ? `${daysUntilDue < 0 && !closed ? 'วันที่เลยกำหนด' : 'วันที่เหลือ'} · ครบ ${displayedDate}`
     : 'ยังไม่ได้กำหนดวันส่ง';
@@ -150,16 +119,12 @@ function DeadlineKpi({ project, currentDay }) {
   );
 }
 
-function AttentionKpi({ tasks, currentDay }) {
-  const overdueCount = tasks.filter((task) => task.status !== 'completed' && task.dueDate && task.dueDate < currentDay).length;
-  const reviewCount = tasks.filter((task) => task.status === 'pending_review').length;
-  const count = overdueCount + reviewCount;
-
+function AttentionKpi({ items }) {
   return (
-    <KpiCard icon="attention" title="ต้องจับตา" className={count ? 'has-attention' : ''}>
-      <div className="project-detail-kpi-value">{count} <small>รายการ</small></div>
+    <KpiCard icon="attention" title={ATTENTION_TITLE} className={items.length ? 'has-attention' : ''}>
+      <div className="project-detail-kpi-value">{items.length} <small>รายการ</small></div>
       <p className="project-detail-kpi-subtitle">
-        เลยกำหนด {overdueCount} · รอตรวจ {reviewCount}
+        {ATTENTION_ORDER.map((kind) => `${kind} ${items.filter((item) => item.kind === kind).length}`).join(' · ')}
       </p>
     </KpiCard>
   );
@@ -179,12 +144,12 @@ function TaskAssignee({ task, compact = false }) {
 function AttentionPanel({ items, onOpenTask }) {
   return (
     <section className="project-detail-panel" aria-labelledby="attention-title">
-      <h2 className="project-detail-panel-title" id="attention-title">ต้องจับตา</h2>
+      <h2 className="project-detail-panel-title" id="attention-title">{ATTENTION_TITLE}</h2>
       {items.length === 0 ? (
-        <div className="project-detail-empty">ไม่มีงานที่ต้องจับตาในตอนนี้</div>
+        <div className="project-detail-empty">ไม่มีงานที่ต้องติดตามในตอนนี้</div>
       ) : (
         <div className="project-detail-attention-list">
-          {items.slice(0, 5).map(({ task, kind, detail }) => (
+          {items.map(({ task, kind, detail }) => (
             <button type="button" className="project-detail-attention-row" key={task.id} onClick={() => onOpenTask(task)}>
               <Badge bg="" className={`project-detail-attention-badge attention-${['เลยกำหนด', 'ติดปัญหา'].includes(kind) ? 'overdue' : kind === 'รอตรวจ' ? 'review' : 'upcoming'}`}>
                 {kind}
@@ -332,11 +297,10 @@ function BudgetPanel({ project }) {
 }
 
 export default function ProjectOverview({ project, tasks, stats, onNavigateSection, onOpenTask, onCreateTask }) {
+  const [dateFormat] = useEmployeeDateFormat();
   const { deliverables, labels } = useMockData();
   const currentDay = today();
-  const attention = buildAttention(tasks, currentDay);
-  const attentionOrder = { ติดปัญหา: 0, เลยกำหนด: 1, รอตรวจ: 2, ใกล้ครบ: 3 };
-  attention.sort((left, right) => attentionOrder[left.kind] - attentionOrder[right.kind]);
+  const attention = buildAttention(tasks, currentDay, employeeById, dateFormat);
   const projectDeliverables = deliverables.filter((item) => String(item.projectId) === String(project.id));
 
   return (
@@ -354,8 +318,8 @@ export default function ProjectOverview({ project, tasks, stats, onNavigateSecti
           />
         </KpiCard>
         <StatusKpi tasks={tasks} />
-        <DeadlineKpi project={project} currentDay={currentDay} />
-        <AttentionKpi tasks={tasks} currentDay={currentDay} />
+        <DeadlineKpi project={project} currentDay={currentDay} dateFormat={dateFormat} />
+        <AttentionKpi items={attention} />
       </div>
 
       <div className="project-detail-overview-columns">
@@ -366,16 +330,10 @@ export default function ProjectOverview({ project, tasks, stats, onNavigateSecti
         <aside className="project-detail-overview-side">
           <ProjectTeam project={project} tasks={tasks} onNavigateSection={onNavigateSection} />
           <BudgetPanel project={project} />
-          <section className="project-detail-panel" aria-labelledby="project-boards-title">
-            <div className="project-detail-panel-heading">
-              <h2 id="project-boards-title">บอร์ดโปรเจกต์</h2>
-              <Link to={`/boards?project=${project.id}`} className="project-detail-link-btn">เปิด Boards</Link>
-            </div>
-            <p className="text-muted small mb-0">สร้างไวท์บอร์ดสำหรับระดมไอเดีย วางแผน และเชื่อมโยงกับโปรเจกต์นี้ (เก็บในเบราว์เซอร์เครื่องนี้)</p>
-          </section>
           <ProjectClosure projectId={project.id} tasks={tasks} deliverables={projectDeliverables} />
         </aside>
       </div>
+      <ProjectBoardsPanel project={project} projectId={project.id} />
     </div>
   );
 }

@@ -2,11 +2,9 @@
 // ใช้ร่วมกันระหว่าง ProjectsTrackingTable และ ProjectCard เพื่อให้ข้อมูลและตรรกะตรงกัน 100%
 import { currentEmployees } from '../data/employeeStore';
 
-// วันนี้ตามเวลาเครื่อง (YYYY-MM-DD)
-export const today = () => {
-  const d = new Date();
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-};
+import { today } from './localDate';
+
+export { today };
 
 export const shortThaiDate = (value) => {
   if (!value) return '—';

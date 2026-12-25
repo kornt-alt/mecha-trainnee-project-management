@@ -3,7 +3,8 @@
 import { Fragment, useMemo } from 'react';
 import { Card } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
-import { today, ymd } from '../../utils/projectTrackingUtils';
+import { today } from '../../utils/projectTrackingUtils';
+import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 
 const parseDay = (value) => {
   if (!value || !/^\d{4}-\d{2}-\d{2}$/.test(value)) return null;
@@ -28,6 +29,7 @@ const statusColor = {
 export default function ProjectTimeline({ projectId, onOpenTask }) {
   const { projects, tasks, employees } = useMockData();
   const personName = (id) => employees.find((person) => String(person.id) === String(id))?.name || id || '-';
+  const [dateFormat] = useEmployeeDateFormat();
   const project = projects.find((item) => String(item.id) === String(projectId));
   const rangeStart = project ? project.startDate || today() : today();
   const rangeEnd = project ? project.dueDate || rangeStart : rangeStart;
@@ -88,14 +90,14 @@ export default function ProjectTimeline({ projectId, onOpenTask }) {
                 <div className="workspace-reference-timeline-track">
                   {ticks.slice(1).map((tick) => <i key={tick.timestamp} style={{ left: `${tick.left}%` }} aria-hidden="true" />)}
                   {currentPosition !== null && <i className="workspace-reference-today" style={{ left: `${currentPosition}%` }} aria-label="วันนี้" />}
-                  <span className={overdue ? 'is-overdue' : ''} style={{ left: `${left}%`, width: `${width}%`, backgroundColor: statusColor[task.status] || statusColor.not_started }} title={`${task.title}: ${start ? ymd(start) : 'ไม่ระบุ'} – ${end ? ymd(end) : 'ไม่ระบุ'}`} />
+                  <span className={overdue ? 'is-overdue' : ''} style={{ left: `${left}%`, width: `${width}%`, backgroundColor: statusColor[task.status] || statusColor.not_started }} title={`${task.title}: ${start ? formatDateDisplay(start, dateFormat) : 'ไม่ระบุ'} – ${end ? formatDateDisplay(end, dateFormat) : 'ไม่ระบุ'}`} />
                 </div>
               </div>
               {items.map((item) => {
                 const owner = personName(item.ownerId || item.createdBy || task.assigneeId);
                 const doneDay = item.completed ? localDay(item.completedAt) : null;
                 const dotLeft = doneDay ? Math.max(0, Math.min(100, position(doneDay))) : 0;
-                const tip = `${item.title} · ${owner} · ${item.completed ? `เสร็จ${doneDay ? ` ${ymd(doneDay)}` : 'แล้ว'}` : 'ยังไม่เสร็จ'}`;
+                const tip = `${item.title} · ${owner} · ${item.completed ? `เสร็จ${doneDay ? ` ${formatDateDisplay(doneDay, dateFormat)}` : 'แล้ว'}` : 'ยังไม่เสร็จ'}`;
                 return <div className="workspace-reference-timeline-row is-checklist" key={`${task.id}-${item.id}`} data-testid="timeline-checklist-row">
                   <button type="button" className={item.completed ? 'is-done' : ''} onClick={() => onOpenTask?.(task)} title={tip}>└ {item.title}</button>
                   <div className="workspace-reference-timeline-track">

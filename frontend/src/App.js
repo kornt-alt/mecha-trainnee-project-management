@@ -13,7 +13,7 @@ import Reports from './components/Reports';
 import Workload from './components/Workload';
 import Boards from './components/boards/BoardsOverview';
 import BoardCanvasPage from './components/boards/BoardCanvasPage';
-import PlaceholderPage from './components/PlaceholderPage';
+import Settings from './components/Settings';
 import NotFound from './components/NotFound';
 import NotificationCenter from './components/notifications/NotificationCenter';
 import NotificationDetail from './components/notifications/NotificationDetail';
@@ -69,6 +69,8 @@ function RoutedApplication() {
 
   // LayoutEffect รันก่อนเบราว์เซอร์วาดหน้า — ซิงก์ actorId กับเซสชันจำอุปกรณ์
   // ถ้าจำอุปกรณ์ไม่ถูกต้อง (พนักงานหาย / ปิดบัญชี / หมดอายุ) → ล้างเซสชันจำอุปกรณ์
+  // clearRememberedSession เป็นค่าคงที่ระดับโมดูล ไม่เปลี่ยนตลอดอายุแอป — ใส่ใน deps แล้ว ESLint
+  // (react-hooks/exhaustive-deps) ถือเป็น outer scope value และ strict build ล้ม จึงไม่ใส่ by design
   useLayoutEffect(() => {
     if (session?.employeeId) return; // login ผ่าน sessionStorage อยู่แล้ว
     if (!rememberedValid) {
@@ -80,6 +82,7 @@ function RoutedApplication() {
 
   // Effect รันหลังวาดหน้า — ซิงก์ sessionStorage ให้ useLoginSession (รวมถึงใน MockDataContext)
   // เพื่อให้ viewerId / สิทธิ์การเห็นข้อมูลคำนวณได้ถูกต้องหลัง listeners ของ session ผูกแล้ว
+  // setLoginSession ก็เป็นค่าคงที่ระดับโมดูลเช่นกัน — เหตุผลเดียวกับ effect ข้างบน
   useEffect(() => {
     if (session?.employeeId) return; // sessionStorage ล็อกอินอยู่แล้ว
     if (!rememberedValid) return;
@@ -129,15 +132,7 @@ function RoutedApplication() {
                 <Route path="exports/:exportId" element={<RequireAdmin><ExportDetail /></RequireAdmin>} />
               </>
             )}
-            <Route
-              path="settings"
-              element={
-                <PlaceholderPage
-                  title="ตั้งค่าระบบ"
-                  description="การตั้งค่าโปรไฟล์ผู้ใช้งาน การแจ้งเตือน และการเชื่อมต่อฐานข้อมูล"
-                />
-              }
-            />
+            <Route path="settings" element={<Settings />} />
             <Route path="about" element={<About />} />
             {/* Project Workspace อยู่ใน Layout ด้วย — เดิมอยู่นอก ทำให้ sidebar / Header / กระดิ่งหายเวลาเข้าโปรเจกต์ */}
             <Route path="projects/:projectId" element={<ProjectDetail />} />

@@ -414,3 +414,17 @@ CREATE TABLE IF NOT EXISTS boards (
   CONSTRAINT fk_boards_owner FOREIGN KEY (owner_id) REFERENCES users(userid) ON DELETE CASCADE,
   CONSTRAINT fk_boards_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- วันหยุดบริษัทที่ ADMIN เพิ่มเอง (routes/companyHolidays.js) — ปฏิทินบน Header · color = #RRGGBB หรือว่าง (สีเริ่มต้น)
+CREATE TABLE IF NOT EXISTS company_holidays (
+  id           INT UNSIGNED  NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  title        VARCHAR(200)  NOT NULL,
+  date         DATE          NOT NULL,
+  description  VARCHAR(2000) NULL,
+  color        CHAR(7)       NULL,
+  created_by   VARCHAR(20)   NULL,
+  created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   DATETIME      NULL,
+  UNIQUE KEY uq_company_holidays_date_title (date, title),
+  CONSTRAINT fk_company_holidays_created_by FOREIGN KEY (created_by) REFERENCES users(userid) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

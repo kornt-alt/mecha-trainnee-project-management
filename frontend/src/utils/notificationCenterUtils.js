@@ -1,4 +1,10 @@
 // Shared list filtering, pagination, and Thai date formatting for notification center pages.
+const thaiDateTimeFormatter = new Intl.DateTimeFormat('th-TH', {
+  dateStyle: 'medium',
+  timeStyle: 'short',
+  hour12: false,
+});
+
 export function filterAndPaginate(records, options = {}) {
   const {
     search = '',
@@ -32,11 +38,7 @@ export function filterAndPaginate(records, options = {}) {
 export function formatThaiDateTime(value) {
   const date = new Date(value);
   if (Number.isNaN(date.getTime())) return '—';
-  return new Intl.DateTimeFormat('th-TH', {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    hour12: false,
-  }).format(date);
+  return thaiDateTimeFormatter.format(date);
 }
 
 export function updateSearchParams(current, updates) {

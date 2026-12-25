@@ -19,11 +19,11 @@ const mysql = require('mysql2/promise');
 const env = require('../config/env');
 
 // ลำดับลบ: ลูกก่อนแม่ (ปิด FK check ระหว่างลบอยู่แล้ว แต่เรียงไว้ให้อ่านง่าย) · users ลบแยกเพราะเก็บบางคน
-const TABLES = ['boards', 'attachments', 'api_tokens', 'git_commit_links', 'project_repos', 'task_comments', 'project_costs', 'project_sections',
+const TABLES = ['company_holidays', 'boards', 'attachments', 'api_tokens', 'git_commit_links', 'project_repos', 'task_comments', 'project_costs', 'project_sections',
   'management_scopes', 'user_sections', 'notifications', 'activities', 'deliverables', 'task_labels', 'labels', 'task_checklist_items',
   'task_collaborators', 'tasks', 'project_members', 'projects', 'team_members', 'teams', 'logs', 'departments', 'divisions'];
 const AUTO_INCREMENT_TABLES = ['notifications', 'activities', 'deliverables', 'labels', 'task_checklist_items', 'tasks', 'projects', 'logs',
-  'management_scopes', 'task_comments', 'project_repos', 'api_tokens'];
+  'management_scopes', 'task_comments', 'project_repos', 'api_tokens', 'company_holidays'];
 const ALL_TABLES = [...TABLES, 'users'];
 
 const argValues = (name) => process.argv.flatMap((arg, i) => (arg === name && process.argv[i + 1] ? [process.argv[i + 1]] : []));

@@ -4,11 +4,12 @@
 //         การสร้าง (งาน / สิ่งส่งมอบ / ป้าย / ผู้ใช้) รอ server ตอบ → คืน Promise (ผู้เรียก await ได้ทั้งสองโหมด)
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react';
 import { CURRENT_USER, MOCK_ACTIVITIES, MOCK_DEPARTMENTS, MOCK_DELIVERABLES, MOCK_DIVISIONS, MOCK_EMPLOYEES, MOCK_TASKS, MOCK_PROJECTS_FALLBACK, MOCK_TEAMS, NOTIFICATIONS, applyTaskSync } from '../data/mockData';
+import { resolveChecklistGroups } from '../utils/checklistGroups';
 import { checklistProgressPercent } from '../utils/projectTrackingUtils';
 import { taskStatusLabel } from '../utils/labels';
 import { MOCK_PROJECT_COST_ITEMS } from '../data/mockProjectCosts';
-import { USER_ROLES, canManageProject, canSeeProject, peopleInView, projectRoleOf } from '../utils/access';
-import { useLoginSession } from '../utils/session';
+import { USER_ROLES, canManageProject, canSeeProject, peopleInView, projectPeopleIds, projectRoleOf } from '../utils/access';
+import { getLoginSession, useLoginSession } from '../utils/session';
 import { findCurrentEmployee, setCurrentEmployees } from '../data/employeeStore';
 import { isApiMode, DATA_SOURCE } from '../utils/dataSource';
 import { api } from '../utils/api';
@@ -35,6 +36,24 @@ const viewerOf = (state) => (state.viewerId ? state.employees.find((employee) =>
 const managesProject = (state, project) => canManageProject(project, viewerOf(state), accessContext(state));
 // ADMIN หรือ MANAGEMENT ในขอบเขต — ได้สิทธิ์เท่า Project Owner (ยกเว้นขั้นตอนปิดโปรเจกต์ที่เป็นหน้าที่ของ Owner / Lead ตัวจริง)
 const ownsByScope = (state, project) => ['ADMIN', 'MANAGEMENT'].includes(viewerOf(state)?.role) && managesProject(state, project);
+// ลบโปรเจกต์: Project Owner ตัวจริงหรือ ADMIN
+const canDeleteProjectBy = (viewer, project) => Boolean(viewer) && viewer.isActive !== false
+  && (viewer.role === 'ADMIN' || (Boolean(project?.managerId) && String(project.managerId) === String(viewer.id)));
+const canWriteDeliverables = (viewer, project, ctx) => Boolean(viewer && project) && viewer.isActive !== false
+  && (canManageProject(project, viewer, ctx) || projectPeopleIds(project).map(String).includes(String(viewer.id)));
+const denyDeliverableMutation = (state, project) => {
+  const viewer = viewerOf(state);
+  if (!viewer || viewer.isActive === false) return { error: 'ต้องเข้าสู่ระบบก่อนดำเนินการ' };
+  return canWriteDeliverables(viewer, project, accessContext(state)) ? null : { error: 'เฉพาะสมาชิกโปรเจกต์เท่านั้น' };
+};
+// ผู้ที่มีสิทธิ์จัดการโปรเจกต์ในโมดูลนี้ (ตรวจที่ชั้น mutation ทุกครั้ง ไม่พึ่ง UI) — guest / USER ถูกปฏิเสธเสมอ
+// คืน { error } เมื่อไม่ได้รับอนุญาต (ค่า error เป็นข้อความไทยตาม convention เดิม) หรือ null เมื่อผ่าน
+const denyProjectMutation = (state, project) => {
+  const viewer = viewerOf(state);
+  if (!viewer || viewer.isActive === false) return { error: 'ต้องเข้าสู่ระบบก่อนดำเนินการ' };
+  if (!managesProject(state, project)) return { error: 'คุณไม่มีสิทธิ์จัดการโปรเจกต์นี้' };
+  return null;
+};
 const taskStatuses = new Set(['not_started', 'in_progress', 'pending_review', 'completed']);
 const taskSizes = new Set(['small', 'medium', 'large']); // ขนาดงาน (ไม่มีค่า = medium) → แต้มภาระงาน
 const deliverableStatuses = new Set(['pending', 'in_progress', 'completed']);
@@ -100,6 +119,7 @@ export function MockDataProvider({ children }) {
   const [pendingUsersState, setPendingUsersState] = useState([]);
   const pendingUsersRef = useRef(pendingUsersState);
   const session = useLoginSession();
+  const notificationRecipientId = session?.employeeId;
   const [tasksState, setTasksState] = useState(() => seed(initialTasks()));
   const [deliverablesState, setDeliverablesState] = useState(() => seed(MOCK_DELIVERABLES.map((item) => ({ ...item }))));
   const [labelsState, setLabelsState] = useState([]);
@@ -195,6 +215,8 @@ export function MockDataProvider({ children }) {
     });
   }, [addNotification]);
   const markNotificationsRead = useCallback((employeeId) => {
+    const recipientId = getLoginSession()?.employeeId;
+    if (!recipientId || String(employeeId) !== String(recipientId)) return;
     const next = stateRef.current.notifications.map((item) => (
       String(item.employeeId) === String(employeeId) ? { ...item, unread: false } : item
     ));
@@ -206,7 +228,31 @@ export function MockDataProvider({ children }) {
     const previous = stateRef.current.projects;
     const proposed = typeof updater === 'function' ? updater(previous) : updater;
     if (!Array.isArray(proposed)) return;
+    const viewer = viewerOf(stateRef.current);
+    // ชั้น mutation ต้องตรวจสิทธิ์เอง: guest / USER ห้ามแก้ไขข้อมูลโปรเจกต์ทุกรูปแบบ (รวม bulk)
+    if (!viewer || viewer.isActive === false) return { error: 'ต้องเข้าสู่ระบบก่อนดำเนินการ' };
     const previousById = new Map(previous.map((project) => [projectKey(project.id), project]));
+    const nextById = new Map(proposed.map((project) => [projectKey(project.id), project]));
+        // ตรวจสิทธิ์ต่อโปรเจกต์ที่เพิ่ม/แก้ไข และบล็อกการลบที่ไม่มีสิทธิ์หรือผิดกฎ Policy B
+    for (const project of proposed) {
+      const old = previousById.get(projectKey(project.id));
+      if (!old) {
+        // สร้างโปรเจกต์: ทุกคนที่ login (กฎเดียวกับ POST /projects) — ผู้เยี่ยมชมถูกปฏิเสธข้างบนแล้ว
+      } else if (JSON.stringify(old) !== JSON.stringify(project)) {
+        const denied = denyProjectMutation(stateRef.current, old);
+        if (denied) return denied;
+      }
+    }
+    for (const project of previous) {
+      if (!nextById.has(projectKey(project.id))) {
+        // ลบโปรเจกต์: Project Owner ตัวจริงหรือ ADMIN (กฎเดียวกับ DELETE /projects/:id)
+        if (!canDeleteProjectBy(viewer, project)) return { error: 'เฉพาะ Project Owner หรือผู้ดูแลระบบที่ลบโปรเจกต์ได้' };
+        // Policy B: ยังมีงานหรือสิ่งที่ส่งมอบผูกอยู่ → ห้ามลบ (บังคับที่ชั้น mutation ไม่ใช่แค่ UI)
+        const hasTasks = stateRef.current.tasks.some((task) => projectKey(task.projectId) === projectKey(project.id));
+        const hasDeliverables = stateRef.current.deliverables.some((item) => projectKey(item.projectId) === projectKey(project.id));
+        if (hasTasks || hasDeliverables) return { error: 'ไม่สามารถลบโปรเจกต์ได้ เนื่องจากยังมีงานหรือสิ่งที่ส่งมอบผูกอยู่ — กรุณาจัดการข้อมูลที่เกี่ยวข้องก่อนลบโปรเจกต์' };
+      }
+    }
     const next = proposed.map((project) => {
       const old = previousById.get(projectKey(project.id));
       if (old?.closure?.status === 'closed' && project.status !== 'done') return { ...project, status: 'done' };
@@ -218,7 +264,6 @@ export function MockDataProvider({ children }) {
     stateRef.current.projects = next;
     setProjectsState(next);
 
-    const nextById = new Map(next.map((project) => [projectKey(project.id), project]));
     next.forEach((project) => {
       const old = previousById.get(projectKey(project.id));
       if (!old) {
@@ -240,6 +285,9 @@ export function MockDataProvider({ children }) {
   const updateProject = useCallback((projectId, patch, event) => {
     const current = stateRef.current.projects.find((project) => projectKey(project.id) === projectKey(projectId));
     if (!current) return null;
+    // ชั้น mutation ตรวจสิทธิ์ก่อนแก้ไข — guest / USER / MANAGEMENT นอกขอบเขตถูกปฏิเสธ
+    const denied = denyProjectMutation(stateRef.current, current);
+    if (denied) return denied;
     if (patch.managerId && !employeeExists(patch.managerId)) return null;
     if (patch.teamLeadId && !employeeExists(patch.teamLeadId)) return null;
     if (patch.teamMemberIds && patch.teamMemberIds.some((id) => !employeeExists(id))) return null;
@@ -317,7 +365,8 @@ export function MockDataProvider({ children }) {
     if (new Set((values.collaborators || []).map(String)).size !== (values.collaborators || []).length) return null;
     if ((values.startDate && !isValidDate(values.startDate)) || (values.startDate && values.dueDate < values.startDate)) return null;
     const checklist = Array.isArray(values.checklist) ? values.checklist : [];
-    if (checklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
+    const groupedChecklist = resolveChecklistGroups(values.checklistGroups, checklist);
+    if (!groupedChecklist || checklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
     // เจ้าของรายการต้องเป็นสมาชิก (หรือผู้กระทำเอง) — กฎเดียวกับ backend checklistDiff / taskRules.create
     if (checklist.some((item) => !checklistOwnerAllowed(item.ownerId || item.createdBy, projectMembers, stateRef.current.actorId))) return null;
     if ((values.labelIds || []).some((id) => !stateRef.current.labels.some((label) => String(label.id) === String(id)))) return null;
@@ -328,7 +377,7 @@ export function MockDataProvider({ children }) {
       status: values.status || 'not_started',
       progress: Number.isFinite(values.progress) ? values.progress : 0,
       collaborators: [...new Set((values.collaborators || []).map(String).filter((id) => String(id) !== String(values.assigneeId)))],
-      checklist, assignmentHistory: [], reviewHistory: [],
+      ...groupedChecklist, assignmentHistory: [], reviewHistory: [],
       // ประวัติสถานะ (ระบบบันทึกเอง) → statusDurations() ใน utils/executiveMetrics.js
       statusHistory: [{ status: values.status || 'not_started', at: now(), by: String(stateRef.current.actorId) }],
       createdBy: stateRef.current.actorId, createdAt: now(),
@@ -361,6 +410,16 @@ export function MockDataProvider({ children }) {
     // งานรอตรวจถูกล็อก — แก้ได้เฉพาะการอนุมัติ / ส่งกลับ / ถอน (รวมแบบที่ Owner / Team Lead ทำแทนผู้ตรวจ — เดิมลืมใส่ ลากอนุมัติบนบอร์ดจึงพัง)
     if (current.status === 'pending_review' && !['task_review_approved', 'task_review_approved_by_project_lead', 'task_changes_requested', 'task_review_withdrawn'].includes(eventType)) return null;
     const nextTask = { ...current, ...patch };
+    const changesGroups = Object.prototype.hasOwnProperty.call(patch, 'checklistGroups');
+    if (changesGroups || Object.prototype.hasOwnProperty.call(patch, 'checklist')) {
+      if (changesGroups && !Array.isArray(patch.checklistGroups)) return null;
+      const groupedChecklist = resolveChecklistGroups(
+        nextTask.checklistGroups, Array.isArray(nextTask.checklist) ? nextTask.checklist : [], current,
+      );
+      if (!groupedChecklist) return null;
+      Object.assign(nextTask, groupedChecklist);
+    }
+
     let checklistStatusEvent = null;
     if (!Object.prototype.hasOwnProperty.call(patch, 'status')) {
       const currentProgress = checklistProgressPercent(current.checklist);
@@ -401,6 +460,7 @@ export function MockDataProvider({ children }) {
     const previousChecklist = new Map((current.checklist || []).map((item) => [String(item.id), item]));
     const nextChecklist = Array.isArray(nextTask.checklist) ? nextTask.checklist : [];
     const isOwner = String(stateRef.current.actorId) === String(project.managerId) || ownsByScope(stateRef.current, project);
+    if (changesGroups && (!isOwner || current.status === 'completed')) return null;
     if (nextChecklist.some((item) => !String(item.title || '').trim() || !employeeExists(item.createdBy) || !employeeExists(item.ownerId || item.createdBy))) return null;
     for (const previousItem of current.checklist || []) {
       const nextItem = nextChecklist.find((item) => String(item.id) === String(previousItem.id));
@@ -420,7 +480,7 @@ export function MockDataProvider({ children }) {
     const isProjectParticipant = projectMembers.has(actor) || isProjectOwner || actor === String(current.assigneeId)
       || actor === String(current.reviewerId) || (current.collaborators || []).some((id) => String(id) === actor);
     const checklistEvent = eventType.startsWith('checklist_');
-    if (checklistEvent && (!isProjectParticipant || Object.keys(patch).some((key) => key !== 'checklist'))) return null;
+    if (checklistEvent && (!isProjectParticipant || Object.keys(patch).some((key) => key !== 'checklist' && key !== 'checklistGroups'))) return null;
     if (eventType === 'workspace_task_details_updated'
       && (['pending_review', 'completed'].includes(current.status)
         || (!isProjectOwner && !isTeamLeader && actor !== String(current.assigneeId)))) return null;
@@ -542,6 +602,9 @@ export function MockDataProvider({ children }) {
       || (values.dueDate && !isValidDate(values.dueDate))
       || !deliverableStatuses.has(values.status || 'pending')
       || (values.attachments || []).some((item) => !validAttachment(item))) return null;
+    // ชั้น mutation: ผู้เยี่ยมชม / คนนอกโปรเจกต์ห้ามสร้างสิ่งที่ส่งมอบ
+    const denied = denyDeliverableMutation(stateRef.current, project);
+    if (denied) return denied;
     const deliverable = { ...values, id: `deliverable-${++sequenceRef.current}`, status: values.status || 'pending', createdAt: now() };
     stateRef.current.deliverables = [deliverable, ...stateRef.current.deliverables];
     setDeliverablesState(stateRef.current.deliverables);
@@ -553,6 +616,11 @@ export function MockDataProvider({ children }) {
   const updateDeliverable = useCallback((deliverableId, patch, event) => {
     const current = stateRef.current.deliverables.find((item) => String(item.id) === String(deliverableId));
     if (!current) return null;
+    const currentProject = stateRef.current.projects.find((item) => projectKey(item.id) === projectKey(current.projectId));
+    // ชั้น mutation: ต้องมีโปรเจกต์แม่ที่ระบุได้ และต้องมีสิทธิ์ — ถ้าไม่พบโปรเจกต์ → ปฏิเสธ (fail safe)
+    if (!currentProject) return { error: 'ไม่พบโปรเจกต์ของสิ่งที่ส่งมอบนี้' };
+    const denied = denyDeliverableMutation(stateRef.current, currentProject);
+    if (denied) return denied;
     const nextStatus = patch.status || current.status;
     const responsibleId = Object.prototype.hasOwnProperty.call(patch, 'responsibleId') ? patch.responsibleId : current.responsibleId;
     const relatedTaskId = Object.prototype.hasOwnProperty.call(patch, 'relatedTaskId') ? patch.relatedTaskId : current.relatedTaskId;
@@ -575,6 +643,11 @@ export function MockDataProvider({ children }) {
   const deleteDeliverable = useCallback((deliverableId) => {
     const current = stateRef.current.deliverables.find((item) => String(item.id) === String(deliverableId));
     if (!current) return false;
+    const currentProject = stateRef.current.projects.find((item) => projectKey(item.id) === projectKey(current.projectId));
+    // ชั้น mutation: ต้องมีโปรเจกต์แม่ที่ระบุได้ และต้องมีสิทธิ์ — ถ้าไม่พบโปรเจกต์ → ปฏิเสธ (fail safe)
+    if (!currentProject) return { error: 'ไม่พบโปรเจกต์ของสิ่งที่ส่งมอบนี้' };
+    const denied = denyDeliverableMutation(stateRef.current, currentProject);
+    if (denied) return denied;
     const next = stateRef.current.deliverables.filter((item) => String(item.id) !== String(deliverableId));
     stateRef.current.deliverables = next;
     setDeliverablesState(next);
@@ -676,7 +749,9 @@ export function MockDataProvider({ children }) {
     if (!sectionIds.length) return 'เลือกสังกัดอย่างน้อย 1 Section';
     if (sectionIds.some((id) => !stateRef.current.sections.some((section) => section.id === id))) return 'ไม่พบ Section ที่เลือก';
     if (values.departmentId && !sectionIds.includes(String(values.departmentId))) return 'Section หลักต้องอยู่ในสังกัดที่เลือก';
-    if ((values.teamIds || []).some((id) => !stateRef.current.teams.some((team) => String(team.id) === String(id)))) return 'ไม่พบทีมที่เลือก';
+    const selectedTeams = (values.teamIds || []).map((id) => stateRef.current.teams.find((team) => String(team.id) === String(id)));
+    if (selectedTeams.some((team) => !team)) return 'ไม่พบทีมที่เลือก';
+    if (selectedTeams.some((team) => !sectionIds.includes(String(team.sectionId)))) return 'Section ของทีมที่เลือกต้องอยู่ในสังกัดที่เลือก';
     if (values.role === 'MANAGEMENT') {
       const scope = values.scope || {};
       if (!(scope.divisionIds || []).length && !(scope.sectionIds || []).length) return 'Management ต้องเลือกขอบเขตที่เห็นอย่างน้อย 1 Division หรือ Section';
@@ -849,9 +924,11 @@ export function MockDataProvider({ children }) {
       projectCosts: projectCostsState.filter(seen),
       taskWork: Object.fromEntries(Object.entries(taskWorkState).filter(([taskId]) => taskIds.has(String(taskId)))),
       // แจ้งเตือนที่ผูกโปรเจกต์ที่มองไม่เห็นแล้ว (เช่น ถูกนำออกจากทีม) ไม่แสดง
-      notifications: notificationsState.filter((item) => item.projectId == null || seen(item)),
+      notifications: notificationRecipientId ? notificationsState.filter((item) => (
+        String(item.employeeId) === String(notificationRecipientId) && (item.projectId == null || seen(item))
+      )) : [],
     };
-  }, [visibleProjects, tasksState, deliverablesState, activityState, projectCostsState, taskWorkState, notificationsState]);
+  }, [visibleProjects, tasksState, deliverablesState, activityState, projectCostsState, taskWorkState, notificationsState, notificationRecipientId]);
   const peopleInViewList = useMemo(() => {
     const viewer = viewerId ? employeesState.find((employee) => String(employee.id) === String(viewerId)) || null : null;
     return peopleInView(viewer, { employees: employeesState, org }, visibleProjects);
@@ -865,6 +942,11 @@ export function MockDataProvider({ children }) {
       ownsByScope: (project) => ['ADMIN', 'MANAGEMENT'].includes(viewer?.role) && canManageProject(project, viewer, ctx),
       roleIn: (project) => projectRoleOf(project, viewer, ctx),
       isAdmin: viewer?.role === 'ADMIN' && viewer?.isActive !== false,
+      // สร้างโปรเจกต์ได้: ทุกคนที่ login (กฎเดียวกับ backend)
+      canCreateProject: Boolean(viewer) && viewer.isActive !== false,
+      canDeleteProject: (project) => canDeleteProjectBy(viewer, project),
+      // สิ่งส่งมอบ: สมาชิกโปรเจกต์ / Owner / Lead / ผู้จัดการในขอบเขต (= assertDeliverableWriter ฝั่ง backend)
+      canEditDeliverables: (project) => canWriteDeliverables(viewer, project, ctx),
     };
   }, [employeesState, org, viewerId]);
 
@@ -985,7 +1067,7 @@ export function MockDataProvider({ children }) {
       },
       deleteDeliverable: (deliverableId) => {
         const result = deleteDeliverable(deliverableId);
-        if (result) send('deleteDeliverable', () => ({ method: 'del', url: `/deliverables/${deliverableId}` }));
+        if (ok(result)) send('deleteDeliverable', () => ({ method: 'del', url: `/deliverables/${deliverableId}` }));
         return result;
       },
       updateLabel: (labelId, patch) => {

@@ -8,7 +8,8 @@
 //   (เลิกเก็บชั่วโมงทำงานจริงแล้ว — ผู้ใช้ไม่ต้องกรอก ระยะเวลาแต่ละสถานะได้ข้อมูลที่ผู้บริหารใช้มากกว่า)
 //   pendingDecisions   — รายการที่รอผู้บริหาร / หัวหน้าตัดสินใจ
 
-const localISO = (date) => `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')}`;
+import { today as localToday } from './localDate';
+
 const dayNumber = (iso) => Date.parse(`${iso}T00:00:00Z`) / 86400000;
 
 // ระยะเวลาแต่ละสถานะ — statusHistory = [{ status, at }] เรียงตามเวลา (MockDataContext เติมให้ทุกครั้งที่สถานะเปลี่ยน)
@@ -63,7 +64,7 @@ export const HEALTH_ORDER = { late: 0, at_risk: 1, on_track: 2, done: 3 };
 // สุขภาพโปรเจกต์ — ใช้ % งานเสร็จ (นับงาน completed) เทียบ % เวลาที่ผ่านไปของโปรเจกต์
 //   late    : เลยวันส่งแล้วยังไม่ปิด · หรือมีงานความสำคัญสูง/เร่งด่วนเลยกำหนด
 //   at_risk : งานตามหลังเวลาเกิน 15 จุด · มีงานเลยกำหนด · มีงานติดปัญหา · ใช้งบเกิน 90%
-export function projectHealth(project, tasks = [], { today = localISO(new Date()), costs = [] } = {}) {
+export function projectHealth(project, tasks = [], { today = localToday(), costs = [] } = {}) {
   if (!project) return { level: 'on_track', reasons: [] };
   if (['done', 'cancelled'].includes(project.status)) return { level: 'done', reasons: [] };
   const open = tasks.filter((task) => task.status !== 'completed');
@@ -109,4 +110,99 @@ export function pendingDecisions(projects = [], tasks = [], { now = new Date(), 
     detail: `รอตรวจเกิน ${staleDays} วัน · ${projectName(task.projectId)}`, since: task.reviewSubmittedAt,
   }));
   return items;
+}
+
+const isFilterActive = (value) => Boolean(value) && value !== 'all';
+
+const matchesDateRange = (itemStart, itemEnd, startDate, endDate) => {
+  if (!startDate && !endDate) return true;
+  if (!itemStart && !itemEnd) return false;
+  const effectiveStart = itemStart || itemEnd;
+  const effectiveEnd = itemEnd || itemStart;
+  if (startDate && effectiveEnd < startDate) return false;
+  if (endDate && effectiveStart > endDate) return false;
+  return true;
+};
+
+// กรองโปรเจกต์และงานตามช่วงวันที่ แผนก และโปรเจกต์สำหรับหน้ารายงาน
+export function filterReportData({
+  projects = [],
+  tasks = [],
+  employees = [],
+  startDate = '',
+  endDate = '',
+  departmentId = '',
+  projectId = '',
+} = {}) {
+  const hasProjectFilter = isFilterActive(projectId);
+  const hasDeptFilter = isFilterActive(departmentId);
+  const deptKey = String(departmentId);
+
+  const deptEmployeeIds = hasDeptFilter
+    ? new Set(
+      employees
+        .filter((emp) => String(emp.departmentId ?? emp.department ?? '') === deptKey)
+        .map((emp) => String(emp.id)),
+    )
+    : null;
+
+  const filteredProjects = projects.filter((project) => {
+    if (hasProjectFilter && String(project.id) !== String(projectId)) return false;
+
+    if (hasDeptFilter) {
+      const projectDept = String(project.departmentId ?? project.department ?? '');
+      const ownerInDept = deptEmployeeIds.has(String(project.managerId ?? ''))
+        || deptEmployeeIds.has(String(project.teamLeadId ?? ''));
+      const assigneeInDept = tasks.some(
+        (task) => String(task.projectId) === String(project.id)
+          && deptEmployeeIds.has(String(task.assigneeId ?? '')),
+      );
+      if (projectDept !== deptKey && !ownerInDept && !assigneeInDept) return false;
+    }
+
+    return matchesDateRange(project.startDate || '', project.dueDate || '', startDate, endDate);
+  });
+
+  const allowedProjectIds = new Set(filteredProjects.map((project) => String(project.id)));
+
+  const filteredTasks = tasks.filter((task) => {
+    if (!allowedProjectIds.has(String(task.projectId))) return false;
+    if (hasDeptFilter && deptEmployeeIds.size > 0 && task.assigneeId != null && !deptEmployeeIds.has(String(task.assigneeId))) {
+      const parent = filteredProjects.find((p) => String(p.id) === String(task.projectId));
+      const parentDept = String(parent?.departmentId ?? parent?.department ?? '');
+      if (parentDept !== deptKey) return false;
+    }
+    const taskDate = task.dueDate || (task.createdAt ? String(task.createdAt).slice(0, 10) : '');
+    return matchesDateRange(taskDate, taskDate, startDate, endDate);
+  });
+
+  return { projects: filteredProjects, tasks: filteredTasks };
+}
+
+const escapeCsvCell = (value) => {
+  if (value === null || value === undefined) return '';
+  const str = String(value);
+  if (/[",\r\n]/.test(str)) {
+    return `"${str.replace(/"/g, '""')}"`;
+  }
+  return str;
+};
+
+const DEFAULT_REPORT_CSV_COLUMNS = [
+  { label: 'โปรเจกต์', value: (row) => row.project?.name || '' },
+  { label: 'เจ้าของ', value: (row) => row.owner || '' },
+  { label: 'สถานะ', value: (row) => row.project?.status || '' },
+  { label: 'สุขภาพ', value: (row) => row.health?.level || '' },
+  { label: 'งานเสร็จ', value: (row) => row.done ?? 0 },
+  { label: 'งานทั้งหมด', value: (row) => row.total ?? 0 },
+  { label: 'ความคืบหน้า (%)', value: (row) => row.percent ?? 0 },
+  { label: 'งบประมาณ', value: (row) => row.spend?.budget ?? 0 },
+  { label: 'ใช้ไปแล้ว', value: (row) => row.spend?.spent ?? 0 },
+];
+
+// สร้างไฟล์ CSV พร้อม UTF-8 BOM สำหรับเปิดใน Excel ภาษาไทยได้ทันที
+export function buildReportCsv(rows = [], columns = DEFAULT_REPORT_CSV_COLUMNS) {
+  const header = columns.map((col) => escapeCsvCell(col.label)).join(',');
+  const lines = rows.map((row) => columns.map((col) => escapeCsvCell(col.value(row))).join(','));
+  return `\uFEFF${[header, ...lines].join('\r\n')}`;
 }

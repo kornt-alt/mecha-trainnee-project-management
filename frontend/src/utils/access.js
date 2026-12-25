@@ -89,7 +89,7 @@ export function projectRoleOf(project, viewer, ctx) {
 // คนที่ผู้ชมเห็นภาระงาน (หน้า Workload / กล่องหน้าหลัก / หน้ารายงาน)
 //   ADMIN = ทุกคน · MANAGEMENT = คนที่สังกัด Section ในขอบเขต + คนในโปรเจกต์ที่เห็น · USER = คนในโปรเจกต์ที่เห็น (รวมตัวเอง)
 export function peopleInView(viewer, ctx, visibleProjects) {
-  const employees = ctx.employees || [];
+  const employees = (ctx.employees || []).filter(isActive);
   if (viewer?.role === 'ADMIN' && isActive(viewer)) return employees;
   const ids = new Set(viewer ? [String(viewer.id)] : []);
   (visibleProjects || []).forEach((project) => projectPeopleIds(project).forEach((id) => ids.add(id)));

@@ -19,7 +19,7 @@ function RoleBadge({ role }) {
 const toggle = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
 
 // ต้นไม้สังกัด: Division → Section (ติ๊กเป็นสมาชิก) → Team (ติ๊กเป็นสมาชิกทีม)
-function MembershipTree({ org, sectionIds, teamIds, onChange }) {
+export function MembershipTree({ org, sectionIds, teamIds, onChange }) {
   return (
     <div className="user-org-tree" role="group" aria-label="สังกัด">
       {org.divisions.map((division) => (
@@ -33,7 +33,13 @@ function MembershipTree({ org, sectionIds, teamIds, onChange }) {
                   id={`user-section-${section.id}`}
                   label={section.name}
                   checked={sectionIds.includes(section.id)}
-                  onChange={() => onChange({ sectionIds: toggle(sectionIds, section.id), teamIds })}
+                  onChange={() => {
+                    const isSelected = sectionIds.includes(section.id);
+                    onChange({
+                      sectionIds: toggle(sectionIds, section.id),
+                      teamIds: isSelected ? teamIds.filter((teamId) => !teams.some((team) => String(team.id) === String(teamId))) : teamIds,
+                    });
+                  }}
                 />
                 {teams.length > 0 && (
                   <div className="user-org-teams">
@@ -111,7 +117,7 @@ function UserFormModal({ user, approving = false, onClose }) {
     position: user?.position || '',
     email: user?.email || '',
     role: user?.role || 'USER',
-    sectionIds: user ? orgOf(user, { ...org, teams: [] }).sectionIds : [],
+    sectionIds: user ? orgOf(user, org).sectionIds : [],
     departmentId: user?.departmentId || '',
     teamIds: user ? org.teams.filter((team) => (team.memberEmployeeIds || []).map(String).includes(String(user.id))).map((team) => String(team.id)) : [],
     scope: user?.scope || EMPTY_SCOPE,

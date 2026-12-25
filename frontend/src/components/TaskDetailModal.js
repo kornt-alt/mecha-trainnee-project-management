@@ -7,10 +7,13 @@ import { currentEmployees } from '../data/employeeStore';
 import { useMockData } from '../context/MockDataContext';
 import { TaskBlockedBadge, TaskPriorityBadge, TaskStatusBadge, workspaceLabelColor as getWorkspaceLabelColor } from './TaskBadges';
 import { Plus, Trash2 } from './common/Icons';
+import { isApiMode } from '../utils/dataSource';
+import { ChecklistGroups, ChecklistOrderButtons, moveToChecklistGroup, swapChecklistEntries } from './project-detail/ChecklistGroups';
 import { checklistProgressPercent } from '../utils/projectTrackingUtils';
 import { formatDuration, statusDurations } from '../utils/executiveMetrics';
 import { taskSizeLabel, taskStatusLabel } from '../utils/labels';
 import { attachmentService } from '../utils/attachmentService';
+import { formatDateDisplay, useEmployeeDateFormat } from '../utils/datePreferences';
 
 const employee = (id) => currentEmployees().find((item) => String(item.id) === String(id));
 const checklistDate = (value) => {
@@ -29,13 +32,14 @@ export default function TaskDetailModal({
   onAddComment,
   actorId: workspaceActorId,
 }) {
+  const [dateFormat] = useEmployeeDateFormat();
   const {
     projects, tasks, labels, activity, actorId: contextActorId, updateTask, deleteTask,
     access,
   } = useMockData();
   const actorId = workspaceActorId ?? contextActorId;
-  const [checklistTitle, setChecklistTitle] = useState('');
   const [notice, setNotice] = useState(''); // แจ้งผลหลังกดเริ่มงาน / ส่งตรวจ (ไม่มีแผงยืนยันแล้ว)
+  const [checklistTitle, setChecklistTitle] = useState('');
   const [editingChecklistId, setEditingChecklistId] = useState(null);
   const [editingChecklistTitle, setEditingChecklistTitle] = useState('');
   const [editingChecklistOwner, setEditingChecklistOwner] = useState('');
@@ -158,22 +162,20 @@ export default function TaskDetailModal({
     return result;
   };
 
-  const addChecklistItem = (event) => {
-    event.preventDefault();
-    const title = checklistTitle.trim();
-    const canParticipate = isOwner || String(actorId) === String(task.assigneeId)
+  const canParticipate = isOwner || String(actorId) === String(task.assigneeId)
       || (task.collaborators || []).some((id) => String(id) === String(actorId))
       || String(actorId) === String(task.reviewerId)
       || (project?.teamMemberIds || []).some((id) => String(id) === String(actorId));
-    if (!title || isReviewLocked || !canParticipate) return;
+  const addChecklistItem = (title, groupId) => {
+    if (!title || isTaskLocked || !canParticipate) return false;
     const item = {
-      id: `check-${Date.now()}`, title, completed: false,
+      id: `check-${Date.now()}-${Math.random().toString(36).slice(2)}`, title, completed: false,
       createdBy: actorId, ownerId: actorId, createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
     };
-    const result = update({ checklist: [...(task.checklist || []), item] }, {
+    const result = update({ checklist: [...(task.checklist || []), moveToChecklistGroup(item, checklistGroups.some(({ id }) => id === groupId) ? groupId : '')] }, {
       type: 'checklist_created', description: `เพิ่มรายการตรวจสอบ “${title}” ในงาน “${task.title}”`,
     });
-    if (result) setChecklistTitle('');
+    return result;
   };
 
   const toggleChecklistItem = (item) => {
@@ -333,6 +335,14 @@ export default function TaskDetailModal({
   }[confirmAction];
 
   const checklistItems = Array.isArray(task.checklist) ? task.checklist : [];
+  const checklistGroups = task.checklistGroups || [];
+  // กลุ่มเช็กลิสต์ / ลำดับรายการยังไม่มีที่เก็บใน backend — โหมด api ซ่อน (ไม่งั้นหายหลังโหลดใหม่)
+  const canManageGroups = !isApiMode && isOwner && !isTaskLocked;
+  const saveGroups = (groups, items) => update({ checklistGroups: groups, ...(items ? { checklist: items } : {}) }, {
+    type: 'checklist_groups_updated', description: 'แก้ไขกลุ่มเช็กลิสต์',
+  });
+  const canManageChecklistItem = (item) => Boolean(item) && !isTaskLocked
+    && (isOwner || String(item.ownerId || item.createdBy) === String(actorId));
   const checklistDone = checklistItems.filter((item) => item.completed).length;
   const checklistPercent = checklistProgressPercent(checklistItems);
   const workComments = workEntries.comments || [];
@@ -407,22 +417,37 @@ export default function TaskDetailModal({
     <section className="workspace-task-work-panel workspace-task-compact-checklist" aria-labelledby="workspace-task-checklist-heading">
       <div className="workspace-task-work-panel-heading"><h2 id="workspace-task-checklist-heading">เช็กลิสต์</h2><span>{checklistDone}/{checklistItems.length}</span></div>
       <div className="workspace-task-work-progress"><span style={{ width: `${checklistPercent}%` }} /></div>
-      {checklistItems.length === 0 ? <p className="workspace-task-work-empty">ยังไม่มีรายการเช็กลิสต์ เพิ่มรายการแรกด้านล่าง</p> : (
+      {checklistItems.length === 0 && !checklistGroups.length && <p className="workspace-task-work-empty">ยังไม่มีรายการเช็กลิสต์ เพิ่มรายการแรกด้านล่าง</p>}
+      <ChecklistGroups groups={checklistGroups} items={checklistItems} onAdd={!isTaskLocked && canParticipate ? addChecklistItem : undefined}
+        onCreate={canManageGroups ? (group) => saveGroups([...checklistGroups, group], checklistGroups.length ? undefined
+          : checklistItems.map((item) => item.groupId ? item : moveToChecklistGroup(item, group.id))) : undefined}
+        onRename={canManageGroups ? (id, title) => saveGroups(checklistGroups.map((group) => group.id === id ? { ...group, title } : group)) : undefined}
+        onReorder={canManageGroups ? (group, neighbor) => saveGroups(swapChecklistEntries(checklistGroups, group, neighbor)) : undefined}
+        onDelete={canManageGroups ? (id) => saveGroups(checklistGroups.filter((group) => group.id !== id)) : undefined}
+        renderItems={(entries) => (
         <ul className="workspace-checklist">
-          {checklistItems.map((item) => {
-            const canEditItem = !isTaskLocked && (isOwner || String(item.ownerId || item.createdBy) === String(actorId));
+          {entries.map((item, index) => {
+            const canEditItem = canManageChecklistItem(item);
+            const previous = entries[index - 1];
+            const next = entries[index + 1];
             return <li key={item.id}>
               {editingChecklistId === item.id
                 ? <Form onSubmit={(event) => { event.preventDefault(); saveChecklistItem(item); }} className="workspace-checklist-edit"><Form.Control autoFocus aria-label={`แก้ไขรายการ ${item.title}`} value={editingChecklistTitle} onChange={(event) => setEditingChecklistTitle(event.target.value)} /><Form.Select size="sm" aria-label={`เจ้าของรายการ ${item.title}`} value={editingChecklistOwner} onChange={(event) => setEditingChecklistOwner(event.target.value)}>{!projectMembers.some((person) => String(person.id) === editingChecklistOwner) && <option value={editingChecklistOwner}>{employee(editingChecklistOwner)?.name || editingChecklistOwner}</option>}{projectMembers.map((person) => <option key={person.id} value={person.id}>{person.name}</option>)}</Form.Select><Button size="sm" type="submit" disabled={!editingChecklistTitle.trim()}>บันทึก</Button><Button size="sm" type="button" variant="outline-secondary" onClick={() => setEditingChecklistId(null)}>ยกเลิก</Button></Form>
-                : <Form.Check type="checkbox" label={item.title} checked={Boolean(item.completed)} disabled={!canEditItem} onChange={() => toggleChecklistItem(item)} />}
+                : <Form.Check id={`workspace-check-${task.id}-${item.id}`} type="checkbox" label={item.title} checked={Boolean(item.completed)} disabled={!canEditItem} onChange={() => toggleChecklistItem(item)} />}
               {editingChecklistId !== item.id && String(item.ownerId || item.createdBy) !== String(actorId) && <span className="workspace-checklist-tag" data-testid="checklist-tag">{employee(item.ownerId || item.createdBy)?.name || 'สมาชิกอื่น'}</span>}
               <small>{canEditItem ? (isOwner ? 'Project Owner' : 'รายการของคุณ') : `เป็นของ ${employee(item.ownerId || item.createdBy)?.name || 'สมาชิกอื่น'}`}{item.completedAt && ` · เสร็จ ${checklistDate(item.completedAt)}`}</small>
-              {canEditItem && editingChecklistId !== item.id && <span className="workspace-checklist-actions"><Button size="sm" variant="link" onClick={() => startEditChecklist(item)}>แก้ไข</Button><Button size="sm" variant="link" className="text-danger" onClick={() => { setPendingChecklistDelete(item.id); setConfirmAction('delete_checklist'); }}>ลบ</Button></span>}
+              {canEditItem && editingChecklistId !== item.id && <span className="workspace-checklist-actions">{!isApiMode && <ChecklistOrderButtons label={item.title}
+                previous={canManageChecklistItem(previous) ? previous : undefined} next={canManageChecklistItem(next) ? next : undefined}
+                onMove={(neighbor) => update({ checklist: swapChecklistEntries(checklistItems, item, neighbor) },
+                  { type: 'checklist_updated', description: `จัดลำดับรายการ “${item.title}”` })} />}<Button size="sm" variant="link" onClick={() => startEditChecklist(item)}>แก้ไข</Button><Button size="sm" variant="link" className="text-danger" onClick={() => { setPendingChecklistDelete(item.id); setConfirmAction('delete_checklist'); }}>ลบ</Button></span>}
             </li>;
           })}
         </ul>
-      )}
-      {!isTaskLocked && (isOwner || String(actorId) === String(task.assigneeId) || (task.collaborators || []).some((id) => String(id) === String(actorId)) || String(actorId) === String(task.reviewerId) || (project?.teamMemberIds || []).some((id) => String(id) === String(actorId))) && <Form onSubmit={addChecklistItem} className="workspace-inline-form"><Form.Control aria-label="เพิ่มรายการ Checklist" value={checklistTitle} onChange={(event) => setChecklistTitle(event.target.value)} placeholder="เพิ่มรายการย่อย..." /><Button type="submit" aria-label="เพิ่ม Checklist"><Plus size={16} /> เพิ่ม</Button></Form>}
+      )} />
+      {!checklistGroups.length && !isTaskLocked && canParticipate && <Form className="workspace-inline-form" onSubmit={(event) => {
+        event.preventDefault();
+        if (addChecklistItem(checklistTitle.trim())) setChecklistTitle('');
+      }}><Form.Control aria-label="เพิ่มรายการ Checklist" value={checklistTitle} onChange={(event) => setChecklistTitle(event.target.value)} placeholder="เพิ่มรายการย่อย..." /><Button type="submit" aria-label="เพิ่ม Checklist"><Plus size={16} /> เพิ่ม</Button></Form>}
       <p className="workspace-muted-copy">{isTaskLocked ? 'เช็กลิสต์ถูกล็อก' : `ติ๊กข้อแรกแล้วงานเริ่มเอง · ครบแล้วกด “${isSelfReview ? 'ทำเสร็จ' : 'ส่งตรวจ'}”`}</p>
     </section>
   );
@@ -440,7 +465,7 @@ export default function TaskDetailModal({
         <dt>ผู้รับผิดชอบหลัก</dt><dd>{assignee && <span className="project-detail-avatar" data-person-id={assignee.id} aria-hidden="true">{initialsOf(assignee.id)}</span>}{assignee?.name || 'ไม่ระบุ'}{assignee?.isActive === false && <span className="inactive-person-badge">ปิดบัญชี</span>}</dd>
         <dt>ผู้ร่วมงาน</dt><dd>{(task.collaborators || []).map((id) => employee(id)?.name).filter(Boolean).join(', ') || 'ไม่มี'}</dd>
         <dt>ผู้ตรวจ (Reviewer)</dt><dd>{isSelfReview ? 'ตรวจเอง' : reviewer?.name || 'ยังไม่ได้กำหนด'}</dd>
-        <dt>กำหนด</dt><dd>{task.startDate || '—'}{task.dueDate ? ` – ${task.dueDate}` : ''}</dd>
+        <dt>กำหนด</dt><dd>{task.startDate ? formatDateDisplay(task.startDate, dateFormat) : '—'}{task.dueDate ? ` – ${formatDateDisplay(task.dueDate, dateFormat)}` : ''}</dd>
         <dt>ขนาดงาน</dt><dd>{taskSizeLabel(task.size)}</dd>
         {task.priority && <><dt>ความสำคัญ</dt><dd><TaskPriorityBadge priority={task.priority} workspaceMode /></dd></>}
       </dl>
