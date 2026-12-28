@@ -1,7 +1,7 @@
 // backend/services/taskFlow.js — ลำดับมาตรฐานของการเขียนงานใน transaction (ใช้ทั้ง routes/tasks.js และ routes/projects.js)
 //
 //   loadContext: ล็อกงาน → เช็กว่าผู้ใช้เห็นโปรเจกต์ (ไม่เห็น = 404) → สร้าง ctx ให้ services/taskRules.js
-//   commit:      เขียนคอลัมน์ → ผู้ร่วมงาน / ป้าย / เช็กลิสต์ → activity → แจ้งเตือน → reset การขอปิดโปรเจกต์
+//   commit:      เขียนคอลัมน์ → ผู้ร่วมงาน / ป้าย / เช็กลิสต์ → activity → แจ้งเตือน (เว็บ + คิว Telegram) → reset การขอปิดโปรเจกต์
 //   syncProjectStatus: หลังงานเปลี่ยน → สถานะโปรเจกต์ วางแผน ↔ กำลังดำเนินการ ตามงาน (projectRules.autoProjectStatus)
 //   readTask:    อ่านงานตัวเต็ม (shape เดียวกับ GET) ส่งกลับให้หน้าเว็บแทนใน state ได้ทันที
 'use strict';
@@ -10,6 +10,7 @@ const tasks = require('../db/tasks');
 const projects = require('../db/projects');
 const activity = require('../db/activity');
 const attachmentsDb = require('../db/attachments');
+const telegram = require('./telegramEvents');
 const { AppError } = require('../middleware/errorHandler');
 const { roleIn, memberSet } = require('./permissions');
 const { view, groupChecklist } = require('./tasks');
@@ -56,14 +57,17 @@ const commit = async (conn, user, { taskId, projectId, title }, out, { resetClos
   for (const event of out.events || []) {
     await activity.record(conn, { projectId, taskId, actorId: user.userid, ...event });
   }
+  const recipients = [];
   if ((out.notifications || []).length) {
     const actorName = await activity.nameOf(conn, user.userid);
     for (const n of out.notifications) {
       // ไม่แจ้งตัวผู้กระทำเอง (เหมือน notifyTaskPerson) ยกเว้นแจ้งเปลี่ยนผู้รับผิดชอบที่แจ้งทั้งสองฝั่งเสมอ
       if (!n.userid || (!n.force && String(n.userid) === String(user.userid))) continue;
       await activity.notify(conn, { userid: n.userid, title: n.title, message: `“${title}” · โดย ${actorName}`, projectId, taskId });
+      recipients.push(String(n.userid));
     }
   }
+  await telegram.taskEvents(conn, user, { taskId, events: out.events, recipients });
   if (resetClosure) await activity.resetClosureIfPending(conn, projectId, user.userid);
   return inserted;
 };

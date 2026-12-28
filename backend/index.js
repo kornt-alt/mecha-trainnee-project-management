@@ -40,6 +40,10 @@ app.use(`${API}/attachments`, require('./routes/attachments')); // ไฟล์�
 app.use(`${API}/boards`, require('./routes/boards')); // บอร์ด Post-it
 app.use(`${API}/company-holidays`, require('./routes/companyHolidays')); // วันหยุดบริษัทที่ ADMIN เพิ่ม
 app.use(`${API}/company-calendar`, require('./routes/companyCalendar')); // ปฏิทิน Minebea (proxy)
+app.use(`${API}/telegram`, require('./middleware/telegramReady').telegramReady); // ยังไม่ตั้งกุญแจ = 503
+app.use(`${API}/telegram`, require('./routes/telegram')); // Bot ส่วนตัวของพนักงาน
+app.use(`${API}/telegram`, require('./routes/telegramCentralRouting').createCentralTelegramRoutingRouter()); // ปลายทาง / เส้นทาง / ประวัติ (ADMIN)
+app.use(`${API}/telegram/central-bot`, require('./routes/telegramCentralBot').createTelegramCentralBotRouter()); // Bot กลาง (ADMIN)
 app.use(API, require('./routes/workspace')); // /deliverables, /activities, /costs (เส้นรวม) + แก้ / ลบสิ่งส่งมอบ
 app.use(API, require('./routes/reference')); // /employees, /departments, /teams
 

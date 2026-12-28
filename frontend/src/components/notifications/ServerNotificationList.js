@@ -8,6 +8,7 @@ import { Button, Card, Form } from 'react-bootstrap';
 import { Link } from 'react-router-dom';
 import { useMockData } from '../../context/MockDataContext';
 import { formatThaiDateTime } from '../../utils/notificationCenterUtils';
+import { hasAuthenticatedEmployee, useLoginSession } from '../../utils/session';
 import { EmptyResults, PageHeading } from './NotificationCenterComponents';
 
 // ปลายทางเมื่อกด — เปิดงาน / โปรเจกต์ / คำขอสมัคร (เหมือนกระดิ่งใน Header.js)
@@ -19,6 +20,7 @@ const targetOf = (item) => {
 
 export default function ServerNotificationList() {
   const { notifications, actorId, markNotificationsRead } = useMockData();
+  const loggedIn = hasAuthenticatedEmployee(useLoginSession());
   const [unreadOnly, setUnreadOnly] = useState(false);
   const mine = useMemo(
     () => notifications
@@ -34,7 +36,7 @@ export default function ServerNotificationList() {
       <PageHeading
         title="การแจ้งเตือน"
         description="งานที่มอบให้คุณ ส่งตรวจ อนุมัติ ขอแก้ไข และคำขอสมัครใช้งาน (ผู้ดูแลระบบ)"
-        actions={<Button size="sm" variant="outline-primary" disabled={!unread} onClick={() => markNotificationsRead(actorId)}>อ่านทั้งหมด{unread ? ` (${unread})` : ''}</Button>}
+        actions={<div className="d-flex flex-wrap gap-2">{loggedIn && <Link to="/notifications/telegram" className="btn btn-sm btn-outline-secondary">ตั้งค่า Telegram</Link>}<Button size="sm" variant="outline-primary" disabled={!unread} onClick={() => markNotificationsRead(actorId)}>อ่านทั้งหมด{unread ? ` (${unread})` : ''}</Button></div>}
       />
       <Card className="notification-panel">
         <div className="notification-toolbar">

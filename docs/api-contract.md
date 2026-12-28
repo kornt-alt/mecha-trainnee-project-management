@@ -260,3 +260,24 @@ field เสริมของแต่ละ type (เช่น `reason`) อ�
 | ✅ | GET | `/integrations/projects/:id/repos` | repo ที่ผูกกับโปรเจกต์ (ผูกด้วย `npm run repo:link`) |
 | ✅ | — | MCP (อ่านอย่างเดียว) | `mcp/server.js` เรียก API ด้วย token `pmt_…` — tool: `list_projects`, `get_project`, `list_tasks`, `workload_summary` · คู่มือ `mcp/README.md` |
 | ⏳ | — | CVAT | แผนเป็นขั้นตอนใน `docs/integrations/cvat.md` (ยังไม่ทำโค้ด) |
+
+---
+
+## 7. Telegram ✅ (โหมด api เท่านั้น)
+
+ไม่ได้ตั้ง `TELEGRAM_TOKEN_ENCRYPTION_KEY` = ทุกเส้นตอบ **503** · token ของ Bot ไม่ถูกส่งกลับในทุกเส้น · API แค่เข้าคิว ส่งจริงโดย `backend/worker.js`
+
+| Method | Path | สิทธิ์ / หมายเหตุ |
+|---|---|---|
+| GET / POST / PUT / DELETE | `/telegram/bot` | login · Bot ส่วนตัวของตัวเอง |
+| GET / POST / DELETE | `/telegram/link` | login · สถานะ / เริ่มเชื่อม (ได้ deep link `/start`) / ยกเลิก |
+| GET / PUT | `/telegram/preferences` | login · เปิดปิดรายเหตุการณ์ |
+| POST | `/telegram/test-message` | login · ส่งข้อความจริงถึงตัวเอง |
+| GET | `/telegram/deliveries` | login · ประวัติของตัวเอง |
+| GET / POST / PUT / DELETE | `/telegram/central-bot` | ADMIN · Bot กลาง |
+| GET / POST / PUT `/:id` / DELETE `/:id` | `/telegram/central-destinations` | ADMIN · Topic ปลายทาง · `POST /discover` ค้นจากข้อความล่าสุด · `POST /:id/test-message` ส่งจริง |
+| GET / PUT `/:eventType` | `/telegram/central-routes` | ADMIN · เหตุการณ์ → Topic |
+| GET | `/telegram/central-deliveries` · `/:id` · `/ambiguous` · `/:id/reconciliation` | ADMIN |
+| POST | `/telegram/central-deliveries/:id/reconcile` | ADMIN · ตัดสินรายการที่ไม่รู้ผลการส่ง |
+
+เหตุการณ์: `PROJECT_CREATED` (Bot กลางเท่านั้น) · `TASK_ASSIGNED` · `TASK_SUBMITTED_FOR_REVIEW` · `TASK_APPROVED` · `TASK_REVISION_REQUESTED` · `TASK_REASSIGNED` — Bot ส่วนตัวส่งถึงคนเดียวกับที่ได้แจ้งเตือนในเว็บ

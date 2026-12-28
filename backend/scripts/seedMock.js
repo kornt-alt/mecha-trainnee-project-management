@@ -28,11 +28,17 @@ const { toJson } = require('../utils/json');
 const MOCK_FILE = path.join(__dirname, '..', '..', 'frontend', 'src', 'data', 'mockData.js');
 const EXPORTS = ['MOCK_DIVISIONS', 'MOCK_DEPARTMENTS', 'MOCK_TEAMS', 'MOCK_EMPLOYEES', 'MOCK_PROJECTS', 'MOCK_TASKS', 'MOCK_DELIVERABLES', 'MOCK_ACTIVITIES'];
 // ลำดับลบ: ลูกก่อนแม่ (ปิด FK check ระหว่าง TRUNCATE อยู่แล้ว แต่เรียงไว้ให้อ่านง่าย)
-const TABLES = ['company_holidays', 'boards', 'attachments', 'api_tokens', 'git_commit_links', 'project_repos', 'task_comments', 'project_costs', 'project_sections',
+const TABLES = ['central_telegram_reconciliations', 'central_telegram_delivery_attempts', 'central_telegram_deliveries', 'central_telegram_unrouted_events',
+  'central_telegram_event_routes', 'central_telegram_event_route_settings', 'central_telegram_destinations', 'central_telegram_bot_config',
+  'telegram_updates', 'telegram_deliveries', 'telegram_preferences', 'telegram_link_tokens',
+  'telegram_links', 'telegram_bots',
+  'company_holidays', 'boards', 'attachments', 'api_tokens', 'git_commit_links', 'project_repos', 'task_comments', 'project_costs', 'project_sections',
   'management_scopes', 'user_sections', 'notifications', 'activities', 'deliverables', 'task_labels', 'labels', 'task_checklist_items',
   'task_collaborators', 'tasks', 'project_members', 'projects', 'team_members', 'teams', 'logs', 'users', 'departments', 'divisions'];
 const AUTO_INCREMENT_TABLES = ['notifications', 'activities', 'deliverables', 'labels', 'task_checklist_items', 'tasks', 'projects', 'logs',
-  'management_scopes', 'task_comments', 'project_repos', 'api_tokens', 'company_holidays'];
+  'management_scopes', 'task_comments', 'project_repos', 'api_tokens', 'company_holidays',
+  'central_telegram_reconciliations', 'central_telegram_delivery_attempts', 'central_telegram_deliveries', 'central_telegram_destinations',
+  'telegram_deliveries', 'telegram_link_tokens', 'telegram_links', 'telegram_bots'];
 
 const loadMock = () => {
   const source = fs.readFileSync(MOCK_FILE, 'utf8')

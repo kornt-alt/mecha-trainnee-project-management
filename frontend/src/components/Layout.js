@@ -129,7 +129,7 @@ export default function Layout() {
           {access.isAdmin && ( /* role ADMIN เท่านั้น (utils/access.js) */
             <nav className="app-nav app-nav-admin" aria-label="เมนูผู้ดูแลระบบ">
               <div className="app-nav-section-title">ผู้ดูแลระบบ (ADMIN)</div>
-              {ADMIN_NAV.filter((item) => !(isApiMode && item.mockOnly)).map((item) => <NavItem key={item.to} item={item} />)}
+              {ADMIN_NAV.filter((item) => !(isApiMode ? item.mockOnly : item.apiOnly)).map((item) => <NavItem key={item.to} item={item} />)}
             </nav>
           )}
           </div>

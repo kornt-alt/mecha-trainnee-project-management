@@ -45,6 +45,7 @@ npm run db:reset -- --keep <userid>   # ⚠️ ล้างทุกตารา
 npm run user:add -- <userid> "<ชื่อ>" [ADMIN|MANAGEMENT|USER]   # + user:passwd | user:disable | user:card | user:role | user:list
 npm test                          # unit test กฎ pure (node:test ในตัว — backend/test/*.test.js) ไม่ต้องมี DB
 SEED_PASSWORD=… npm run smoke     # ทดสอบ API ทั้งระบบกับ DB dev (server ต้องรันอยู่ · seed ใหม่ก่อน · SMOKE_API เปลี่ยน URL)
+npm run worker                    # ตัวส่ง Telegram (เปิดตามค่า TELEGRAM_*_WORKER_ENABLED) · worker:central = Bot กลางอย่างเดียว
 npm run token:create -- <userid> "<ชื่อ>"   # token อ่านอย่างเดียว pmt_… (MCP) · token:list | token:revoke
 npm run repo:link -- <projectId> <github|gitlab|gitea|generic> <owner/repo>   # ผูก repo กับโปรเจกต์ (webhook) · repo:list | repo:unlink
 
@@ -85,6 +86,7 @@ PM_API_BASE=http://localhost:3011/PROJECT-MANAGEMENT/api PM_TOKEN=pmt_… node m
 - **visibility ที่เดียว `services/visibility.js`** (`visibleWhere` = เห็น · `manageWhere` = จัดการได้ → คอลัมน์ `can_manage` ใน `db/projects.js`) — กฎเดียวกับ `frontend/src/utils/access.js` (แก้ต้องแก้ทั้งคู่) · MANAGEMENT ได้ `req.user.scopeSectionIds` จาก `middleware/auth.js` · ทุก query ที่อ่านโปรเจกต์ต้องผ่าน · ข้อมูลลูกรายโปรเจกต์ไม่เช็คสิทธิ์เอง → `mustSee()` ก่อนเสมอ (เส้นรวม `*Visible` กรองเอง) · ไม่มีสิทธิ์เห็น = 404
 - **เส้นเขียน:** กฎ pure ใน `services/projectRules.js` / `taskRules.js` / `checklistDiff.js` / `permissions.js` (มีเทส) · ลำดับเขียนงานใน `services/taskFlow.js` (withTx → ล็อก → rules → เขียน → activity → แจ้งเตือน → reset การขอปิด) · server สร้าง statusHistory / reviewHistory / แจ้งเตือนเอง ไม่เชื่อหน้าเว็บ · ปิดโปรเจกต์ = Owner / Lead ตัวจริงเท่านั้น
 - integration: `routes/integrations.js` + `services/gitWebhook.js` (ลายเซ็น GitHub / GitLab / Gitea · `req.rawBody` จาก `express.json({ verify })` ใน `index.js`) · `GIT_WEBHOOK_SECRET` ว่าง = 503 · CVAT ยังเป็นแผนใน `docs/integrations/cvat.md`
+- **Telegram (โหมด api เท่านั้น · nav `apiOnly`):** Bot กลาง (`/admin/telegram`, `centralTelegram*` / ตาราง `central_telegram_*`) + Bot ส่วนตัว (`/notifications/telegram`, `telegram*`) · API แค่เข้าคิวผ่าน `services/telegramEvents.js` (เรียกจาก `taskFlow.commit` + `routes/projects.js` ที่เดียว — ใน SAVEPOINT คิวพังไม่ล้มงาน ยกเว้น deadlock) · ส่งจริงโดยโปรเซสแยก `backend/worker.js` · ไม่มี `TELEGRAM_TOKEN_ENCRYPTION_KEY` = ปิดทั้งระบบ (`middleware/telegramReady.js` 503) · เพิ่ม activity type ที่ต้องแจ้ง = เพิ่มใน `TASK_EVENT_MAP` · เทสที่โหลด `db/pool` ต้อง require `test/helpers/testEnv` บรรทัดแรก · **ห้ามเปิด worker ด้วย `.env` จริงตอนทดสอบ** (ส่งข้อความจริง)
 - metrics โปรเจกต์คำนวณตอนอ่าน (subquery ใน `db/projects.js` + `services/projects.js metrics()`) สูตรเดียวกับ `calculateProjectMetrics()` ฝั่ง frontend
 - คอลัมน์ JSON (history, allocations, attachments, closure, activity meta) parse ที่ `utils/json.js` · `GROUP_CONCAT` → array ด้วย `splitList`
 - `config/env.js` อ่าน `.env` ที่เดียว · REQUIRED: `DB_HOST/DB_USER/DB_NAME/JWT_SECRET` (ขาด = exit 1) · `/health` ตอบ `db: up|down` · กฎ backend ละเอียดใน `coding-rules.md`

@@ -6,6 +6,8 @@
 
 const path = require('path');
 
+const { parseTelegramWorkerSettings } = require('./telegramWorkerSettings');
+
 require('dotenv').config();
 
 // DB_PASSWORD ไม่อยู่ในลิสต์เพราะ user ที่ตั้งแบบไม่มีรหัสผ่านก็มีจริง
@@ -45,6 +47,11 @@ const env = {
   // โฟลเดอร์เก็บไฟล์แนบของงาน (routes/attachments.js) — แบบเดียวกับโปรเจกต์อื่นบนเครื่อง Linux (DIGITAL_DRAWING_MECHA1)
   // path สัมพัทธ์คิดจากโฟลเดอร์ backend/ ไม่ใช่โฟลเดอร์ที่สั่งรัน · ไม่ใส่ = ../uploads (นอก backend, git-ignored)
   UPLOAD_PATH: path.resolve(__dirname, '..', process.env.UPLOAD_PATH || '../uploads'),
+
+  // กุญแจเข้ารหัส Telegram Bot Token ใน DB (Base64 ของ 32 bytes) — ว่าง = ปิดระบบ Telegram ทั้งหมด (/telegram ตอบ 503 · ไม่สร้างคิวส่ง)
+  TELEGRAM_TOKEN_ENCRYPTION_KEY: process.env.TELEGRAM_TOKEN_ENCRYPTION_KEY || '',
+  // TELEGRAM_*_ENABLED / _INTERVAL_MS / _CONCURRENCY ใช้เฉพาะ worker.js (โปรเซสแยก)
+  ...parseTelegramWorkerSettings(process.env),
 };
 
 module.exports = env;

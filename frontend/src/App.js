@@ -17,6 +17,7 @@ import Settings from './components/Settings';
 import NotFound from './components/NotFound';
 import NotificationCenter from './components/notifications/NotificationCenter';
 import NotificationDetail from './components/notifications/NotificationDetail';
+import TelegramNotificationSettings from './components/notifications/TelegramNotificationSettings';
 import SecurityIncidents from './components/notifications/SecurityIncidents';
 import SecurityIncidentDetail from './components/notifications/SecurityIncidentDetail';
 import AuditLog from './components/notifications/AuditLog';
@@ -24,6 +25,7 @@ import ExportHistory from './components/notifications/ExportHistory';
 import ExportDetail from './components/notifications/ExportDetail';
 import UserManagement from './components/admin/UserManagement';
 import OrgManagement from './components/admin/OrgManagement';
+import CentralTelegramBotSettings from './components/admin/CentralTelegramBotSettings';
 import RequireAdmin from './components/admin/RequireAdmin';
 import { APP_BASE } from './utils/config';
 import { MockDataProvider, useMockData } from './context/MockDataContext';
@@ -123,6 +125,13 @@ function RoutedApplication() {
             <Route path="admin/users" element={<RequireAdmin><UserManagement /></RequireAdmin>} />
             <Route path="admin/org" element={<RequireAdmin><OrgManagement /></RequireAdmin>} />
             <Route path="audit-log" element={<RequireAdmin><AuditLog /></RequireAdmin>} />
+            {/* Telegram ต้องมี backend จริง (เก็บ token / ส่งข้อความ) — โหมด mock ไม่มี route · เมนูซ่อนด้วย apiOnly ใน nav.js */}
+            {isApiMode && (
+              <>
+                <Route path="notifications/telegram" element={<TelegramNotificationSettings />} />
+                <Route path="admin/telegram" element={<RequireAdmin><CentralTelegramBotSettings /></RequireAdmin>} />
+              </>
+            )}
             {/* ข้อมูลตัวอย่างล้วน (ยังไม่มีระบบจริง) — โหมด api ไม่มี route (ตกไปหน้า 404) · เมนูซ่อนด้วย mockOnly ใน nav.js */}
             {!isApiMode && (
               <>

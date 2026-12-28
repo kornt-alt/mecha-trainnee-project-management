@@ -428,3 +428,254 @@ CREATE TABLE IF NOT EXISTS company_holidays (
   UNIQUE KEY uq_company_holidays_date_title (date, title),
   CONSTRAINT fk_company_holidays_created_by FOREIGN KEY (created_by) REFERENCES users(userid) ON DELETE SET NULL
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ── Telegram ──────────────────────────────────────────────────────────────────
+-- Bot กลางส่งเข้ากลุ่ม / Topic (central_telegram_*) — ADMIN ตั้งค่าที่ /admin/telegram · worker.js เป็นคนส่งจากคิว central_telegram_deliveries
+-- status ambiguous = ไม่รู้ว่า Telegram รับหรือยัง (timeout) → ไม่ส่งซ้ำเอง รอ ADMIN ตัดสิน (central_telegram_reconciliations)
+CREATE TABLE IF NOT EXISTS central_telegram_bot_config (
+  singleton_id       TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  bot_id             VARCHAR(32)      NOT NULL,
+  bot_username       VARCHAR(100)     NOT NULL,
+  display_name       VARCHAR(255)     NULL,
+  token_ciphertext   VARCHAR(512)     NULL,
+  token_iv           VARCHAR(64)      NULL,
+  token_tag          VARCHAR(64)      NULL,
+  connection_status ENUM('connected', 'disconnected') NOT NULL DEFAULT 'connected',
+  bot_version        INT UNSIGNED     NOT NULL DEFAULT 1,
+  created_at         DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_central_telegram_bot_singleton CHECK (singleton_id = 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_destinations (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  display_name VARCHAR(120) NOT NULL,
+  chat_id VARCHAR(32) NOT NULL,
+  message_thread_id BIGINT UNSIGNED NOT NULL,
+  description VARCHAR(500) NULL,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  destination_version INT UNSIGNED NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_destination_group_topic (chat_id, message_thread_id),
+  KEY idx_central_destination_enabled (is_enabled)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+CREATE TABLE IF NOT EXISTS central_telegram_event_route_settings (
+  event_type VARCHAR(64) NOT NULL,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_event_routes (
+  event_type VARCHAR(64) NOT NULL,
+  destination_id BIGINT UNSIGNED NOT NULL,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_type, destination_id),
+  KEY idx_central_route_destination (destination_id),
+  CONSTRAINT fk_central_route_destination FOREIGN KEY (destination_id)
+    REFERENCES central_telegram_destinations(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_deliveries (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  event_id VARCHAR(150) NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  destination_id BIGINT UNSIGNED NOT NULL,
+  destination_name_snapshot VARCHAR(120) NOT NULL,
+  chat_id_snapshot VARCHAR(32) NOT NULL,
+  message_thread_id_snapshot BIGINT UNSIGNED NOT NULL,
+  destination_version_snapshot INT UNSIGNED NOT NULL,
+  bot_version_snapshot INT UNSIGNED NOT NULL,
+  payload JSON NOT NULL,
+  status ENUM('pending','processing','sent','retry_scheduled','failed','skipped','ambiguous','confirmed','retry_authorized') NOT NULL DEFAULT 'pending',
+  attempt_count INT UNSIGNED NOT NULL DEFAULT 0,
+  max_attempts INT UNSIGNED NOT NULL DEFAULT 5,
+  next_retry_at DATETIME NULL,
+  lease_owner VARCHAR(100) NULL,
+  lease_expires_at DATETIME NULL,
+  last_error_category VARCHAR(64) NULL,
+  last_error_message VARCHAR(255) NULL,
+  telegram_message_id VARCHAR(32) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  delivered_at DATETIME NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_delivery_event_destination (event_id, destination_id),
+  KEY idx_central_delivery_claim (status, next_retry_at, lease_expires_at, id),
+  KEY idx_central_delivery_created (created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_unrouted_events (
+  event_id VARCHAR(150) NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  reason VARCHAR(64) NOT NULL DEFAULT 'NO_ENABLED_ROUTE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_id, event_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_delivery_attempts (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  delivery_id BIGINT UNSIGNED NOT NULL,
+  attempt_number INT UNSIGNED NOT NULL,
+  claim_token CHAR(36) NOT NULL,
+  worker_id VARCHAR(100) NOT NULL,
+  claimed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  lease_expires_at DATETIME NOT NULL,
+  request_started_at DATETIME NULL,
+  completed_at DATETIME NULL,
+  outcome ENUM('not_started','in_flight','sent','failed','ambiguous','retry_scheduled','lease_expired','permanent_failure','retryable_failure') NOT NULL DEFAULT 'not_started',
+  http_status SMALLINT UNSIGNED NULL,
+  telegram_error_code VARCHAR(64) NULL,
+  telegram_message_id VARCHAR(32) NULL,
+  retry_decision ENUM('retry','no_retry') NULL,
+  retry_after_seconds INT UNSIGNED NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_delivery_attempt_number (delivery_id, attempt_number),
+  UNIQUE KEY uq_central_delivery_claim_token (claim_token),
+  UNIQUE KEY uq_central_attempt_delivery_id (delivery_id, id),
+  KEY idx_central_delivery_attempt_history (delivery_id, attempt_number),
+  CONSTRAINT fk_central_delivery_attempt_delivery FOREIGN KEY (delivery_id)
+    REFERENCES central_telegram_deliveries(id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_reconciliations (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  delivery_id BIGINT UNSIGNED NOT NULL,
+  attempt_id BIGINT UNSIGNED NOT NULL,
+  admin_user_id VARCHAR(20) NOT NULL,
+  decision_type ENUM('confirmed_delivered','delivery_not_found','manual_retry_authorized') NOT NULL,
+  reason VARCHAR(1000) NOT NULL,
+  duplicate_risk_acknowledged TINYINT(1) NOT NULL DEFAULT 0,
+  decision_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resulting_state ENUM('confirmed','ambiguous','retry_authorized') NOT NULL,
+  correlation_id VARCHAR(128) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_reconciliation_attempt_decision (attempt_id, decision_type),
+  KEY idx_central_reconciliation_delivery (delivery_id, id),
+  KEY idx_central_reconciliation_admin (admin_user_id, decision_at),
+  CONSTRAINT fk_central_reconciliation_delivery FOREIGN KEY (delivery_id)
+    REFERENCES central_telegram_deliveries(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_central_reconciliation_attempt FOREIGN KEY (delivery_id, attempt_id)
+    REFERENCES central_telegram_delivery_attempts(delivery_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_central_reconciliation_admin FOREIGN KEY (admin_user_id)
+    REFERENCES users(userid) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Bot ส่วนตัวของพนักงาน (telegram_*) — แต่ละคนผูก Bot ของตัวเองที่ /notifications/telegram
+CREATE TABLE IF NOT EXISTS telegram_bots (
+  id                                INT AUTO_INCREMENT PRIMARY KEY,
+  userid                            VARCHAR(20)  NOT NULL,
+  bot_id                            VARCHAR(32)  NOT NULL,
+  bot_username                      VARCHAR(100) NOT NULL,
+  bot_version                       INT          NOT NULL DEFAULT 1,
+  token_ciphertext                  TEXT         NOT NULL,
+  token_iv                          VARCHAR(32)  NOT NULL,
+  token_tag                         VARCHAR(32)  NOT NULL,
+  webhook_secret_ciphertext         TEXT         NULL,
+  webhook_secret_iv                 VARCHAR(32)  NULL,
+  webhook_secret_tag                VARCHAR(32)  NULL,
+  pending_webhook_secret_ciphertext TEXT         NULL,
+  pending_webhook_secret_iv         VARCHAR(32)  NULL,
+  pending_webhook_secret_tag        VARCHAR(32)  NULL,
+  webhook_rotation_state            ENUM('idle','rotating','active') NOT NULL DEFAULT 'idle',
+  webhook_registered_at             DATETIME     NULL,
+  last_update_id                    BIGINT       NOT NULL DEFAULT 0,
+  poll_locked_by                    VARCHAR(64)  NULL,
+  poll_lease_expires_at             DATETIME     NULL,
+  status                            ENUM('active','inactive','revoked') NOT NULL DEFAULT 'active',
+  created_at                        DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at                        DATETIME     NULL,
+  UNIQUE KEY uq_telegram_bots_userid (userid),
+  UNIQUE KEY uq_telegram_bots_bot_id (bot_id),
+  INDEX idx_telegram_bots_poll (status, poll_lease_expires_at),
+  CONSTRAINT fk_telegram_bots_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_links (
+  id                 INT AUTO_INCREMENT PRIMARY KEY,
+  userid             VARCHAR(20)  NOT NULL,
+  telegram_bot_id    INT          NULL,
+  telegram_user_id   VARCHAR(32)  NULL,
+  telegram_chat_id   VARCHAR(32)  NULL,
+  telegram_username  VARCHAR(100) NULL,
+  status             ENUM('not_connected','pending','connected','disconnected','expired','failed') NOT NULL DEFAULT 'not_connected',
+  linked_at          DATETIME     NULL,
+  disconnected_at    DATETIME     NULL,
+  created_at         DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME     NULL,
+  UNIQUE KEY uq_telegram_links_userid (userid),
+  UNIQUE KEY uq_telegram_links_tg_user (telegram_user_id),
+  UNIQUE KEY uq_telegram_links_tg_chat (telegram_chat_id),
+  CONSTRAINT fk_telegram_links_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_telegram_links_bot  FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_link_tokens (
+  id               INT AUTO_INCREMENT PRIMARY KEY,
+  userid           VARCHAR(20) NOT NULL,
+  telegram_bot_id  INT         NOT NULL,
+  token_hash       CHAR(64)    NOT NULL,
+  expires_at       DATETIME    NOT NULL,
+  used_at          DATETIME    NULL,
+  created_at       DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_telegram_link_tokens_hash (token_hash),
+  INDEX idx_telegram_link_tokens_lookup (telegram_bot_id, expires_at),
+  CONSTRAINT fk_telegram_link_tokens_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_telegram_link_tokens_bot  FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_preferences (
+  userid      VARCHAR(20) NOT NULL,
+  event_type  VARCHAR(50) NOT NULL,
+  enabled     TINYINT(1)  NOT NULL DEFAULT 1,
+  updated_at  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (userid, event_type),
+  CONSTRAINT fk_telegram_preferences_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_deliveries (
+  id                    BIGINT AUTO_INCREMENT PRIMARY KEY,
+  event_id              VARCHAR(100) NOT NULL,
+  event_type            VARCHAR(50)  NOT NULL,
+  recipient_userid      VARCHAR(20)  NOT NULL,
+  telegram_bot_id       INT          NULL,
+  bot_version_snapshot  INT          NULL,
+  bot_id_snapshot       VARCHAR(32)  NULL,
+  bot_username_snapshot VARCHAR(100) NULL,
+  status                ENUM('event_created','attempted','succeeded','failed','retried') NOT NULL DEFAULT 'event_created',
+  is_permanent          TINYINT(1)   NOT NULL DEFAULT 0,
+  attempt_count         INT          NOT NULL DEFAULT 0,
+  max_attempts          INT          NOT NULL DEFAULT 3,
+  next_retry_at         DATETIME     NULL,
+  locked_by             VARCHAR(64)  NULL,
+  locked_at             DATETIME     NULL,
+  lease_expires_at      DATETIME     NULL,
+  last_error_code       VARCHAR(50)  NULL,
+  last_error_message    VARCHAR(255) NULL,
+  telegram_message_id   VARCHAR(32)  NULL,
+  payload               JSON         NOT NULL,
+  created_at            DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at            DATETIME     NULL,
+  delivered_at          DATETIME     NULL,
+  UNIQUE KEY uq_telegram_delivery_event_recipient (event_id, recipient_userid),
+  INDEX idx_telegram_deliveries_retry (status, is_permanent, next_retry_at),
+  INDEX idx_telegram_deliveries_lease (status, lease_expires_at),
+  INDEX idx_telegram_deliveries_recipient (recipient_userid, created_at),
+  CONSTRAINT fk_telegram_deliveries_user FOREIGN KEY (recipient_userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_telegram_deliveries_bot  FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS telegram_updates (
+  telegram_bot_id  INT      NOT NULL,
+  update_id        BIGINT   NOT NULL,
+  processed_at     DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (telegram_bot_id, update_id),
+  INDEX idx_telegram_updates_processed_at (processed_at),
+  CONSTRAINT fk_telegram_updates_bot FOREIGN KEY (telegram_bot_id) REFERENCES telegram_bots(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;

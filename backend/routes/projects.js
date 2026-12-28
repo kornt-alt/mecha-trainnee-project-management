@@ -11,6 +11,7 @@ const tasks = require('../db/tasks');
 const attachmentsDb = require('../db/attachments');
 const workspace = require('../db/workspace');
 const activity = require('../db/activity');
+const telegram = require('../services/telegramEvents');
 const { withTx, query } = require('../db/pool');
 const { STATUSES, view } = require('../services/projects');
 const taskService = require('../services/tasks');
@@ -112,6 +113,7 @@ router.post('/', requireLogin, wrap(async (req, res) => {
     await projects.replaceMembers(conn, newId, members);
     await projects.replaceSections(conn, newId, sectionIds);
     await activity.record(conn, { projectId: newId, actorId: actor, type: 'project_created', description: `สร้างโปรเจกต์ “${fields.name}”` });
+    await telegram.projectCreated(conn, req.user, { projectId: newId, name: fields.name });
     return newId;
   });
   res.status(201).json(await readProject(req.user, id));
@@ -251,11 +253,13 @@ router.delete('/:id/members/:employeeId', requireLogin, wrap(async (req, res) =>
     const actor = req.user.userid;
     const [leaving, taking, actorName] = await Promise.all([activity.nameOf(conn, employeeId), activity.nameOf(conn, replacementId), activity.nameOf(conn, actor)]);
     const now = new Date().toISOString();
+    const reassigned = [];
     for (const t of projectTasks) {
       if (t.status === 'completed') continue;
       const fields = {};
       let collaborators = null;
       if (same(t.assigneeId, employeeId)) {
+        reassigned.push(t.id);
         fields.assignee_id = replacementId;
         if (same(t.reviewerId, employeeId)) fields.reviewer_id = replacementId; // งานตรวจเอง → คนรับแทนตรวจเอง
         collaborators = t.collaborators.filter((c) => !same(c, employeeId) && !same(c, replacementId));
@@ -270,6 +274,9 @@ router.delete('/:id/members/:employeeId', requireLogin, wrap(async (req, res) =>
       }
       if (Object.keys(fields).length) await tasks.update(conn, t.id, fields);
       if (collaborators) await tasks.replaceCollaborators(conn, t.id, collaborators);
+    }
+    for (const taskId of reassigned) {
+      await telegram.taskEvents(conn, req.user, { taskId, events: [{ type: 'task_assignee_changed', reason }], recipients: [employeeId, replacementId] });
     }
     await projects.replaceMembers(conn, row.id, memberIds.filter((m) => m !== employeeId));
     await activity.record(conn, { projectId: row.id, actorId: actor, type: 'member_removed', reason, description: `นำ ${leaving} ออกจากสมาชิกโปรเจกต์` });
