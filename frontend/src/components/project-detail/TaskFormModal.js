@@ -257,7 +257,7 @@ export default function TaskFormModal({ project: initialProject, task, projects:
   const handlePreviewAttachment = (attachmentId) => {
     const attachment = form.attachments.find((item) => item.id === attachmentId);
     if (attachmentService.isServerAttachment(attachment)) {
-      const previewable = String(attachment.type).startsWith('image/') || attachment.type === 'application/pdf';
+      const previewable = (String(attachment.type).startsWith('image/') && attachment.type !== 'image/svg+xml') || attachment.type === 'application/pdf';
       (previewable ? attachmentService.previewServerAttachment(attachment) : attachmentService.downloadServerAttachment(attachment))
         .catch((err) => setError(err.message));
       return;
@@ -266,7 +266,7 @@ export default function TaskFormModal({ project: initialProject, task, projects:
     const file = content?.file;
     if (!file) return;
     // Previewable types open inline; everything else falls back to download.
-    if (file.type.startsWith('image/') || file.type === 'application/pdf') {
+    if ((file.type.startsWith('image/') && file.type !== 'image/svg+xml') || file.type === 'application/pdf') {
       const url = attachmentService.getAttachmentObjectUrl(attachmentId);
       if (url) window.open(url, '_blank');
     } else {

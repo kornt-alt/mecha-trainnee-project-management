@@ -32,6 +32,15 @@ const ALLOWED_TYPES = new Set([
 ]);
 const NOT_FOUND = 'ไม่พบไฟล์';
 
+const hasMagicBytes = (mime, body) => {
+  if (mime === 'image/jpeg') return body[0] === 0xff && body[1] === 0xd8 && body[2] === 0xff;
+  if (mime === 'image/png') return body.subarray(0, 8).equals(Buffer.from([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a]));
+  if (mime === 'image/gif') return ['GIF87a', 'GIF89a'].includes(body.subarray(0, 6).toString('ascii'));
+  if (mime === 'image/webp') return body.subarray(0, 4).toString('ascii') === 'RIFF' && body.subarray(8, 12).toString('ascii') === 'WEBP';
+  if (mime === 'application/pdf') return body.subarray(0, 5).toString('ascii') === '%PDF-';
+  return true;
+};
+
 // รับทุกชนิด (ตรวจเองข้างล่าง) — limit เกิน = 413 จาก express (errorHandler แปลงเป็นข้อความ)
 const rawBody = express.raw({ type: () => true, limit: MAX_SIZE });
 
@@ -43,6 +52,7 @@ router.post('/', requireLogin, rawBody, wrap(async (req, res) => {
   if (!body || !body.length) throw new AppError('ไฟล์ว่างเปล่า', 400);
   if (body.length > MAX_SIZE) throw new AppError('ไฟล์ใหญ่เกินไป (สูงสุด 10 MB)', 400);
   if (!ALLOWED_TYPES.has(mime)) throw new AppError(`ชนิดไฟล์ "${mime || '-'}" ไม่รองรับ`, 400);
+  if (!hasMagicBytes(mime, body)) throw new AppError('ลายเซ็นไฟล์ไม่ตรงกับชนิดไฟล์', 400);
 
   const id = crypto.randomBytes(16).toString('hex');
   fs.mkdirSync(env.UPLOAD_PATH, { recursive: true });
@@ -69,13 +79,13 @@ router.get('/:id', requireLogin, wrap(async (req, res) => {
   const fullPath = path.join(env.UPLOAD_PATH, file.stored_name);
   if (!fs.existsSync(fullPath)) throw new AppError('ไฟล์หายจากที่เก็บบน server — แจ้งผู้ดูแลระบบ', 410);
 
-  const disposition = req.query.inline === '1' ? 'inline' : 'attachment';
-  res.setHeader('Content-Type', file.mime);
+  const isSvg = file.mime === 'image/svg+xml';
+  const disposition = !isSvg && req.query.inline === '1' ? 'inline' : 'attachment';
+  res.setHeader('Content-Type', isSvg ? 'application/octet-stream' : file.mime);
   res.setHeader('Content-Length', String(file.size));
   // ชื่อไทยต้อง encode ตาม RFC 5987 · ห้ามเดาชนิดจากเนื้อไฟล์ (กัน svg / html รันสคริปต์)
   res.setHeader('Content-Disposition', `${disposition}; filename="file"; filename*=UTF-8''${encodeURIComponent(file.name)}`);
   res.setHeader('X-Content-Type-Options', 'nosniff');
-  if (file.mime === 'image/svg+xml') res.setHeader('Content-Security-Policy', "default-src 'none'; style-src 'unsafe-inline'");
   fs.createReadStream(fullPath).pipe(res);
 }));
 

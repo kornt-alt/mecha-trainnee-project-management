@@ -21,7 +21,7 @@ const API = `${env.APP_BASE}/api`;
 const jsonBody = express.json({ limit: '2mb', verify: (req, _res, buf) => { req.rawBody = buf; } });
 // /boards parse เองที่ 15MB (รูปใน Post-it เป็น data URL — routes/boards.js) · ที่เหลือ 2MB
 app.use((req, res, next) => (req.path.startsWith(`${API}/boards`) ? next() : jsonBody(req, res, next)));
-app.use(cors());
+app.use(cors({ origin: env.CORS_ORIGINS }));
 
 // ── routes ────────────────────────────────────────────────────────────────
 
@@ -61,10 +61,12 @@ async function health(req, res) {
 
 // ── start ─────────────────────────────────────────────────────────────────
 
-app.listen(env.PORT, async () => {
+if (require.main === module) app.listen(env.PORT, async () => {
   console.log(`[server] พร้อมใช้งานที่ port ${env.PORT} · API อยู่ที่ ${API}`);
   // เตือนอย่างเดียว ไม่ล้ม startup — DB ล่มชั่วคราวแล้วกลับมา server ใช้ต่อได้เอง (pool ต่อใหม่ให้)
   const dbErr = await ping();
   if (dbErr) console.warn(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ไม่ได้: ${dbErr} — ทุก API ที่แตะ DB จะตอบ 500`);
   else console.log(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ได้`);
 });
+
+module.exports = app;

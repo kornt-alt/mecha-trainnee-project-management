@@ -181,7 +181,8 @@ export const uploadAttachment = async (file) => {
 
 // object URL ของไฟล์จาก server — คืนหน่วยความจำหลังใช้ 1 นาที (แท็บที่เปิดดูโหลดเสร็จแล้ว)
 const serverObjectUrl = async (attachment, inline) => {
-  const blob = await api.download(`/attachments/${attachment.fileId}${inline ? '?inline=1' : ''}`);
+  const isSvg = attachment.type === 'image/svg+xml';
+  const blob = await api.download(`/attachments/${attachment.fileId}${inline && !isSvg ? '?inline=1' : ''}`);
   const url = URL.createObjectURL(blob);
   setTimeout(() => { try { URL.revokeObjectURL(url); } catch (e) { /* best effort */ } }, 60000);
   return url;
@@ -200,6 +201,7 @@ export const downloadServerAttachment = async (attachment) => {
 
 // เปิดแท็บก่อน (ตอนยังอยู่ในจังหวะคลิก — ไม่โดนบล็อก popup) แล้วค่อยใส่ไฟล์เมื่อโหลดเสร็จ
 export const previewServerAttachment = async (attachment) => {
+  if (attachment.type === 'image/svg+xml') return downloadServerAttachment(attachment);
   const tab = window.open('', '_blank');
   try {
     const url = await serverObjectUrl(attachment, true);

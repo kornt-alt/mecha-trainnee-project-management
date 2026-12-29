@@ -111,7 +111,7 @@ export default function TaskDetailModal({
   // ไฟล์บน server (โหมด api — มี fileId) ดาวน์โหลด / ดูตัวอย่างได้เสมอ · ไฟล์ใน memory (mock) ได้เฉพาะเซสชันที่เลือกไฟล์
   const renderDetailAttachmentRow = (attachment) => {
     if (attachmentService.isServerAttachment(attachment)) {
-      const previewable = String(attachment.type || '').startsWith('image/') || attachment.type === 'application/pdf';
+      const previewable = (String(attachment.type || '').startsWith('image/') && attachment.type !== 'image/svg+xml') || attachment.type === 'application/pdf';
       const fail = (err) => setError(err.message);
       return (
         <span key={attachment.id} className="workspace-attachment-row">
@@ -130,6 +130,7 @@ export default function TaskDetailModal({
     }
     const content = attachmentService.getAttachmentContent(attachment.id);
     const available = Boolean(content && content.status === 'available' && content.file);
+    const previewable = available && content.file.type !== 'image/svg+xml';
     return (
       <span key={attachment.id} className="workspace-attachment-row">
         <span>
@@ -141,7 +142,7 @@ export default function TaskDetailModal({
         </span>
         {available && (
           <span className="workspace-attachment-row-controls">
-            <button type="button" aria-label={`ตัวอย่าง ${attachment.name}`} title="ตัวอย่างไฟล์" onClick={() => { const url = attachmentService.getAttachmentObjectUrl(attachment.id); if (url) window.open(url, '_blank'); }}>ตัวอย่าง</button>
+            {previewable && <button type="button" aria-label={`ตัวอย่าง ${attachment.name}`} title="ตัวอย่างไฟล์" onClick={() => { const url = attachmentService.getAttachmentObjectUrl(attachment.id); if (url) window.open(url, '_blank'); }}>ตัวอย่าง</button>}
             <button type="button" aria-label={`ดาวน์โหลด ${attachment.name}`} title="ดาวน์โหลดไฟล์" onClick={() => attachmentService.downloadAttachment(attachment.id)}>ดาวน์โหลด</button>
           </span>
         )}

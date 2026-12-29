@@ -152,6 +152,24 @@ describe('attachmentService — content lifecycle', () => {
   });
 });
 
+describe('attachmentService — SVG safety', () => {
+  it('downloads SVG server attachments instead of opening a preview URL', async () => {
+    const originalOpen = window.open;
+    const originalFetch = global.fetch;
+    const opens = [];
+    window.open = (...args) => opens.push(args);
+    global.fetch = jest.fn(() => Promise.resolve(new Response(new Blob(['svg'], { type: 'application/octet-stream' }), { status: 200 })));
+    try {
+      await attachmentService.previewServerAttachment({ fileId: 'svg-1', type: 'image/svg+xml', name: 'diagram.svg' });
+      expect(global.fetch).toHaveBeenCalled();
+      expect(opens).toHaveLength(0);
+    } finally {
+      window.open = originalOpen;
+      global.fetch = originalFetch;
+    }
+  });
+});
+
 describe('attachmentService — storage separation', () => {
   afterEach(() => {
     cleanupAttachmentService();

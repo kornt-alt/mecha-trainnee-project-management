@@ -39,13 +39,21 @@ router.get('/', wrap(async (req, res) => {
 
 router.use(requireLogin);
 
+const requireLabelAdmin = (req, _res, next) => {
+  if (!['ADMIN', 'MANAGEMENT'].includes(req.user.role)) {
+    next(new AppError('เฉพาะ ADMIN หรือ MANAGEMENT เท่านั้นที่แก้ไขหรือลบป้ายได้', 403));
+    return;
+  }
+  next();
+};
+
 router.post('/', wrap(async (req, res) => {
   const f = parse(req.body || {}, { isCreate: true });
   const [result] = await query('INSERT INTO labels (name, color) VALUES (?, ?)', [f.name, f.color]);
   res.status(201).json(labelView(await findLabel(result.insertId)));
 }));
 
-router.patch('/:id', wrap(async (req, res) => {
+router.patch('/:id', requireLabelAdmin, wrap(async (req, res) => {
   const current = await findLabel(req.params.id);
   if (!current) throw new AppError('ไม่พบป้าย', 404);
   const f = parse(req.body || {}, { isCreate: false });
@@ -54,7 +62,7 @@ router.patch('/:id', wrap(async (req, res) => {
   res.json(labelView(await findLabel(current.id)));
 }));
 
-router.delete('/:id', wrap(async (req, res) => {
+router.delete('/:id', requireLabelAdmin, wrap(async (req, res) => {
   const current = await findLabel(req.params.id);
   if (!current) throw new AppError('ไม่พบป้าย', 404);
   await query('DELETE FROM labels WHERE id = ?', [current.id]);

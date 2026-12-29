@@ -1071,11 +1071,13 @@ export function MockDataProvider({ children }) {
         return result;
       },
       updateLabel: (labelId, patch) => {
+        if (!['ADMIN', 'MANAGEMENT'].includes(stateRef.current.employees.find((employee) => String(employee.id) === String(stateRef.current.actorId))?.role)) return { error: 'เฉพาะ ADMIN หรือ MANAGEMENT เท่านั้นที่แก้ไขหรือลบป้ายได้' };
         const result = updateLabel(labelId, patch);
         if (ok(result)) send('updateLabel', () => ({ method: 'patch', url: `/labels/${labelId}`, body: { name: result.name, color: result.color } }));
         return result;
       },
       deleteLabel: (labelId) => {
+        if (!['ADMIN', 'MANAGEMENT'].includes(stateRef.current.employees.find((employee) => String(employee.id) === String(stateRef.current.actorId))?.role)) return null;
         const result = deleteLabel(labelId);
         if (result) send('deleteLabel', () => ({ method: 'del', url: `/labels/${labelId}` }));
         return result;
