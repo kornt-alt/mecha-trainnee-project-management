@@ -19,6 +19,7 @@ export default function CentralTelegramBotSettings() {
   const [error, setError] = useState('');
   const [success, setSuccess] = useState('');
   const busyRef = useRef(false);
+  const [counts, setCounts] = useState(null);
 
   const loadStatus = useCallback(async () => {
     setLoading(true);
@@ -88,12 +89,30 @@ export default function CentralTelegramBotSettings() {
             <Badge bg={configured ? 'success' : 'secondary'}>{statusText}</Badge>
           </div>
           <div className="central-telegram-metrics mb-3">
-            <Card className="border-0 shadow-sm"><Card.Body><span className="text-muted small">การเชื่อมต่อ Bot</span><strong>{statusText}</strong><span>{configured ? `@${status.botUsername}` : 'ต้องเชื่อมต่อก่อน'}</span></Card.Body></Card>
-            <Card className="border-0 shadow-sm"><Card.Body><span className="text-muted small">หัวข้อที่เปิดใช้งาน</span><strong>ดูในแท็บหัวข้อ</strong><span>จัดการ Topics และทดสอบการส่ง</span></Card.Body></Card>
-            <Card className="border-0 shadow-sm"><Card.Body><span className="text-muted small">เหตุการณ์ที่ route แล้ว</span><strong>ดูในแท็บการ route</strong><span>เลือก Topic ปลายทางตามเหตุการณ์</span></Card.Body></Card>
+            {[
+              ['M12 8V4M5 8h14v11H5zM9 13h.01M15 13h.01', 'การเชื่อมต่อ Bot', statusText, configured ? `@${status.botUsername}` : 'ต้องเชื่อมต่อก่อน'],
+              ['M4 5h16v11H9l-5 4z', 'หัวข้อที่เปิดใช้งาน', counts ? `${counts.topics} หัวข้อ` : '—', 'จัดการ Topics และทดสอบการส่ง'],
+              ['M6 4v16M6 8h8a4 4 0 0 1 4 4v8M15 17l3 3 3-3', 'เหตุการณ์ที่ route แล้ว', counts ? `${counts.routed} / ${counts.events} เหตุการณ์` : '—', 'เลือก Topic ปลายทางตามเหตุการณ์'],
+            ].map(([icon, label, value, hint]) => (
+              <Card key={label}><Card.Body>
+                <i aria-hidden="true"><svg viewBox="0 0 24 24"><path d={icon} /></svg></i>
+                <span>{label}</span><strong>{value}</strong><small>{hint}</small>
+              </Card.Body></Card>
+            ))}
           </div>
-          <Card className="central-telegram-steps border-0 shadow-sm mb-3"><Card.Body><div className="d-flex flex-wrap justify-content-between gap-3"><div className={configured ? 'is-complete' : 'is-current'}><b>1</b><span>เชื่อมต่อ Bot</span><small>{configured ? 'เสร็จแล้ว' : 'เริ่มที่นี่'}</small></div><div className="is-current"><b>2</b><span>เพิ่มหัวข้อ</span><small>{configured ? 'จัดการได้จากแท็บหัวข้อ' : 'รอการเชื่อมต่อ Bot'}</small></div><div><b>3</b><span>route เหตุการณ์</span><small>เลือก Topic ปลายทาง</small></div></div></Card.Body></Card>
-          <Card className="border-0 shadow-sm">
+          <Card className="central-telegram-steps mb-3"><Card.Body>
+            {[
+              ['เชื่อมต่อ Bot', configured ? 'เสร็จแล้ว' : 'เริ่มที่นี่', configured],
+              ['เพิ่มหัวข้อ', counts?.topics ? 'เสร็จแล้ว' : 'จัดการได้จากแท็บหัวข้อ', counts?.topics > 0],
+              ['route เหตุการณ์', counts?.routed ? 'เสร็จแล้ว' : 'เลือก Topic ปลายทาง', counts?.routed > 0],
+            ].map(([label, hint, done], index) => (
+              <div key={label} className={done ? 'is-complete' : ''}>
+                <b aria-hidden="true">{done ? '✓' : index + 1}</b>
+                <p><span>{index + 1}. {label}</span><small>{hint}</small></p>
+              </div>
+            ))}
+          </Card.Body></Card>
+          <Card className="central-telegram-bot">
             <Card.Header className="bg-white border-bottom py-3">
               <h2 className="h5 fw-semibold mb-0">การเชื่อมต่อ Bot</h2>
             </Card.Header>
@@ -109,17 +128,19 @@ export default function CentralTelegramBotSettings() {
                 </Alert>
               ) : (
                 <>
-                  <div className="d-flex align-items-center gap-2 mb-3">
-                    <span className="fw-semibold">สถานะ:</span>
-                    <Badge bg={configured ? 'success' : 'secondary'}>{statusText}</Badge>
+                  <div className="central-telegram-bot-grid">
+                  <div className="central-telegram-identity">
+                    <div className="d-flex align-items-center gap-2 mb-3">
+                      <strong>{status?.displayName || 'Central Bot'}</strong>
+                      <Badge bg={configured ? 'success' : 'secondary'}>{statusText}</Badge>
+                    </div>
+                    {configured && (
+                      <dl>
+                        <div><dt>ชื่อผู้ใช้ Bot</dt><dd>@{status.botUsername}</dd></div>
+                        <div><dt>เวอร์ชัน</dt><dd>{status.botVersion}</dd></div>
+                      </dl>
+                    )}
                   </div>
-                  {configured && (
-                    <dl className="row mb-4">
-                      <dt className="col-sm-3">ชื่อผู้ใช้ Bot</dt><dd className="col-sm-9">@{status.botUsername}</dd>
-                      {status.displayName && <><dt className="col-sm-3">ชื่อที่แสดง</dt><dd className="col-sm-9">{status.displayName}</dd></>}
-                      <dt className="col-sm-3">เวอร์ชัน</dt><dd className="col-sm-9">{status.botVersion}</dd>
-                    </dl>
-                  )}
                   <Form onSubmit={saveToken}>
                     <Form.Group className="mb-3" controlId="central-telegram-bot-token">
                       <Form.Label>{configured ? 'Token ใหม่สำหรับเปลี่ยน Bot' : 'Telegram Bot Token'}</Form.Label>
@@ -154,13 +175,14 @@ export default function CentralTelegramBotSettings() {
                       )}
                     </div>
                   </Form>
+                  </div>
                 </>
               )}
               {error && status && <Alert variant="danger" role="alert" className="mt-3 mb-0">{error}</Alert>}
               {success && <Alert variant="success" role="status" className="mt-3 mb-0">{success}</Alert>}
             </Card.Body>
           </Card>
-          <CentralTelegramRoutingPanel />
+          <CentralTelegramRoutingPanel onCounts={setCounts} />
         </Col>
       </Row>
     </Container>

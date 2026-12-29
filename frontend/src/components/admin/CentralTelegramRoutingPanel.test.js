@@ -19,13 +19,17 @@ beforeEach(() => {
   routingApi.listAmbiguousCentralDeliveries.mockResolvedValue({ items: [], total: 0, limit: 25, offset: 0 });
 });
 afterEach(() => { act(() => root.unmount()); container.remove(); });
+async function openTab(index) { await act(async () => { container.querySelectorAll('[role="tab"]')[index].click(); }); }
 async function flush() { await act(async () => { await Promise.resolve(); await Promise.resolve(); }); }
 
 test('shows destinations, existing route choices, delivery empty state and refresh action', async () => {
   act(() => root.render(<CentralTelegramRoutingPanel />)); await flush();
   expect(container.textContent).toContain('งานทั่วไป');
+  await openTab(1);
   const checkbox = container.querySelector('input[type="checkbox"]'); expect(checkbox.checked).toBe(true);
+  await openTab(2);
   expect(container.textContent).toContain('ยังไม่มีรายการส่ง');
+  await openTab(0);
   expect(container.textContent).toContain('ค้นหากลุ่ม/Topic');
 });
 
@@ -107,6 +111,7 @@ test('renders localized event category, producer availability, and explicit rout
     { eventType: 'TASK_REASSIGNED', category: 'TASK_ASSIGNMENT', categoryLabel: 'มอบหมายงาน', label: 'มอบหมายงานใหม่', description: 'ยังไม่มี API เปลี่ยนผู้รับผิดชอบ', producerStatus: 'no_producer', enabled: false, destinationIds: [] },
   ] });
   act(() => root.render(<CentralTelegramRoutingPanel />)); await flush();
+  await openTab(1);
   expect(container.textContent).toContain('โปรเจกต์');
   expect(container.textContent).toContain('สร้างโปรเจกต์');
   expect(container.textContent).toContain('เมื่อผู้ดูแลสร้างโปรเจกต์');
@@ -126,7 +131,7 @@ test('lists and inspects sanitized ambiguous deliveries with attempt and audit h
     reconciliation: [{ id: 4, attemptId: 55, adminUserId: 'admin-1', decisionType: 'delivery_not_found', reason: 'ตรวจแล้ว', resultingState: 'ambiguous', decisionAt: '2026-12-18' }],
   });
   act(() => root.render(<CentralTelegramRoutingPanel />)); await flush();
-  await act(async () => { [...container.querySelectorAll('[role="tab"]')][1].click(); await Promise.resolve(); }); await flush();
+  await act(async () => { [...container.querySelectorAll('[role="tab"]')][3].click(); await Promise.resolve(); }); await flush();
   expect(container.textContent).toContain('รายการกำกวม'); expect(container.textContent).toContain('AMBIGUOUS_TIMEOUT');
   expect(container.textContent).not.toContain('SECRET_PAYLOAD'); expect(container.textContent).not.toContain('SECRET_TOKEN');
   const inspect = [...container.querySelectorAll('button')].find((button) => button.textContent.includes('ตรวจสอบ'));
@@ -141,7 +146,7 @@ test('manual retry needs both acknowledgements and repeated clicks submit once',
   let resolveDecision;
   routingApi.reconcileCentralDelivery.mockReturnValue(new Promise((resolve) => { resolveDecision = resolve; }));
   act(() => root.render(<CentralTelegramRoutingPanel />)); await flush();
-  await act(async () => { [...container.querySelectorAll('[role="tab"]')][1].click(); await Promise.resolve(); }); await flush();
+  await act(async () => { [...container.querySelectorAll('[role="tab"]')][3].click(); await Promise.resolve(); }); await flush();
   await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('ตรวจสอบ')).click(); await Promise.resolve(); }); await flush();
   const selects = container.querySelectorAll('select');
   const valueSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
@@ -165,7 +170,7 @@ test('uncertain manual retry response refreshes state and never resubmits', asyn
   routingApi.getCentralDeliveryReconciliation.mockResolvedValue({ delivery: { id: 12, status: 'ambiguous' }, attempts: [{ id: 55, attemptNumber: 1, outcome: 'ambiguous' }], reconciliation: [] });
   routingApi.reconcileCentralDelivery.mockRejectedValue(new Error('uncertain network result'));
   act(() => root.render(<CentralTelegramRoutingPanel />)); await flush();
-  await act(async () => { [...container.querySelectorAll('[role="tab"]')][1].click(); await Promise.resolve(); }); await flush();
+  await act(async () => { [...container.querySelectorAll('[role="tab"]')][3].click(); await Promise.resolve(); }); await flush();
   await act(async () => { [...container.querySelectorAll('button')].find((button) => button.textContent.includes('ตรวจสอบ')).click(); await Promise.resolve(); }); await flush();
   const select = container.querySelector('select'); const selectSetter = Object.getOwnPropertyDescriptor(HTMLSelectElement.prototype, 'value').set;
   await act(async () => { selectSetter.call(select, 'confirmed_delivered'); select.dispatchEvent(new Event('change', { bubbles: true })); });
@@ -188,7 +193,7 @@ test('ignores a stale detail response after another delivery is selected', async
     .mockReturnValueOnce(new Promise((resolve) => { resolveOld = resolve; }))
     .mockReturnValueOnce(new Promise((resolve) => { resolveCurrent = resolve; }));
   act(() => root.render(<CentralTelegramRoutingPanel />)); await flush();
-  await act(async () => { [...container.querySelectorAll('[role="tab"]')][1].click(); await Promise.resolve(); }); await flush();
+  await act(async () => { [...container.querySelectorAll('[role="tab"]')][3].click(); await Promise.resolve(); }); await flush();
   const inspectButtons = [...container.querySelectorAll('button')].filter((button) => button.textContent.includes('ตรวจสอบ'));
   await act(async () => { inspectButtons[0].click(); inspectButtons[1].click(); });
   await act(async () => { resolveCurrent({ delivery: { id: 13, eventId: 'event-current', eventType: 'TASK_APPROVED', destinationName: 'Current topic', chatId: '-10013', messageThreadId: 24, status: 'ambiguous' }, attempts: [], reconciliation: [] }); await Promise.resolve(); });

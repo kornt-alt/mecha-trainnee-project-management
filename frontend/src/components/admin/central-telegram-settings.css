@@ -1,18 +1,37 @@
 /* Central Telegram admin layout and responsive presentation. */
-.central-telegram-hero { align-items: flex-start; display: flex; gap: 1rem; justify-content: space-between; }
-.central-telegram-metrics { display: grid; gap: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr)); }
-.central-telegram-metrics .card-body { display: grid; gap: .25rem; }
-.central-telegram-metrics strong { font-size: 1.15rem; }
-.central-telegram-metrics span:last-child { color: var(--bs-secondary-color); font-size: .875rem; }
-.central-telegram-steps .card-body { display: flex; justify-content: center; }
-.central-telegram-steps .card-body > div { display: grid; gap: 1rem; grid-template-columns: repeat(3, minmax(0, 1fr)); width: 100%; }
-.central-telegram-steps .card-body > div > div { border-left: 3px solid var(--bs-border-color); display: grid; gap: .15rem; padding-left: .75rem; }
-.central-telegram-steps .card-body > div > div.is-current { border-left-color: var(--bs-primary); }
-.central-telegram-steps .card-body > div > div.is-complete { border-left-color: var(--bs-success); }
-.central-telegram-steps b { align-items: center; background: var(--bs-light); border-radius: 50%; display: inline-flex; height: 1.7rem; justify-content: center; width: 1.7rem; }
-.central-telegram-steps small { color: var(--bs-secondary-color); }
+.central-telegram-hero { display: flex; justify-content: space-between; align-items: flex-start; gap: 1rem; }
+.central-telegram-metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 1rem; }
+.central-telegram-metrics .card, .central-telegram-steps, .central-telegram-bot, .central-telegram-workspace .card {
+  border: 1px solid var(--bs-border-color); border-radius: 1rem; box-shadow: 0 1px 3px rgba(15, 23, 42, .06); background: var(--bs-body-bg); overflow: hidden;
+}
+.central-telegram-metrics .card-body { display: grid; gap: .2rem; padding: 1.25rem; }
+.central-telegram-metrics i { display: grid; place-items: center; width: 2.5rem; height: 2.5rem; margin-bottom: .6rem; border-radius: .75rem; color: var(--bs-primary); background: rgba(var(--bs-primary-rgb), .1); }
+.central-telegram-metrics svg { width: 1.3rem; height: 1.3rem; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.central-telegram-metrics strong { font-size: 1.4rem; }
+.central-telegram-metrics small, .central-telegram-steps small { color: var(--bs-secondary-color); }
+.central-telegram-steps .card-body { display: flex; align-items: center; gap: .75rem; padding: 1.25rem; }
+.central-telegram-steps .card-body > div { display: flex; align-items: center; gap: .75rem; flex: 1; }
+.central-telegram-steps .card-body > div:not(:last-child)::after { content: ''; flex: 1; height: 2px; background: var(--bs-border-color); }
+.central-telegram-steps b { display: grid; place-items: center; flex: none; width: 2.25rem; height: 2.25rem; border-radius: 50%; color: var(--bs-primary); background: rgba(var(--bs-primary-rgb), .1); }
+.central-telegram-steps .is-complete b { color: #fff; background: var(--bs-success); }
+.central-telegram-steps p { display: grid; margin: 0; font-weight: 600; }
+.central-telegram-steps small { font-weight: 400; }
+.central-telegram-bot .card-header { padding-inline: 1.25rem; }
+.central-telegram-bot .card-body { padding: 1.25rem; }
+.central-telegram-bot-grid { display: grid; grid-template-columns: 5fr 7fr; gap: 1.5rem; }
+.central-telegram-identity { padding: 1.25rem; border-radius: .875rem; background: var(--bs-tertiary-bg); border: 1px solid var(--bs-border-color); }
+.central-telegram-identity dl { margin: 0; }
+.central-telegram-identity dl > div { display: flex; justify-content: space-between; gap: 1rem; padding: .6rem 0; border-top: 1px solid var(--bs-border-color); }
+.central-telegram-identity dt { font-weight: 400; color: var(--bs-secondary-color); }
+.central-telegram-identity dd { margin: 0; font-weight: 600; overflow-wrap: anywhere; }
+.central-telegram-tabs { display: flex; gap: .25rem; overflow-x: auto; padding: .35rem; border-radius: .875rem; background: var(--bs-secondary-bg); }
+.central-telegram-tabs > button { flex: 1; white-space: nowrap; border: 0; border-radius: .65rem; }
+.central-telegram-workspace .card-header { padding: 1rem 1.25rem; }
+.central-telegram-workspace th { font-size: .8rem; font-weight: 600; color: var(--bs-secondary-color); }
+.central-telegram-workspace td { vertical-align: middle; }
 @media (max-width: 768px) {
-  .central-telegram-hero { align-items: flex-start; flex-direction: column; }
-  .central-telegram-metrics, .central-telegram-steps .card-body > div { grid-template-columns: 1fr; }
-  .central-telegram-steps .card-body > div > div { border-left: 0; border-top: 2px solid var(--bs-border-color); padding-left: 0; padding-top: .6rem; }
+  .central-telegram-hero { flex-direction: column; }
+  .central-telegram-metrics, .central-telegram-bot-grid { grid-template-columns: 1fr; }
+  .central-telegram-steps .card-body { flex-direction: column; align-items: stretch; }
+  .central-telegram-steps .card-body > div::after { display: none; }
 }
