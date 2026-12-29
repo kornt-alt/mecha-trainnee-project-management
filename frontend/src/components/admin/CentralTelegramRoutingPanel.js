@@ -21,7 +21,7 @@ export default function CentralTelegramRoutingPanel() {
   const [success, setSuccess] = useState('');
   const [testSendingId, setTestSendingId] = useState(null);
   const [testFeedback, setTestFeedback] = useState(null);
-  const [activeTab, setActiveTab] = useState('settings');
+  const [activeTab, setActiveTab] = useState('topics');
   const testSendLock = useRef(false);
 
   const refresh = useCallback(async (offset = 0) => {
@@ -103,13 +103,14 @@ export default function CentralTelegramRoutingPanel() {
   return (
     <div className="d-grid gap-3 mt-4">
       <div role="tablist" aria-label="การจัดการ Telegram" className="d-flex flex-wrap gap-2">
-        <Button role="tab" aria-selected={activeTab === 'settings'} variant={activeTab === 'settings' ? 'primary' : 'outline-primary'} onClick={() => setActiveTab('settings')}>การตั้งค่าและประวัติ</Button>
-        <Button role="tab" aria-selected={activeTab === 'reconciliation'} variant={activeTab === 'reconciliation' ? 'primary' : 'outline-primary'} onClick={() => setActiveTab('reconciliation')}>รายการกำกวม</Button>
+        {[['topics', 'การตั้งค่าและประวัติ'], ['routing', 'รายการกำกวม'], ['history', 'หัวข้อ'], ['reconciliation', 'รายการกำกวม']].map(([tab, label]) => (
+          <Button key={tab} role="tab" aria-selected={activeTab === tab} variant={activeTab === tab ? 'primary' : 'outline-primary'} onClick={() => setActiveTab(tab)}>{label}</Button>
+        ))}
       </div>
-      {activeTab === 'reconciliation' ? <AmbiguousDeliveriesPanel /> : <>
+      {(activeTab === 'routing' || activeTab === 'reconciliation') ? <AmbiguousDeliveriesPanel /> : <>
       {error && <Alert variant="danger" role="alert">{error}</Alert>}
       {success && <Alert variant="success" role="status">{success}</Alert>}
-      <Card className="border-0 shadow-sm">
+      {(activeTab === 'topics' || activeTab === 'routing') && <Card className="border-0 shadow-sm">
         <Card.Header className="bg-white"><h2 className="h5 mb-0">Supergroup และ Topics</h2></Card.Header>
         <Card.Body>
           <p className="text-muted">เพิ่ม Central Bot เป็นผู้ดูแลกลุ่มพร้อมสิทธิ์ส่งข้อความ Bot API ไม่สามารถแจกแจง Topics ทั้งหมดได้</p>
@@ -127,8 +128,8 @@ export default function CentralTelegramRoutingPanel() {
           {!loading && destinations.length > 0 && !destinations.some((destination) => Boolean(destination.isEnabled)) && <p className="text-warning small mt-3 mb-0">ยังไม่มี Topic ที่เปิดใช้งานสำหรับส่งข้อความทดสอบจริง กรุณาเปิดใช้งานปลายทางก่อน</p>}
           {loading ? <div role="status" className="mt-3"><Spinner size="sm" /> กำลังโหลด...</div> : destinations.length === 0 ? <p className="text-muted mt-3 mb-0">ยังไม่มี Topic ที่เปิดใช้งานสำหรับส่งข้อความทดสอบจริง กรุณาเพิ่มหรือเปิดใช้งาน Topic ก่อน</p> : <Table responsive size="sm" className="mt-3"><thead><tr><th>ชื่อ</th><th>Chat ID</th><th>Thread ID</th><th>สถานะ</th><th>ทดสอบ Bot</th><th /></tr></thead><tbody>{destinations.map((destination) => <tr key={destination.id}><td>{destination.displayName}</td><td>{destination.chatId}</td><td>{destination.messageThreadId}</td><td>{destination.isEnabled ? 'เปิดใช้งาน' : 'ปิดใช้งาน'}</td><td><Button size="sm" variant="outline-primary" disabled={busy || testSendingId !== null || !destination.isEnabled} onClick={() => sendTest(destination)}>{testSendingId === destination.id && <Spinner size="sm" className="me-1" />} {testSendingId === destination.id ? 'กำลังส่งข้อความทดสอบจริง...' : 'ส่งข้อความทดสอบจริง'}</Button>{testFeedback?.id === destination.id && <div className={testFeedback.variant === 'danger' ? 'text-danger small mt-1' : 'text-success small mt-1'} role={testFeedback.variant === 'danger' ? 'alert' : 'status'} aria-live="polite">{testFeedback.message}</div>}</td><td><div className="d-flex gap-1"><Button size="sm" variant="outline-primary" disabled={busy || testSendingId !== null} onClick={() => { setEditingId(destination.id); setForm({ displayName: destination.displayName, chatId: destination.chatId, messageThreadId: String(destination.messageThreadId), description: destination.description || '' }); }}>แก้ไข</Button>{destination.isEnabled && <Button size="sm" variant="outline-danger" disabled={busy || testSendingId !== null} onClick={() => perform(() => disableCentralDestination(destination.id), 'ปิดใช้งาน Topic แล้ว')}>ปิด</Button>}</div></td></tr>)}</tbody></Table>}
         </Card.Body>
-      </Card>
-      <Card className="border-0 shadow-sm">
+      </Card>}
+      {(activeTab === 'topics' || activeTab === 'routing') && <Card className="border-0 shadow-sm">
         <Card.Header className="bg-white"><h2 className="h5 mb-0">เส้นทางเหตุการณ์</h2></Card.Header>
         <Card.Body>{routes.map((route) => {
           const enabledDestinations = destinations.filter((item) => item.isEnabled);
@@ -143,11 +144,11 @@ export default function CentralTelegramRoutingPanel() {
             {enabledDestinations.length === 0 ? <div className="text-muted">ยังไม่มี Topic ที่เปิดใช้งาน</div> : enabledDestinations.map((item) => <Form.Check key={item.id} type="checkbox" label={`${item.displayName} · ${item.chatId} · Thread ${item.messageThreadId}`} checked={Boolean(route.destinationIds?.includes(Number(item.id)))} disabled={busy || !hasProducer} onChange={(event) => updateRoute(route.eventType, Number(item.id), event.target.checked)} />)}
           </fieldset>;
         })}</Card.Body>
-      </Card>
-      <Card className="border-0 shadow-sm">
+      </Card>}
+      {(activeTab === 'history' || activeTab === 'topics') && <Card className="border-0 shadow-sm">
         <Card.Header className="bg-white d-flex justify-content-between"><h2 className="h5 mb-0">ประวัติการส่ง</h2><Button size="sm" variant="outline-secondary" disabled={loading} onClick={() => refresh(history.offset)}>รีเฟรช</Button></Card.Header>
         <Card.Body>{loading ? <div role="status"><Spinner size="sm" /> กำลังโหลด...</div> : history.items.length === 0 ? <p className="text-muted mb-0">ยังไม่มีรายการส่ง</p> : <><Table responsive><thead><tr><th>เหตุการณ์</th><th>Topic</th><th>สถานะ</th><th>ครั้งที่ส่ง</th><th>ข้อผิดพลาด</th><th>สร้างเมื่อ</th><th>ส่งเมื่อ</th></tr></thead><tbody>{history.items.map((item) => <tr key={item.id}><td>{item.eventType}</td><td>{item.destinationName}</td><td>{item.status}</td><td>{item.attemptCount}</td><td>{item.lastErrorMessage || item.lastErrorCategory || '—'}</td><td>{item.createdAt || '—'}</td><td>{item.deliveredAt || '—'}</td></tr>)}</tbody></Table><div className="d-flex gap-2"><Button size="sm" disabled={!history.offset || loading} onClick={() => refresh(Math.max(0, history.offset - history.limit))}>ก่อนหน้า</Button><Button size="sm" disabled={history.offset + history.limit >= history.total || loading} onClick={() => refresh(history.offset + history.limit)}>ถัดไป</Button></div></>}</Card.Body>
-      </Card>
+      </Card>}
       </>}
     </div>
   );

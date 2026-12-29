@@ -1,6 +1,7 @@
 // frontend/src/components/admin/CentralTelegramBotSettings.js — Admin screen for the single Central Telegram Bot.
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, Badge, Button, Card, Col, Container, Form, Row, Spinner } from 'react-bootstrap';
+import './central-telegram-settings.css';
 import CentralTelegramRoutingPanel from './CentralTelegramRoutingPanel';
 import {
   connectCentralBot,
@@ -82,10 +83,16 @@ export default function CentralTelegramBotSettings() {
     <Container fluid className="py-4">
       <Row className="justify-content-center">
         <Col xl={8} lg={10}>
-          <div className="mb-3">
-            <h1 className="h3 fw-bold mb-1">จัดการ Telegram Bot กลาง</h1>
-            <p className="text-muted mb-0">ตั้งค่า Bot กลางสำหรับระบบแจ้งเตือน MECHA</p>
+          <div className="central-telegram-hero mb-3">
+            <div><p className="text-uppercase small fw-semibold mb-1 text-primary">ศูนย์ควบคุมการแจ้งเตือน</p><h1 className="h3 fw-bold mb-1">จัดการ Telegram Bot กลาง</h1><p className="text-muted mb-0">ตั้งค่า Bot กลางสำหรับระบบแจ้งเตือน MECHA</p></div>
+            <Badge bg={configured ? 'success' : 'secondary'}>{statusText}</Badge>
           </div>
+          <div className="central-telegram-metrics mb-3">
+            <Card className="border-0 shadow-sm"><Card.Body><span className="text-muted small">การเชื่อมต่อ Bot</span><strong>{statusText}</strong><span>{configured ? `@${status.botUsername}` : 'ต้องเชื่อมต่อก่อน'}</span></Card.Body></Card>
+            <Card className="border-0 shadow-sm"><Card.Body><span className="text-muted small">หัวข้อที่เปิดใช้งาน</span><strong>ดูในแท็บหัวข้อ</strong><span>จัดการ Topics และทดสอบการส่ง</span></Card.Body></Card>
+            <Card className="border-0 shadow-sm"><Card.Body><span className="text-muted small">เหตุการณ์ที่ route แล้ว</span><strong>ดูในแท็บการ route</strong><span>เลือก Topic ปลายทางตามเหตุการณ์</span></Card.Body></Card>
+          </div>
+          <Card className="central-telegram-steps border-0 shadow-sm mb-3"><Card.Body><div className="d-flex flex-wrap justify-content-between gap-3"><div className={configured ? 'is-complete' : 'is-current'}><b>1</b><span>เชื่อมต่อ Bot</span><small>{configured ? 'เสร็จแล้ว' : 'เริ่มที่นี่'}</small></div><div className="is-current"><b>2</b><span>เพิ่มหัวข้อ</span><small>{configured ? 'จัดการได้จากแท็บหัวข้อ' : 'รอการเชื่อมต่อ Bot'}</small></div><div><b>3</b><span>route เหตุการณ์</span><small>เลือก Topic ปลายทาง</small></div></div></Card.Body></Card>
           <Card className="border-0 shadow-sm">
             <Card.Header className="bg-white border-bottom py-3">
               <h2 className="h5 fw-semibold mb-0">การเชื่อมต่อ Bot</h2>
