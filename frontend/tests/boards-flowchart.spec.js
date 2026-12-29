@@ -1086,8 +1086,8 @@ test.describe('Selection visuals — silhouette-hugging, no rectangular frame', 
     await page.waitForTimeout(300);
     await page.locator('[data-obj-id="A"] input').fill('วงกลม');
     await page.keyboard.press('Enter');
-    await page.waitForTimeout(400);
-    expect((await readBoard(page)).items.find((i) => i.id === 'A').text).toBe('วงกลม');
+    // ข้อความบันทึกหลังหยุดพิมพ์ 500ms
+    await expect.poll(async () => (await readBoard(page)).items.find((i) => i.id === 'A').text).toBe('วงกลม');
   });
 });
 

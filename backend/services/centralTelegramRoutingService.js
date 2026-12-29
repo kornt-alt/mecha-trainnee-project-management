@@ -11,12 +11,12 @@ const EVENT_TYPES = Object.freeze([
   'TASK_REVISION_REQUESTED', 'TASK_REASSIGNED',
 ]);
 const EVENT_METADATA = Object.freeze({
-  PROJECT_CREATED: { category: 'PROJECT', categoryLabel: 'โปรเจกต์', label: 'สร้างโปรเจกต์', description: 'เมื่อผู้ดูแลสร้างโปรเจกต์', producerStatus: 'implemented' },
-  TASK_ASSIGNED: { category: 'TASK_ASSIGNMENT', categoryLabel: 'มอบหมายงาน', label: 'สร้างและมอบหมายงาน', description: 'เมื่อผู้ดูแลสร้างงานและมอบหมายให้พนักงาน', producerStatus: 'implemented' },
-  TASK_REASSIGNED: { category: 'TASK_ASSIGNMENT', categoryLabel: 'มอบหมายงาน', label: 'มอบหมายงานใหม่', description: 'ยังไม่มี API เปลี่ยนผู้รับผิดชอบใน Backend ปัจจุบัน', producerStatus: 'no_producer' },
-  TASK_SUBMITTED_FOR_REVIEW: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'ส่งงานให้ตรวจ', description: 'เมื่อพนักงานส่งงานที่ทำเสร็จเพื่อให้ผู้ดูแลตรวจ', producerStatus: 'implemented' },
-  TASK_APPROVED: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'อนุมัติงาน', description: 'เมื่อผู้ดูแลอนุมัติงานที่รอตรวจ', producerStatus: 'implemented' },
-  TASK_REVISION_REQUESTED: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'ขอแก้ไขงาน', description: 'เมื่อผู้ดูแลขอให้พนักงานแก้ไขงาน', producerStatus: 'implemented' },
+  PROJECT_CREATED: { category: 'PROJECT', categoryLabel: 'โปรเจกต์', label: 'สร้างโปรเจกต์', description: 'เมื่อมีคนสร้างโปรเจกต์', producerStatus: 'implemented' },
+  TASK_ASSIGNED: { category: 'TASK_ASSIGNMENT', categoryLabel: 'มอบหมายงาน', label: 'สร้างและมอบหมายงาน', description: 'เมื่อสร้างงานใหม่และมอบหมายผู้รับผิดชอบ', producerStatus: 'implemented' },
+  TASK_REASSIGNED: { category: 'TASK_ASSIGNMENT', categoryLabel: 'มอบหมายงาน', label: 'มอบหมายงานใหม่', description: 'เมื่อโอนงานให้ผู้รับผิดชอบคนใหม่', producerStatus: 'implemented' },
+  TASK_SUBMITTED_FOR_REVIEW: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'ส่งงานให้ตรวจ', description: 'เมื่อส่งงานให้ผู้ตรวจ', producerStatus: 'implemented' },
+  TASK_APPROVED: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'อนุมัติงาน', description: 'เมื่องานผ่านการตรวจ', producerStatus: 'implemented' },
+  TASK_REVISION_REQUESTED: { category: 'TASK_REVIEW', categoryLabel: 'ตรวจงาน', label: 'ขอแก้ไขงาน', description: 'เมื่อผู้ตรวจส่งงานกลับให้แก้ไข', producerStatus: 'implemented' },
 });
 const DESTINATION_SELECT = `SELECT id, display_name AS displayName, chat_id AS chatId,
   message_thread_id AS messageThreadId, description, is_enabled AS isEnabled,
@@ -56,7 +56,7 @@ function createCentralTelegramRoutingService(deps = {}) {
 
   async function listDestinations() {
     const [rows] = await query(`${DESTINATION_SELECT} ORDER BY display_name, id`);
-    return rows;
+    return rows.map((row) => ({ ...row, isEnabled: Boolean(Number(row.isEnabled)) })); // TINYINT → boolean (0 ใน JSX จะพิมพ์เลข 0)
   }
 
   async function saveDestination(input, id = null) {
@@ -194,7 +194,7 @@ function createCentralTelegramRoutingService(deps = {}) {
       safePayload.actor = {
         displayName: typeof actor.displayName === 'string' && actor.displayName.trim() ? actor.displayName.trim().slice(0, 100) : 'ไม่ระบุชื่อ',
         userId: typeof actor.userId === 'string' && actor.userId.trim() ? actor.userId.trim().slice(0, 20) : null,
-        role: ['ADMIN', 'USER'].includes(actor.role) ? actor.role : null,
+        role: ['ADMIN', 'MANAGEMENT', 'USER'].includes(actor.role) ? actor.role : null,
       };
     }
     const [routes] = await conn.execute(`SELECT d.id, d.display_name, d.chat_id, d.message_thread_id,

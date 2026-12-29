@@ -61,16 +61,16 @@ test('manual dismissal clears a remembered record and stores a guest tab session
   view.unmount();
 });
 
-test('remembered employee ID never restores authentication without a backend JWT', async () => {
+test('a valid remembered device is restored into an authenticated tab session without consuming its 24h record', async () => {
   const expiresAt = Date.now() + REMEMBERED_TTL_MS - 1000;
   window.localStorage.setItem(REMEMBERED_KEY, JSON.stringify({ employeeId: 'emp-009', expiresAt }));
 
   const view = mount();
   await flush();
 
-  expect(window.sessionStorage.getItem('mecha.session')).toBeNull();
+  expect(JSON.parse(window.sessionStorage.getItem('mecha.session'))).toEqual({ employeeId: 'emp-009' });
   expect(JSON.parse(window.localStorage.getItem(REMEMBERED_KEY))).toEqual({ employeeId: 'emp-009', expiresAt });
-  expect(view.container.querySelector('.login-modal-panel')).not.toBeNull();
+  expect(view.container.querySelector('.login-modal-panel')).toBeNull();
   view.unmount();
 });
 

@@ -18,6 +18,11 @@ const MAX_LEASE_SECONDS = 300;
 const MAX_CLAIM_LEASE_SECONDS = MAX_LEASE_SECONDS - 60;
 const DISPATCH_SAFETY_MARGIN_SECONDS = 5;
 
+const EVENT_TEXT = {
+  TASK_ASSIGNED: 'คุณได้รับมอบหมายงานใหม่', TASK_SUBMITTED_FOR_REVIEW: 'มีงานรอคุณตรวจ', TASK_APPROVED: 'งานของคุณผ่านการตรวจแล้ว',
+  TASK_REVISION_REQUESTED: 'งานของคุณถูกส่งกลับให้แก้ไข', TASK_REASSIGNED: 'มีการเปลี่ยนผู้รับผิดชอบงาน',
+};
+
 function formatPlainTextMessage(delivery) {
   let payload = {};
   try {
@@ -26,7 +31,7 @@ function formatPlainTextMessage(delivery) {
     payload = {};
   }
   const title = payload.taskTitle ? `: ${payload.taskTitle}` : '';
-  return `[MECHA] แจ้งเตือน (${delivery.event_type})${title}`;
+  return `[MECHA] ${EVENT_TEXT[delivery.event_type] || 'แจ้งเตือน'}${title}`;
 }
 
 function createTelegramDeliveryWorker(deps = {}) {

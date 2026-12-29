@@ -4,6 +4,7 @@ import { createRoot } from 'react-dom/client';
 import Projects from '../components/Projects';
 import Tasks from '../components/Tasks';
 import SummaryCards from '../components/dashboard/SummaryCards';
+import { MockDataContext } from '../context/MockDataContext';
 import { today, toLocalDateKey } from './localDate';
 
 jest.mock('react-router-dom', () => ({
@@ -12,8 +13,9 @@ jest.mock('react-router-dom', () => ({
   Link: ({ to, children, ...props }) => <a href={to} {...props}>{children}</a>,
 }));
 
-let mockApiFixture = {};
-jest.mock('./api', () => ({ useLoad: (url) => ({ data: mockApiFixture[url] ?? [], error: null, loading: false, reload: jest.fn() }), api: { get: jest.fn(), post: jest.fn(), put: jest.fn(), del: jest.fn() } }));
+jest.mock('./api', () => ({
+  useLoad: () => ({ data: null, error: null, loading: false, reload: jest.fn() }),
+}));
 
 describe('local date keys', () => {
   test('pads the month and day and preserves the local year boundary', () => {
@@ -66,15 +68,21 @@ describe('date-key consumers', () => {
   afterEach(() => {
     act(() => root.unmount());
     container.remove();
-    window.sessionStorage.clear();
     jest.useRealTimers();
     window.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
   });
 
   function render(component, overrides) {
-    mockApiFixture = { '/projects': overrides?.projects || [], '/tasks': overrides?.tasks || [], '/employees': [], '/labels': [] };
-    window.sessionStorage.setItem('mecha.session', JSON.stringify({ employeeId: 'emp-008', user: { userid: 'emp-008', role: 'ADMIN' } }));
-    act(() => root.render(component));
+    const context = {
+      projects: [], tasks: [], deliverables: [], projectCosts: [], actorId: 'emp-008',
+      org: { divisions: [], sections: [], teams: [] },
+      access: {
+        canManage: () => true, canDeleteProject: () => false, canCreateProject: true,
+        isAdmin: true, roleIn: () => '', ownsByScope: () => false,
+      },
+      ...overrides,
+    };
+    act(() => root.render(<MockDataContext.Provider value={context}>{component}</MockDataContext.Provider>));
   }
 
   test('Projects preserves urgency order, ties, and the new project start date', () => {

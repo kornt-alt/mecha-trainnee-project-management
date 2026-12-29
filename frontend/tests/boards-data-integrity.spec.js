@@ -105,7 +105,7 @@ test.describe('Hostile or missing stored data', () => {
     await page.goto(`${BASE}/projects/1`);
     await expect(page.getByTestId('project-boards-panel')).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId('project-boards-empty')).toBeVisible();
-    await expect(page.getByTestId('project-boards-count')).toHaveText('0 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('0');
     expect(errors).toEqual([]);
   });
 
@@ -186,7 +186,7 @@ test.describe('Numeric vs string project ids', () => {
     await page.goto(`${BASE}/projects/1`);
     await expect(page.getByTestId('project-boards-panel')).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId('project-board-link-num-board')).toBeVisible();
-    await expect(page.getByTestId('project-boards-count')).toHaveText('1 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('1');
   });
 
   test('a projectId of "0" is a real id, not a blank one', async ({ page }) => {

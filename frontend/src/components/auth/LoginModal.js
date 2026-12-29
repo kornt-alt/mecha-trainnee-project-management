@@ -1,16 +1,32 @@
 // frontend/src/components/auth/LoginModal.js — หน้าต่างเข้าสู่ระบบด้วยรหัสพนักงาน + animation บัตรพนักงาน
 //
+// ช่วงยังไม่ต่อ backend: ค้นรหัสจาก currentEmployees() (emp-001 …) รหัสผ่านอะไรก็ได้ → App.js ตั้งผู้ใช้ปัจจุบัน + เก็บ session
+// โหมด api (utils/dataSource.js): submitForm เรียก POST /auth/login จริง · โหมด mock: ค้นรายชื่อพนักงาน รหัสผ่านอะไรก็ได้
+// โหมด api มีลิงก์ "สมัครใช้งาน" → RegisterForm แทนที่ฟอร์มในคอลัมน์ซ้าย (บัญชีรอ ADMIN อนุมัติ) · mock ไม่มี (ไม่มีรหัสผ่านจริง)
+// โหมด api มีปุ่มสลับ "รหัสพนักงาน | แตะบัตร" — แตะบัตร = POST /auth/login-card (เครื่องอ่านพิมพ์รหัส + Enter เอง → ส่งทันที)
+//   ช่องบัตร type=password ไม่โชว์รหัสบนจอ (แบบ MECHA2_QC_GAUGE_SYSTEM AdminLoginForm) · ผิด = ล้างช่องให้แตะใหม่ได้ทันที
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import EmployeeIdCard from './EmployeeIdCard';
-import { api } from '../../utils/api';
-import { setRememberedSession, clearRememberedSession, setAuthenticatedSession } from '../../utils/session';
+import RegisterForm from './RegisterForm';
 import { currentEmployees } from '../../data/employeeStore';
-import { login } from '../../services/authService';
-import { getRememberedSession, setLoginSession, setRememberedSession, clearRememberedSession } from '../../utils/session';
+import { setRememberedSession, clearRememberedSession, stageAuthToken } from '../../utils/session';
+import { api } from '../../utils/api';
+import { isApiMode } from '../../utils/dataSource';
 
 // สีพื้นรูปบนบัตร — วนตามลำดับพนักงาน (mock ไม่มีรูปจริง)
 const CARD_TONES = ['#60a5fa', '#7dd3fc', '#93c5fd', '#a5b4fc', '#67e8f9', '#818cf8', '#38bdf8', '#c4b5fd'];
+// ค้นจากรายชื่อล่าสุดทุกครั้ง (ผู้ใช้ที่เพิ่ม / แก้ในหน้าจัดการผู้ใช้ login ได้ทันที)
+const loginEmployees = () => currentEmployees().map((person, index) => ({
+  id: person.id,
+  name: person.name,
+  position: person.position,
+  department: person.department,
+  tone: CARD_TONES[index % CARD_TONES.length],
+  isActive: person.isActive !== false,
+}));
 const ID_PATTERN = /^emp-\d{3,}$/;
+const findEmployee = (value) => loginEmployees().find((item) => item.id === String(value).trim().toLowerCase()) || null;
+
 const wait = (duration, signal) => {
   if (signal?.aborted) return Promise.resolve(false);
   if (duration <= 0) return Promise.resolve(true);
@@ -58,7 +74,7 @@ const FOCUSABLE_SELECTOR = 'button:not([disabled]), input:not([disabled]), a[hre
 
 export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }) {
   const [isOpen, setIsOpen] = useState(true);
-  const [employeeId, setEmployeeId] = useState(() => getRememberedSession()?.employeeId || '');
+  const [employeeId, setEmployeeId] = useState('');
   const [employee, setEmployee] = useState(null);
   const [password, setPassword] = useState('');
   const [showPassword, setShowPassword] = useState(false);
@@ -72,8 +88,12 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
   const [isCardMoving, setIsCardMoving] = useState(false);
   const [isPreviewExpanded, setIsPreviewExpanded] = useState(false);
   const [cardTransform, setCardTransform] = useState('none');
-  const [remember, setRemember] = useState(Boolean(getRememberedSession()));
-  const [isAuthenticating, setIsAuthenticating] = useState(false);
+  const [remember, setRemember] = useState(false);
+  const [mode, setMode] = useState('login'); // 'login' | 'register'
+  const [method, setMethod] = useState('password'); // 'password' | 'card' (card = โหมด api เท่านั้น)
+  const [cardCode, setCardCode] = useState('');
+  const [cardError, setCardError] = useState('');
+  const cardRef = useRef(null);
   const runningRef = useRef(false);
   const lastStateRef = useRef('');
   const employeeIdRef = useRef(null);
@@ -117,7 +137,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     const value = event.target.value;
     const normalizedId = value.trim().toLowerCase();
     const isCompleteId = ID_PATTERN.test(normalizedId);
-    const match = null;
+    const match = normalizedId ? findEmployee(normalizedId) : null;
     setEmployeeId(value);
     setEmployee(match);
     setErrors((previous) => ({ ...previous, employeeId: '' }));
@@ -136,6 +156,8 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
   };
 
   const resetDemo = () => {
+    setCardCode('');
+    setCardError('');
     setEmployeeId('');
     setEmployee(null);
     setPassword('');
@@ -161,8 +183,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     if (onDismiss) onDismiss();
   };
 
-  const runSignature = async (matchedEmployee, authenticated) => {
-  const runSignature = async (matchedEmployee, authResponse) => {
+  const runSignature = async (matchedEmployee) => {
     const controller = new AbortController();
     animationControllerRef.current = controller;
     const { signal } = controller;
@@ -215,76 +236,119 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
     setIsRunning(false);
     setIsOpen(false);
     resetDemo();
-    if (authenticated) setAuthenticatedSession(authenticated);
-    setLoginSession(authResponse);
     if (onLoggedIn) onLoggedIn(matchedEmployee);
   };
 
-  const submitForm = async (event) => {
+  // ผ่าน server แล้ว (รหัสผ่าน / บัตร) — เก็บ token รอ setLoginSession หลัง animation
+  const finishServerLogin = ({ token, user }) => {
+    stageAuthToken(token);
+    if (remember) setRememberedSession(user.employeeId);
+    runningRef.current = false;
+    setStatus('');
+    const card = { ...(employee || {}), id: user.employeeId, name: user.name, position: user.position || employee?.position, tone: employee?.tone || CARD_TONES[0], isActive: true };
+    setEmployee(card); // แตะบัตรไม่ได้พิมพ์รหัส — โชว์บัตรของคนที่เข้าก่อน animation
+    runSignature(card);
+  };
+
+  // โหมด api — server ตัดสิน (ข้อความเดียวทุกกรณีที่ผิด กันเดารหัสพนักงาน)
+  const submitToServer = async (normalizedId) => {
+    runningRef.current = true;
+    setStatus('กำลังตรวจสอบ…');
+    try {
+      finishServerLogin(await api.post('/auth/login', { userid: normalizedId, password }));
+    } catch (err) {
+      runningRef.current = false;
+      setStatus('');
+      setErrors({ employeeId: '', password: err.message || 'เข้าสู่ระบบไม่สำเร็จ' });
+      modalRef.current?.querySelector('#login-password')?.focus();
+    }
+  };
+
+  // แตะบัตร — ผิดแล้วล้างช่อง + focus กลับ (คนยืนหน้าเครื่องอ่านแตะใหม่ได้เลย ไม่ต้องลบเอง)
+  const submitCard = async () => {
+    const rfid = cardCode.trim();
+    if (!rfid) { setCardError('แตะบัตรที่เครื่องอ่าน หรือพิมพ์รหัสบัตร'); cardRef.current?.focus(); return; }
+    runningRef.current = true;
+    setCardError('');
+    setStatus('กำลังตรวจสอบบัตร…');
+    try {
+      finishServerLogin(await api.post('/auth/login-card', { rfid }));
+    } catch (err) {
+      runningRef.current = false;
+      setStatus('');
+      setCardCode('');
+      setCardError(err.message || 'เข้าสู่ระบบด้วยบัตรไม่สำเร็จ');
+      cardRef.current?.focus();
+    }
+  };
+
+  const chooseMethod = (next) => {
+    if (runningRef.current || next === method) return;
+    resetDemo();
+    setMethod(next);
+    window.setTimeout(() => (next === 'card' ? cardRef.current : employeeIdRef.current)?.focus(), 30);
+  };
+
+  const submitForm = (event) => {
     event.preventDefault();
-    if (runningRef.current || isAuthenticating) return;
+    if (runningRef.current) return;
+    if (isApiMode && method === 'card') {
+      submitCard();
+      return;
+    }
+    if (isApiMode) {
+      const normalizedId = employeeId.trim().toLowerCase();
+      const missing = { employeeId: normalizedId ? '' : 'กรอกรหัสพนักงาน', password: password ? '' : 'กรอกรหัสผ่าน' };
+      setErrors(missing);
+      if (missing.employeeId || missing.password) return;
+      submitToServer(normalizedId);
+      return;
+    }
 
     const nextErrors = { employeeId: '', password: '' };
     const normalizedId = employeeId.trim().toLowerCase();
+    const isCompleteId = ID_PATTERN.test(normalizedId);
     if (!normalizedId) nextErrors.employeeId = 'กรอกรหัสพนักงาน';
+    else if (!employee) {
+      nextErrors.employeeId = isCompleteId
+        ? 'ไม่พบรหัสพนักงานนี้'
+        : 'กรอกรหัสพนักงานให้ครบ เช่น emp-001';
+    } else if (!employee.isActive) {
+      nextErrors.employeeId = 'บัญชีนี้ถูกปิดใช้งาน ติดต่อผู้ดูแลระบบ';
+    }
     if (!password) nextErrors.password = 'กรอกรหัสผ่าน';
     setErrors(nextErrors);
 
     if (nextErrors.employeeId || nextErrors.password) {
       setStatus('');
       (nextErrors.employeeId ? employeeIdRef : null)?.current?.focus();
-      if (!nextErrors.employeeId && nextErrors.password) modalRef.current?.querySelector('#login-password')?.focus();
+      if (!nextErrors.employeeId && nextErrors.password) {
+        modalRef.current?.querySelector('#login-password')?.focus();
+      }
       return;
     }
 
-    setStatus('กำลังตรวจสอบข้อมูลเข้าสู่ระบบ…');
-    api.publicPost('/auth/login', { userid: normalizedId, password })
-      .then((response) => {
-        const user = response?.user;
-        if (!response?.token || !user) throw new Error('ข้อมูลจากเซิร์ฟเวอร์ไม่ครบถ้วน');
-        const authenticated = { token: response.token, user };
-        if (!authenticated.user?.employeeId && !authenticated.user?.userid) throw new Error('ข้อมูลผู้ใช้จากเซิร์ฟเวอร์ไม่ถูกต้อง');
-        if (remember) setRememberedSession(user.employeeId || user.userid);
-        const displayEmployee = {
-          id: String(user.employeeId || user.userid),
-          name: user.name || normalizedId,
-          position: user.position || '',
-          department: user.departmentId || '',
-          tone: CARD_TONES[0],
-          isActive: true,
-        };
-        setEmployee(displayEmployee);
-        setPassword('');
-        setStatus('');
-        runSignature(displayEmployee, authenticated);
-      })
-      .catch((error) => {
-        setStatus('');
-        setErrors((previous) => ({ ...previous, employeeId: error.status === 401 ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : '', password: error.status === 401 ? 'ตรวจสอบข้อมูลแล้วลองใหม่อีกครั้ง' : '' }));
-        if (error.status !== 401) setStatus(error.message || 'ไม่สามารถเข้าสู่ระบบได้');
-      });
     setStatus('');
-    setIsAuthenticating(true);
-    try {
-      const authResponse = await login(normalizedId, password);
-      const user = authResponse.user;
-      const authenticatedEmployee = {
-        ...user,
-        id: String(user.employeeId || user.userid),
-        name: user.name || String(user.employeeId || user.userid),
-        department: user.departmentId || '',
-      };
-      setEmployee(authenticatedEmployee);
-      setPassword('');
-      if (remember) setRememberedSession(authenticatedEmployee.id);
-      await runSignature(authenticatedEmployee, authResponse);
-    } catch (error) {
-      setStatus(error.status === 401 ? 'รหัสพนักงานหรือรหัสผ่านไม่ถูกต้อง' : (error.message || 'เข้าสู่ระบบไม่สำเร็จ กรุณาลองอีกครั้ง'));
-      setLiveMessage('เข้าสู่ระบบไม่สำเร็จ');
-    } finally {
-      setIsAuthenticating(false);
-    }
+    if (remember) setRememberedSession(employee.id);
+    runSignature(employee);
   };
+
+  // สลับไป / กลับจากฟอร์มสมัคร — กลับมาพร้อมรหัสที่เพิ่งสมัคร (ให้ลองเข้าได้ทันทีหลังอนุมัติ)
+  const openRegister = () => {
+    if (runningRef.current) return;
+    resetDemo();
+    setMode('register');
+  };
+  const backToLogin = (registeredId) => {
+    resetDemo();
+    setMode('login');
+    setMethod('password');
+    if (registeredId) setEmployeeId(registeredId);
+    window.setTimeout(() => (registeredId ? modalRef.current?.querySelector('#login-password') : employeeIdRef.current)?.focus(), 50);
+  };
+  const previewRegistration = useCallback((person) => {
+    setEmployee(person ? { ...person, tone: CARD_TONES[0], isActive: true } : null);
+  }, []);
 
   const handleModalKeyDown = (event) => {
     if (event.key === 'Escape') {
@@ -309,8 +373,9 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
   };
 
   const cardView = !employee && Boolean(employeeId.trim());
-  const isNotFound = false;
-  const partialId = cardView ? employeeId : '';
+  const isCompleteId = ID_PATTERN.test(employeeId.trim().toLowerCase());
+  const isNotFound = cardView && isCompleteId;
+  const partialId = cardView && !isCompleteId ? employeeId : '';
   const modalClassName = [
     'login-modal-panel',
     presentation !== 'idle' && 'is-leaving',
@@ -340,7 +405,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
               </button>
 
               <section
-                className="login-form-col"
+                className={`login-form-col${mode === 'register' ? ' is-register' : ''}`}
                 inert={presentation === 'leaving' || presentation === 'expanding' || presentation === 'welcomed' || presentation === 'dissolving'}
                 aria-hidden={presentation !== 'idle'}
               >
@@ -348,12 +413,50 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
                   <div className="login-logo" aria-hidden="true">M</div>
                   <div className="login-wordmark">MECHA<small>Project Management</small></div>
                 </div>
+                {mode === 'register' ? (
+                  <RegisterForm onBack={backToLogin} onPreview={previewRegistration} />
+                ) : (<>
                 <div className="login-heading">
                   <h1 id="login-title">เข้าสู่ระบบ</h1>
-                  <p className="login-lede">ใช้รหัสพนักงานเพื่อดูงานและโปรเจกต์ของคุณ</p>
+                  <p className="login-lede">{method === 'card' ? 'แตะบัตรพนักงานที่เครื่องอ่านเพื่อเข้าสู่ระบบ' : 'ใช้รหัสพนักงานเพื่อดูงานและโปรเจกต์ของคุณ'}</p>
                 </div>
 
+                {isApiMode && (
+                  <div className="login-mode-switch" role="tablist" aria-label="วิธีเข้าสู่ระบบ">
+                    {[['password', 'รหัสพนักงาน'], ['card', 'แตะบัตร']].map(([key, label]) => (
+                      <button
+                        key={key}
+                        type="button"
+                        role="tab"
+                        id={`login-method-${key}`}
+                        aria-selected={method === key}
+                        className={method === key ? 'is-selected' : ''}
+                        onClick={() => chooseMethod(key)}
+                      >
+                        {label}
+                      </button>
+                    ))}
+                  </div>
+                )}
+
                 <form className="login-form" noValidate onSubmit={submitForm}>
+                  {method === 'card' ? (
+                    <div className="login-field">
+                      <label htmlFor="login-card">รหัสบัตรพนักงาน</label>
+                      <input
+                        id="login-card"
+                        ref={cardRef}
+                        type="password"
+                        autoComplete="off"
+                        placeholder="แตะบัตรที่เครื่องอ่าน หรือพิมพ์รหัสบัตรแล้วกด Enter"
+                        value={cardCode}
+                        aria-describedby="login-card-error"
+                        aria-invalid={Boolean(cardError)}
+                        onChange={(event) => { setCardCode(event.target.value); setCardError(''); }}
+                      />
+                      <p className="login-error" id="login-card-error" role="alert">{cardError}</p>
+                    </div>
+                  ) : (<>
                   <div className="login-field">
                     <label htmlFor="login-employee-id">รหัสพนักงาน</label>
                     <input
@@ -395,6 +498,7 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
                     </div>
                     <p className="login-error" id="login-password-error" role="alert">{errors.password}</p>
                   </div>
+                  </>)}
 
                   <div className="login-field login-remember-field">
                     <input
@@ -403,16 +507,21 @@ export default function LoginModal({ onBackgroundChange, onLoggedIn, onDismiss }
                       checked={remember}
                       onChange={() => setRemember((prev) => !prev)}
                     />
-                    <label htmlFor="login-remember-device">จำรหัสพนักงานนี้ไว้ 24 ชั่วโมง</label>
+                    <label htmlFor="login-remember-device">จำอุปกรณ์นี้ไว้ 24 ชั่วโมง</label>
                   </div>
 
-                  <button className={`login-submit${isRunning || isAuthenticating ? ' is-loading' : ''}`} type="submit" disabled={isRunning || isAuthenticating} aria-busy={isRunning || isAuthenticating}>
+                  <button className={`login-submit${isRunning ? ' is-loading' : ''}`} type="submit" disabled={isRunning} aria-busy={isRunning}>
                     <span className="login-spinner" aria-hidden="true" />
-                    <span>{isRunning || isAuthenticating ? 'กำลังเข้าสู่ระบบ…' : 'เข้าสู่ระบบ'}</span>
+                    <span>{isRunning ? 'กำลังเข้าสู่ระบบ…' : method === 'card' ? 'เข้าสู่ระบบด้วยบัตร' : 'เข้าสู่ระบบ'}</span>
                   </button>
                   <p className="login-status" id="login-status">{status}</p>
-                  <p className="login-demo-banner">เข้าสู่ระบบด้วยบัญชีพนักงาน MECHA</p>
+                  {isApiMode ? (
+                    <p className="login-switch">ยังไม่มีบัญชี? <button type="button" className="login-link" onClick={openRegister}>สมัครใช้งาน</button></p>
+                  ) : (
+                    <p className="login-demo-banner">ช่วงทดลอง: ใช้รหัสพนักงาน เช่น emp-001 กับรหัสผ่านอะไรก็ได้ (ยังไม่ได้เชื่อมระบบจริง)</p>
+                  )}
                 </form>
+                </>)}
               </section>
 
               <aside

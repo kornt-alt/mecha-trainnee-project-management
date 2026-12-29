@@ -60,7 +60,7 @@ test('kanban view renders every task card without a pageerror', async ({ page })
   expect(errors).toEqual([]);
 });
 
-test('valid due date is formatted as MM/DD and overdue tasks show the overdue label', async ({ page }) => {
+test('valid due date uses the employee date format and overdue tasks show the overdue label', async ({ page }) => {
   await page.getByRole('button', { name: 'ตาราง' }).click();
 
   // overdue task (due 2026-11-10, before today 2026-11-24)
@@ -70,7 +70,7 @@ test('valid due date is formatted as MM/DD and overdue tasks show the overdue la
       .filter({ hasText: 'ทดสอบการใช้งานร่วมกับสายการผลิตจริง' })
       .locator('td')
       .nth(3)
-  ).toContainText('11/10 (เลยกำหนด)');
+  ).toContainText('10 พ.ย. 2569 (เลยกำหนด)');
 
   // future-due task shows the date only, no overdue label
   await expect(
@@ -79,5 +79,5 @@ test('valid due date is formatted as MM/DD and overdue tasks show the overdue la
       .filter({ hasText: 'เขียนคู่มือการใช้งาน' })
       .locator('td')
       .nth(3)
-  ).toContainText('12/05');
+  ).toContainText('5 ธ.ค. 2569');
 });

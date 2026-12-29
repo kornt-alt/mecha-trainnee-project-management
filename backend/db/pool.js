@@ -6,13 +6,13 @@
 
 const mysql = require('mysql2/promise');
 const env = require('../config/env');
-const { resolveRuntimeDatabaseConfig } = require('../config/runtimeDatabase');
-const { validateRuntimeConnectionIdentity } = require('../services/runtimeDatabaseIdentity');
-const { createIdentityCheckedPool } = require('../services/identityCheckedDatabasePool');
-const { createTransactionRunner } = require('../services/transactionRunner');
-const runtimeDatabase = resolveRuntimeDatabaseConfig(env);
-const driverPool = mysql.createPool({
-  ...runtimeDatabase,
+
+const pool = mysql.createPool({
+  host: env.DB_HOST,
+  port: env.DB_PORT,
+  user: env.DB_USER,
+  password: env.DB_PASSWORD,
+  database: env.DB_NAME,
   waitForConnections: true,
   connectionLimit: env.DB_POOL_MAX,
   queueLimit: 0,
@@ -21,22 +21,33 @@ const driverPool = mysql.createPool({
   multipleStatements: false,
 });
 
-const pool = createIdentityCheckedPool(driverPool, runtimeDatabase, validateRuntimeConnectionIdentity);
-const { query, execute, verifyIdentity } = pool;
+const query = (sql, params = []) => pool.query(sql, params);
+const execute = (sql, params = []) => pool.execute(sql, params);
 
-let closePromise = null;
-const close = () => {
-  if (!closePromise) closePromise = driverPool.end();
-  return closePromise;
+/** งานหลายคำสั่งที่ต้องสำเร็จพร้อมกัน — fn(conn) ใช้ conn.execute/query · throw = rollback ทั้งหมด */
+const withTx = async (fn) => {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const out = await fn(conn);
+    await conn.commit();
+    return out;
+  } catch (err) {
+    await conn.rollback().catch(() => {});
+    throw err;
+  } finally {
+    conn.release();
+  }
 };
-
-const withTx = createTransactionRunner(() => pool.getConnection());
 
 // เช็คตอน start ว่าต่อ DB ได้ — คืน error message หรือ null
 const ping = async () => {
-  try { await query('SELECT 1'); return null; }
-  catch (error) { return error?.code === 'DB_IDENTITY_CHECK_FAILED' ? 'DB_IDENTITY_CHECK_FAILED' : 'DB_CONNECTION_FAILED'; }
+  try {
+    await pool.query('SELECT 1');
+    return null;
+  } catch (err) {
+    return err.message;
+  }
 };
 
-pool.end = close;
-module.exports = { pool, query, execute, withTx, ping, close, verifyIdentity };
+module.exports = { pool, query, execute, withTx, ping };

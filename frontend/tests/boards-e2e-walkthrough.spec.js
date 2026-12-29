@@ -464,7 +464,22 @@ test.describe('Boards end-to-end walkthrough', () => {
     await shiftSelectAdd(page, page.locator('.board-sticky').nth(1));
     await page.waitForTimeout(300);
     await expect(page.locator('.board-selection-count')).toHaveText(/2 รายการที่เลือก/);
+    // กรอบกลุ่มเป็นเครื่องมือลากวาด: เลือกเครื่องมือแล้วลากบนที่ว่างของแคนวาส
     await page.getByTitle('สร้างกรอบกลุ่ม (G)').first().click();
+    const blank = await page.evaluate(() => {
+      const viewport = document.querySelector('.board-viewport');
+      const r = viewport.getBoundingClientRect();
+      for (let y = r.top + 20; y < r.bottom - 20; y += 20) for (let x = r.left + 20; x < r.right - 20; x += 20) {
+        const hit = document.elementFromPoint(x, y);
+        if (hit && viewport.contains(hit) && !hit.closest('button, input, .board-canvas-item, .board-connector, .board-group')) return { x, y };
+      }
+      return null;
+    });
+    expect(blank).not.toBeNull();
+    await page.mouse.move(blank.x, blank.y);
+    await page.mouse.down();
+    await page.mouse.move(blank.x + 12, blank.y + 12, { steps: 3 });
+    await page.mouse.up();
     await page.waitForTimeout(300);
     await expect((await page.locator('.board-group').count())).toBeGreaterThanOrEqual(8);
 

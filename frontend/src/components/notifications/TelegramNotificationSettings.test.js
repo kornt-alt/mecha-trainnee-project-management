@@ -5,7 +5,7 @@ import TelegramNotificationSettings from './TelegramNotificationSettings';
 import * as telegramApi from '../../services/telegram/telegramApiService';
 import { useLoginSession } from '../../utils/session';
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.IS_REACT_ACT_ENVIRONMENT = true;
 
 jest.mock('react-router-dom', () => ({ Link: ({ children, ...props }) => <a {...props}>{children}</a> }));
 jest.mock('../../utils/session', () => ({ useLoginSession: jest.fn() }));

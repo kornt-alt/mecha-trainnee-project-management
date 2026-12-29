@@ -48,7 +48,8 @@ test.describe('Create a board from a Project', () => {
 
     await page.getByTestId('project-boards-create').click();
 
-    await expect(page).toHaveURL(new RegExp(`${BASE}/boards\\?project=1&create=1$`));
+    // modal เปิดในหน้าโปรเจกต์เลย ไม่ย้ายไปหน้ารวมบอร์ด
+    await expect(page).toHaveURL(new RegExp(`${BASE}/projects/1$`));
     await expect(page.getByTestId('boards-create-modal')).toBeVisible({ timeout: 10000 });
     await expect(page.getByTestId('boards-create-title')).toBeVisible();
   });

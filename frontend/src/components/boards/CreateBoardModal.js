@@ -1,7 +1,7 @@
 // frontend/src/components/boards/CreateBoardModal.js — Modal สร้างบอร์ดใหม่ที่ใช้ร่วมกันระหว่าง BoardsOverview และ ProjectBoardsPanel
 import { useEffect, useState } from 'react';
 import { Button, Form } from 'react-bootstrap';
-import { addStoredBoard, createBlankBoard, normalizeProjectId } from '../../utils/boardStore';
+import { boardsOnServer, createBlankBoard, createBoardAnywhere, normalizeProjectId } from '../../utils/boardStore';
 import '../../styles/boards.css';
 
 export default function CreateBoardModal({
@@ -19,9 +19,12 @@ export default function CreateBoardModal({
   const [projectId, setProjectId] = useState(initialProjectId ? String(initialProjectId) : '');
   const [projectLocked, setProjectLocked] = useState(initialProjectLocked);
   const [staleProjectId, setStaleProjectId] = useState(initialStaleProjectId);
+  const [saving, setSaving] = useState(false);
+  const [error, setError] = useState('');
 
   useEffect(() => {
     if (!show) return;
+    setError('');
     setTitle('');
     setVisibility('private');
     setProjectId(initialProjectId ? String(initialProjectId) : '');
@@ -35,8 +38,9 @@ export default function CreateBoardModal({
     ? visibleProjects.find((p) => String(p.id) === String(projectId))
     : null;
 
-  const handleSubmit = (event) => {
+  const handleSubmit = async (event) => {
     event.preventDefault();
+    if (saving) return;
     const resolvedProjectId = normalizeProjectId(projectId);
     const created = createBlankBoard({
       title: title.trim() || 'บอร์ดใหม่',
@@ -44,8 +48,10 @@ export default function CreateBoardModal({
       visibility,
       projectId: resolvedProjectId,
     });
-    const result = addStoredBoard(created);
-    if (!result.ok) return;
+    setSaving(true);
+    const result = await createBoardAnywhere(created);
+    setSaving(false);
+    if (!result.ok) { setError(`สร้างบอร์ดไม่สำเร็จ${result.error ? `: ${result.error}` : ' กรุณาลองอีกครั้ง'}`); return; }
     onCreated(created, result.boards);
   };
 
@@ -54,7 +60,7 @@ export default function CreateBoardModal({
       <div className="boards-modal" onClick={(e) => e.stopPropagation()}>
         <h3 className="boards-modal-title">สร้างบอร์ดใหม่</h3>
         <form onSubmit={handleSubmit} className="boards-modal-form">
-          <p className="board-share-local-note">การตั้งค่าสาธารณะและผู้ร่วมงานใช้ได้เฉพาะข้อมูลบอร์ดในเบราว์เซอร์นี้ ไม่ซิงก์ข้ามบัญชี อุปกรณ์ หรือเบราว์เซอร์ และไม่เปิดเผยบนอินเทอร์เน็ต</p>
+          {!boardsOnServer && <p className="board-share-local-note">การตั้งค่าสาธารณะและผู้ร่วมงานใช้ได้เฉพาะข้อมูลบอร์ดในเบราว์เซอร์นี้ ไม่ซิงก์ข้ามบัญชี อุปกรณ์ หรือเบราว์เซอร์ และไม่เปิดเผยบนอินเทอร์เน็ต</p>}
           <label className="boards-modal-label">ชื่อบอร์ด</label>
           <Form.Control
             value={title}
@@ -100,9 +106,10 @@ export default function CreateBoardModal({
               โปรเจกต์ #{staleProjectId} ไม่พร้อมใช้งาน — เลือกโปรเจกต์ใหม่ หรือสร้างเป็นบอร์ดเดี่ยว
             </p>
           )}
+          {error && <p className="text-danger small mb-0" role="alert">{error}</p>}
           <div className="boards-modal-actions">
             <Button variant="light" type="button" onClick={onClose}>ยกเลิก</Button>
-            <Button variant="primary" type="submit" data-testid="boards-create-submit">สร้างและเปิด</Button>
+            <Button variant="primary" type="submit" data-testid="boards-create-submit" disabled={saving}>{saving ? 'กำลังสร้าง…' : 'สร้างและเปิด'}</Button>
           </div>
         </form>
       </div>

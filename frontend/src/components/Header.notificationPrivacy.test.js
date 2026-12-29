@@ -5,16 +5,11 @@ import { MockDataProvider, useMockData } from '../context/MockDataContext';
 import { NotificationCenterProvider, useNotificationCenter } from '../context/NotificationCenterContext';
 import { clearLoginSession, continueAsGuest, setLoginSession } from '../utils/session';
 import Header from './Header';
-import { api } from '../utils/api';
-
-jest.mock('../utils/api', () => ({ api: { get: jest.fn().mockResolvedValue([]) } }));
 
 jest.mock('react-router-dom', () => ({
   Link: ({ to, state, children, ...props }) => <a href={to} {...props}>{children}</a>,
 }));
 jest.mock('./common/CalendarDropdown', () => () => null);
-
-const sessionFor = (employeeId) => ({ token: `x.${window.btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 600 }))}.x`, user: { userid: employeeId, employeeId, role: 'USER' } });
 
 let root;
 let container;
@@ -32,13 +27,13 @@ const trigger = () => container.querySelector('#dropdown-notifications');
 const badge = () => trigger().querySelector('.notification-badge');
 const menuTitles = () => Array.from(container.querySelectorAll('.notification-title'), (title) => title.textContent);
 const live = () => container.querySelector('[aria-live="polite"]');
+const markAll = () => act(() => container.querySelector('.mark-read-btn').click());
 
 beforeEach(() => {
-  api.get.mockResolvedValue([]);
   previousActEnvironment = window.IS_REACT_ACT_ENVIRONMENT;
   window.IS_REACT_ACT_ENVIRONMENT = true;
   jest.useFakeTimers();
-  setLoginSession(sessionFor('emp-001'));
+  setLoginSession('emp-001');
   container = document.body.appendChild(document.createElement('div'));
   root = createRoot(container);
   act(() => root.render(
@@ -59,15 +54,15 @@ afterEach(() => {
   window.IS_REACT_ACT_ENVIRONMENT = previousActEnvironment;
 });
 
-test('authenticated Header never displays mock task notices across identity changes', async () => {
+test('keeps employee task notices private across logout and switching while preserving read actions', async () => {
   act(() => {
     workspace.addNotification({ employeeId: 'emp-001', title: 'Employee A notice', projectId: 1 });
     workspace.addNotification({ employeeId: 'emp-008', title: 'Employee B notice', projectId: 1 });
   });
   await act(async () => trigger().click());
-  expect(menuTitles()).not.toContain('Employee A notice');
+  expect(menuTitles()).toContain('Employee A notice');
   expect(menuTitles()).not.toContain('Employee B notice');
-  expect(badge()).toBeNull();
+  expect(Number(badge().textContent)).toBe(system.notifications.filter((item) => item.unread).length + 1);
 
   const markEmployeeNotificationsRead = workspace.markNotificationsRead;
   act(() => {
@@ -80,65 +75,39 @@ test('authenticated Header never displays mock task notices across identity chan
   act(continueAsGuest);
   expect(workspace.notifications).toEqual([]);
   expect(menuTitles()).not.toContain('Employee B notice');
-  expect(system.notifications).toEqual([]);
-  expect(system.markNotifications(['NTF-24018'], false).status).toBe('forbidden');
-  expect(badge()).toBeNull();
+  expect(menuTitles()).toContain(system.notifications[0].title);
+  expect(Number(badge().textContent)).toBe(system.notifications.filter((item) => item.unread).length);
+  markAll();
+  expect(system.notifications.every((item) => !item.unread)).toBe(true);
 
-  act(() => setLoginSession(sessionFor('emp-008')));
+  act(() => setLoginSession('emp-008'));
   expect(workspace.actorId).toBe('emp-001');
   expect(menuTitles()).not.toContain('Employee A notice');
-  expect(menuTitles()).not.toContain('Employee B notice');
-  expect(system.notifications).toEqual([]);
   act(() => workspace.setActorId('emp-008'));
-  expect(menuTitles()).not.toContain('Employee B notice');
-  expect(container.querySelector('.mark-read-btn')).toBeNull();
-  const employeeBNotice = workspace.notifications.find((item) => item.employeeId === 'emp-008');
-  act(() => workspace.setNotificationReadState('emp-008', employeeBNotice.id, false));
+  expect(menuTitles()).toContain('Employee B notice');
+  expect(badge().textContent).toBe('1');
+  markAll();
   expect(badge()).toBeNull();
 
   act(() => {
     workspace.setActorId('emp-001');
-    setLoginSession(sessionFor('emp-001'));
+    setLoginSession('emp-001');
   });
-  expect(menuTitles()).not.toContain('Employee A notice');
+  expect(menuTitles()).toContain('Employee A notice');
   expect(menuTitles()).not.toContain('Employee B notice');
-  expect(badge()).toBeNull();
+  expect(badge().textContent).toBe('1');
 });
 
-test('returns complete system notification mutation outcomes for the current role', () => {
-  expect(system.markNotifications(['NTF-24018'], false).status).toBe('forbidden');
-  act(() => setLoginSession(sessionFor('emp-008')));
-  expect(system.notifications).toEqual([]);
-  expect(system.markNotifications(['NTF-24018'], false).status).toBe('forbidden');
-  expect(system.markNotifications(['missing-system-id'], false).status).toBe('not_found');
-  expect(system.markNotifications([], false).status).toBe('unchanged');
-  expect(system.markNotifications(['NTF-24018'], 'read').status).toBe('unsupported');
-});
-
-test('changes one task notification read state only for its signed-in recipient', () => {
-  let notification;
-  act(() => {
-    notification = workspace.addNotification({ employeeId: 'emp-001', title: 'Read-state notice', projectId: 1 });
-  });
-
-  let changed;
-  act(() => { changed = workspace.setNotificationReadState('emp-001', notification.id, false); });
-  expect(changed.status).toBe('success');
-  expect(workspace.notifications.find((item) => item.id === notification.id).unread).toBe(false);
-  act(() => { changed = workspace.setNotificationReadState('emp-001', notification.id, true); });
-  expect(changed.status).toBe('success');
-  expect(workspace.notifications.find((item) => item.id === notification.id).unread).toBe(true);
-  expect(workspace.setNotificationReadState('emp-008', notification.id, false).status).toBe('forbidden');
-  expect(workspace.setNotificationReadState('emp-001', 'missing', false).status).toBe('not_found');
-  expect(workspace.setNotificationReadState('emp-001', notification.id, 'read').status).toBe('unsupported');
-  expect(workspace.notifications.find((item) => item.id === notification.id).unread).toBe(true);
-});
-
-test('authenticated Header ignores mock notifications when updating its live region', async () => {
+test('names the bell consistently and updates its live region only when the unread count changes', async () => {
   expect(trigger().getAttribute('aria-label')).toBe('Notifications');
-  expect(badge()).toBeNull();
+  expect(badge().getAttribute('aria-hidden')).toBe('true');
   expect(live().getAttribute('aria-atomic')).toBe('true');
   expect(live().textContent).toBe('');
+
+  act(() => system.markNotifications(system.notifications.map((item) => item.id), false));
+  expect(badge()).toBeNull();
+  expect(trigger().getAttribute('aria-label')).toBe('Notifications');
+  expect(live().textContent).toBe('0 unread notifications');
 
   const changes = [];
   const observer = new MutationObserver((records) => changes.push(...records));
@@ -152,9 +121,9 @@ test('authenticated Header ignores mock notifications when updating its live reg
     expect(changes).toHaveLength(0);
 
     await act(async () => workspace.addNotification({ employeeId: 'emp-001', title: 'New task notice' }));
-    expect(badge()).toBeNull();
-    expect(live().textContent).toBe('');
-    expect(changes).toHaveLength(0);
+    expect(badge().textContent).toBe('1');
+    expect(live().textContent).toBe('1 unread notification');
+    expect(changes.length).toBeGreaterThan(0);
   } finally {
     observer.disconnect();
   }

@@ -251,8 +251,323 @@ CREATE TABLE IF NOT EXISTS notifications (
   CONSTRAINT fk_notifications_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
--- ── Multi-Bot Telegram Notification System (Additive) ─────────────────────────
+-- ══ Phase B (2026-11-30): โครงองค์กร Division → Section → Team + เส้นเขียน + integration ═══════════════════
+-- ⚠️ ต่อท้ายเท่านั้น และต้องรันซ้ำได้ (IF NOT EXISTS) — DB user ไม่มีสิทธิ์ DROP
+-- กฎการเห็นที่ใช้ตารางเหล่านี้: services/visibility.js (ลอกจาก frontend/src/utils/access.js)
 
+-- Division = ชั้นบนสุด · Section = ตาราง departments เดิม (+ division_id) · Team ผูก Section
+CREATE TABLE IF NOT EXISTS divisions (
+  id    VARCHAR(20)  NOT NULL PRIMARY KEY,
+  name  VARCHAR(100) NOT NULL,
+  code  VARCHAR(20)  NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+ALTER TABLE departments
+  ADD COLUMN IF NOT EXISTS division_id VARCHAR(20) NULL AFTER code,
+  ADD CONSTRAINT fk_departments_division FOREIGN KEY IF NOT EXISTS (division_id) REFERENCES divisions(id);
+
+ALTER TABLE teams
+  ADD COLUMN IF NOT EXISTS section_id VARCHAR(20) NULL AFTER name,
+  ADD CONSTRAINT fk_teams_section FOREIGN KEY IF NOT EXISTS (section_id) REFERENCES departments(id);
+
+-- เพิ่ม MANAGEMENT ต่อท้าย ENUM (ค่าเดิมไม่ต้องแปลง) — ⚠️ ต้องตรงกับ ROLES ใน services/auth.js
+ALTER TABLE users MODIFY role ENUM('ADMIN','USER','MANAGEMENT') NOT NULL DEFAULT 'USER';
+
+-- สังกัดหลาย Section (users.department_id = Section หลัก และต้องอยู่ในนี้ด้วย)
+CREATE TABLE IF NOT EXISTS user_sections (
+  userid         VARCHAR(20) NOT NULL,
+  department_id  VARCHAR(20) NOT NULL,
+  PRIMARY KEY (userid, department_id),
+  CONSTRAINT fk_user_sections_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_user_sections_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ขอบเขตที่ MANAGEMENT เห็น: แถวละ 1 Division (= ทุก Section ข้างใต้) หรือ 1 Section
+CREATE TABLE IF NOT EXISTS management_scopes (
+  id             INT AUTO_INCREMENT PRIMARY KEY,
+  userid         VARCHAR(20) NOT NULL,
+  division_id    VARCHAR(20) NULL,
+  department_id  VARCHAR(20) NULL,
+  INDEX idx_management_scopes_user (userid),
+  CONSTRAINT fk_mscope_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_mscope_division FOREIGN KEY (division_id) REFERENCES divisions(id) ON DELETE CASCADE,
+  CONSTRAINT fk_mscope_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Section ที่เกี่ยวข้องของโปรเจกต์ (ไม่บังคับ หลายอันได้)
+CREATE TABLE IF NOT EXISTS project_sections (
+  project_id     INT         NOT NULL,
+  department_id  VARCHAR(20) NOT NULL,
+  PRIMARY KEY (project_id, department_id),
+  CONSTRAINT fk_project_sections_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE,
+  CONSTRAINT fk_project_sections_dept FOREIGN KEY (department_id) REFERENCES departments(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ยอดใช้จ่ายรายเดือน (เดือนละ 1 แถว — ส่งซ้ำ = แทนค่า)
+CREATE TABLE IF NOT EXISTS project_costs (
+  project_id  INT           NOT NULL,
+  month       CHAR(7)       NOT NULL,
+  amount      DECIMAL(14,2) NOT NULL DEFAULT 0,
+  updated_by  VARCHAR(20)   NULL,
+  updated_at  DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (project_id, month),
+  CONSTRAINT fk_project_costs_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ความคิดเห็นของงาน (taskWork.comments ฝั่งหน้าเว็บ) · source = user | git (มาจาก webhook — actor_id ว่าง)
+CREATE TABLE IF NOT EXISTS task_comments (
+  id          INT AUTO_INCREMENT PRIMARY KEY,
+  task_id     INT          NOT NULL,
+  actor_id    VARCHAR(20)  NULL,
+  text        TEXT         NOT NULL,
+  source      VARCHAR(20)  NOT NULL DEFAULT 'user',
+  created_at  DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_task_comments_task (task_id, created_at),
+  CONSTRAINT fk_task_comments_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ขนาดงาน (แต้ม Workload) · ประวัติสถานะ (คำนวณเวลาแต่ละสถานะ) · แจ้งติดปัญหา
+ALTER TABLE tasks
+  ADD COLUMN IF NOT EXISTS size            ENUM('small','medium','large') NOT NULL DEFAULT 'medium' AFTER priority,
+  ADD COLUMN IF NOT EXISTS status_history  JSON         NULL AFTER review_history,
+  ADD COLUMN IF NOT EXISTS blocked_reason  VARCHAR(200) NULL AFTER review_last_reason,
+  ADD COLUMN IF NOT EXISTS blocked_by      VARCHAR(20)  NULL AFTER blocked_reason,
+  ADD COLUMN IF NOT EXISTS blocked_at      DATETIME     NULL AFTER blocked_by;
+
+ALTER TABLE task_checklist_items
+  ADD COLUMN IF NOT EXISTS completed_by  VARCHAR(20) NULL AFTER completed,
+  ADD COLUMN IF NOT EXISTS completed_at  DATETIME    NULL AFTER completed_by,
+  ADD COLUMN IF NOT EXISTS due_date      DATE        NULL AFTER owner_id;   -- กำหนดเสร็จของรายการ (ไม่บังคับ) → ไทม์ไลน์
+
+-- ── integration ───────────────────────────────────────────────────────────
+
+-- repo ที่ผูกกับโปรเจกต์ (webhook git) — provider = github | gitlab | gitea | generic
+CREATE TABLE IF NOT EXISTS project_repos (
+  id              INT AUTO_INCREMENT PRIMARY KEY,
+  project_id      INT          NOT NULL,
+  provider        VARCHAR(20)  NOT NULL,
+  repo_full_name  VARCHAR(200) NOT NULL,
+  created_at      DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  UNIQUE KEY uq_project_repos (provider, repo_full_name),
+  CONSTRAINT fk_project_repos_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- กัน commit เดียวกันถูกบันทึกซ้ำ (push ซ้ำหลาย branch)
+CREATE TABLE IF NOT EXISTS git_commit_links (
+  sha         VARCHAR(64) NOT NULL,
+  task_id     INT         NOT NULL,
+  created_at  DATETIME    NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (sha, task_id),
+  CONSTRAINT fk_git_commit_links_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- token ส่วนตัว (pmt_…) สำหรับ MCP / สคริปต์ — เก็บแค่ sha256 · scope read = อ่านอย่างเดียว
+CREATE TABLE IF NOT EXISTS api_tokens (
+  id            INT AUTO_INCREMENT PRIMARY KEY,
+  userid        VARCHAR(20)  NOT NULL,
+  name          VARCHAR(100) NOT NULL,
+  token_hash    CHAR(64)     NOT NULL,
+  scope         ENUM('read') NOT NULL DEFAULT 'read',
+  created_at    DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  last_used_at  DATETIME     NULL,
+  revoked_at    DATETIME     NULL,
+  UNIQUE KEY uq_api_tokens_hash (token_hash),
+  CONSTRAINT fk_api_tokens_user FOREIGN KEY (userid) REFERENCES users(userid) ON DELETE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- สมัครใช้งานเอง (POST /auth/register) = รอ ADMIN อนุมัติ: pending_approval = 1 + is_active = 0
+-- อนุมัติ = PATCH /users/:userid isActive true (ล้าง pending) · ปฏิเสธ = DELETE /users/:userid (ลบได้เฉพาะ pending)
+ALTER TABLE users
+  ADD COLUMN IF NOT EXISTS pending_approval TINYINT(1) NOT NULL DEFAULT 0 AFTER is_active;
+
+-- ไฟล์แนบของงาน (routes/attachments.js) — ตัวไฟล์อยู่ที่ UPLOAD_DIR ชื่อ stored_name (สุ่ม ไม่ใช่ชื่อที่ผู้ใช้ตั้ง)
+-- อัปโหลดก่อน (task_id NULL — เห็นเฉพาะคนอัปโหลด) แล้วผูกกับงานตอนบันทึกงาน (services/taskFlow.js) → สมาชิกที่เห็นโปรเจกต์โหลดได้
+-- งานถูกลบ → task_id เป็น NULL (ไฟล์ยังอยู่บนดิสก์ ลบทีหลังด้วยสคริปต์)
+CREATE TABLE IF NOT EXISTS attachments (
+  id           CHAR(32)     NOT NULL PRIMARY KEY,
+  task_id      INT          NULL,
+  name         VARCHAR(255) NOT NULL,
+  mime         VARCHAR(120) NOT NULL,
+  size         INT          NOT NULL,
+  stored_name  VARCHAR(64)  NOT NULL,
+  uploaded_by  VARCHAR(20)  NOT NULL,
+  created_at   DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_attachments_task (task_id),
+  CONSTRAINT fk_attachments_task FOREIGN KEY (task_id) REFERENCES tasks(id) ON DELETE SET NULL,
+  CONSTRAINT fk_attachments_user FOREIGN KEY (uploaded_by) REFERENCES users(userid)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- บอร์ด Post-it (routes/boards.js) — id มาจากหน้าเว็บ (board-…) · data = items / groups / connectors / comments / viewport (JSON ก้อนเดียว)
+-- เห็น: เจ้าของ / อยู่ใน collaborators / public · แก้: เจ้าของ / collaborator role edit · version กันเขียนทับกัน (ไม่ตรง = 409)
+CREATE TABLE IF NOT EXISTS boards (
+  id             VARCHAR(60)  NOT NULL PRIMARY KEY,
+  title          VARCHAR(200) NOT NULL,
+  visibility     ENUM('private','public') NOT NULL DEFAULT 'private',
+  project_id     INT          NULL,
+  owner_id       VARCHAR(20)  NOT NULL,
+  collaborators  JSON         NULL,
+  data           LONGTEXT     NULL,
+  version        INT          NOT NULL DEFAULT 1,
+  created_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at     DATETIME     NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  INDEX idx_boards_owner (owner_id),
+  CONSTRAINT fk_boards_owner FOREIGN KEY (owner_id) REFERENCES users(userid) ON DELETE CASCADE,
+  CONSTRAINT fk_boards_project FOREIGN KEY (project_id) REFERENCES projects(id) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- วันหยุดบริษัทที่ ADMIN เพิ่มเอง (routes/companyHolidays.js) — ปฏิทินบน Header · color = #RRGGBB หรือว่าง (สีเริ่มต้น)
+CREATE TABLE IF NOT EXISTS company_holidays (
+  id           INT UNSIGNED  NOT NULL AUTO_INCREMENT PRIMARY KEY,
+  title        VARCHAR(200)  NOT NULL,
+  date         DATE          NOT NULL,
+  description  VARCHAR(2000) NULL,
+  color        CHAR(7)       NULL,
+  created_by   VARCHAR(20)   NULL,
+  created_at   DATETIME      NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at   DATETIME      NULL,
+  UNIQUE KEY uq_company_holidays_date_title (date, title),
+  CONSTRAINT fk_company_holidays_created_by FOREIGN KEY (created_by) REFERENCES users(userid) ON DELETE SET NULL
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- ── Telegram ──────────────────────────────────────────────────────────────────
+-- Bot กลางส่งเข้ากลุ่ม / Topic (central_telegram_*) — ADMIN ตั้งค่าที่ /admin/telegram · worker.js เป็นคนส่งจากคิว central_telegram_deliveries
+-- status ambiguous = ไม่รู้ว่า Telegram รับหรือยัง (timeout) → ไม่ส่งซ้ำเอง รอ ADMIN ตัดสิน (central_telegram_reconciliations)
+CREATE TABLE IF NOT EXISTS central_telegram_bot_config (
+  singleton_id       TINYINT UNSIGNED NOT NULL PRIMARY KEY,
+  bot_id             VARCHAR(32)      NOT NULL,
+  bot_username       VARCHAR(100)     NOT NULL,
+  display_name       VARCHAR(255)     NULL,
+  token_ciphertext   VARCHAR(512)     NULL,
+  token_iv           VARCHAR(64)      NULL,
+  token_tag          VARCHAR(64)      NULL,
+  connection_status ENUM('connected', 'disconnected') NOT NULL DEFAULT 'connected',
+  bot_version        INT UNSIGNED     NOT NULL DEFAULT 1,
+  created_at         DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at         DATETIME         NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  CONSTRAINT chk_central_telegram_bot_singleton CHECK (singleton_id = 1)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_destinations (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  display_name VARCHAR(120) NOT NULL,
+  chat_id VARCHAR(32) NOT NULL,
+  message_thread_id BIGINT UNSIGNED NOT NULL,
+  description VARCHAR(500) NULL,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  destination_version INT UNSIGNED NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_destination_group_topic (chat_id, message_thread_id),
+  KEY idx_central_destination_enabled (is_enabled)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+
+CREATE TABLE IF NOT EXISTS central_telegram_event_route_settings (
+  event_type VARCHAR(64) NOT NULL,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_event_routes (
+  event_type VARCHAR(64) NOT NULL,
+  destination_id BIGINT UNSIGNED NOT NULL,
+  is_enabled TINYINT(1) NOT NULL DEFAULT 1,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_type, destination_id),
+  KEY idx_central_route_destination (destination_id),
+  CONSTRAINT fk_central_route_destination FOREIGN KEY (destination_id)
+    REFERENCES central_telegram_destinations(id) ON DELETE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_deliveries (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  event_id VARCHAR(150) NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  destination_id BIGINT UNSIGNED NOT NULL,
+  destination_name_snapshot VARCHAR(120) NOT NULL,
+  chat_id_snapshot VARCHAR(32) NOT NULL,
+  message_thread_id_snapshot BIGINT UNSIGNED NOT NULL,
+  destination_version_snapshot INT UNSIGNED NOT NULL,
+  bot_version_snapshot INT UNSIGNED NOT NULL,
+  payload JSON NOT NULL,
+  status ENUM('pending','processing','sent','retry_scheduled','failed','skipped','ambiguous','confirmed','retry_authorized') NOT NULL DEFAULT 'pending',
+  attempt_count INT UNSIGNED NOT NULL DEFAULT 0,
+  max_attempts INT UNSIGNED NOT NULL DEFAULT 5,
+  next_retry_at DATETIME NULL,
+  lease_owner VARCHAR(100) NULL,
+  lease_expires_at DATETIME NULL,
+  last_error_category VARCHAR(64) NULL,
+  last_error_message VARCHAR(255) NULL,
+  telegram_message_id VARCHAR(32) NULL,
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  updated_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP ON UPDATE CURRENT_TIMESTAMP,
+  delivered_at DATETIME NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_delivery_event_destination (event_id, destination_id),
+  KEY idx_central_delivery_claim (status, next_retry_at, lease_expires_at, id),
+  KEY idx_central_delivery_created (created_at, id)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_unrouted_events (
+  event_id VARCHAR(150) NOT NULL,
+  event_type VARCHAR(64) NOT NULL,
+  reason VARCHAR(64) NOT NULL DEFAULT 'NO_ENABLED_ROUTE',
+  created_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  PRIMARY KEY (event_id, event_type)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_delivery_attempts (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  delivery_id BIGINT UNSIGNED NOT NULL,
+  attempt_number INT UNSIGNED NOT NULL,
+  claim_token CHAR(36) NOT NULL,
+  worker_id VARCHAR(100) NOT NULL,
+  claimed_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  lease_expires_at DATETIME NOT NULL,
+  request_started_at DATETIME NULL,
+  completed_at DATETIME NULL,
+  outcome ENUM('not_started','in_flight','sent','failed','ambiguous','retry_scheduled','lease_expired','permanent_failure','retryable_failure') NOT NULL DEFAULT 'not_started',
+  http_status SMALLINT UNSIGNED NULL,
+  telegram_error_code VARCHAR(64) NULL,
+  telegram_message_id VARCHAR(32) NULL,
+  retry_decision ENUM('retry','no_retry') NULL,
+  retry_after_seconds INT UNSIGNED NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_delivery_attempt_number (delivery_id, attempt_number),
+  UNIQUE KEY uq_central_delivery_claim_token (claim_token),
+  UNIQUE KEY uq_central_attempt_delivery_id (delivery_id, id),
+  KEY idx_central_delivery_attempt_history (delivery_id, attempt_number),
+  CONSTRAINT fk_central_delivery_attempt_delivery FOREIGN KEY (delivery_id)
+    REFERENCES central_telegram_deliveries(id) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+CREATE TABLE IF NOT EXISTS central_telegram_reconciliations (
+  id BIGINT UNSIGNED NOT NULL AUTO_INCREMENT,
+  delivery_id BIGINT UNSIGNED NOT NULL,
+  attempt_id BIGINT UNSIGNED NOT NULL,
+  admin_user_id VARCHAR(20) NOT NULL,
+  decision_type ENUM('confirmed_delivered','delivery_not_found','manual_retry_authorized') NOT NULL,
+  reason VARCHAR(1000) NOT NULL,
+  duplicate_risk_acknowledged TINYINT(1) NOT NULL DEFAULT 0,
+  decision_at DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP,
+  resulting_state ENUM('confirmed','ambiguous','retry_authorized') NOT NULL,
+  correlation_id VARCHAR(128) NULL,
+  PRIMARY KEY (id),
+  UNIQUE KEY uq_central_reconciliation_attempt_decision (attempt_id, decision_type),
+  KEY idx_central_reconciliation_delivery (delivery_id, id),
+  KEY idx_central_reconciliation_admin (admin_user_id, decision_at),
+  CONSTRAINT fk_central_reconciliation_delivery FOREIGN KEY (delivery_id)
+    REFERENCES central_telegram_deliveries(id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_central_reconciliation_attempt FOREIGN KEY (delivery_id, attempt_id)
+    REFERENCES central_telegram_delivery_attempts(delivery_id, id) ON DELETE RESTRICT ON UPDATE RESTRICT,
+  CONSTRAINT fk_central_reconciliation_admin FOREIGN KEY (admin_user_id)
+    REFERENCES users(userid) ON DELETE RESTRICT ON UPDATE RESTRICT
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+-- Bot ส่วนตัวของพนักงาน (telegram_*) — แต่ละคนผูก Bot ของตัวเองที่ /notifications/telegram
 CREATE TABLE IF NOT EXISTS telegram_bots (
   id                                INT AUTO_INCREMENT PRIMARY KEY,
   userid                            VARCHAR(20)  NOT NULL,

@@ -3,13 +3,11 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import CentralTelegramBotSettings from './CentralTelegramBotSettings';
 import RequireAdmin from './RequireAdmin';
-import { api } from '../../utils/api';
-import { useLoginSession } from '../../utils/session';
+import { useMockData } from '../../context/MockDataContext';
 import { getCentralBotStatus } from '../../services/centralTelegramBotService';
 import { listCentralDestinations, listCentralDeliveries, listCentralRoutes, sendCentralTestMessage } from '../../services/centralTelegramRoutingService';
 
-jest.mock('../../utils/api', () => ({ api: { get: jest.fn() } }));
-jest.mock('../../utils/session', () => ({ useLoginSession: jest.fn() }));
+jest.mock('../../context/MockDataContext', () => ({ useMockData: jest.fn() }));
 jest.mock('react-router-dom', () => ({ Link: ({ children }) => children }));
 jest.mock('../../services/centralTelegramBotService', () => ({
   connectCentralBot: jest.fn(), disconnectCentralBot: jest.fn(), getCentralBotStatus: jest.fn(), replaceCentralBot: jest.fn(),
@@ -20,7 +18,7 @@ jest.mock('../../services/centralTelegramRoutingService', () => ({
   saveCentralRoute: jest.fn(), updateCentralDestination: jest.fn(), sendCentralTestMessage: jest.fn(),
 }));
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.IS_REACT_ACT_ENVIRONMENT = true;
 
 let root;
 let container;
@@ -30,10 +28,9 @@ beforeEach(() => {
   container = document.createElement('div');
   document.body.appendChild(container);
   root = createRoot(container);
-  useLoginSession.mockReturnValue({ token: 'session-token', employeeId: 'admin-1' });
-  api.get.mockResolvedValue({ user: { userid: 'admin-1', role: 'ADMIN' } });
+  useMockData.mockReturnValue({ access: { isAdmin: true } });
   getCentralBotStatus.mockResolvedValue({ configured: true, status: 'connected', botUsername: 'MECHAAlertBot' });
-  listCentralDestinations.mockResolvedValue({ items: [{ id: 42, displayName: 'งานด่วน', chatId: '-10042', messageThreadId: '7', isEnabled: 1 }] });
+  listCentralDestinations.mockResolvedValue({ items: [{ id: 42, displayName: 'งานด่วน', chatId: '-10042', messageThreadId: '7', isEnabled: true }] });
   listCentralRoutes.mockResolvedValue({ items: [] });
   listCentralDeliveries.mockResolvedValue({ items: [], total: 0, limit: 25, offset: 0 });
 });
@@ -56,7 +53,7 @@ test('renders and uses the test action on the guarded Central Telegram Admin pag
 });
 
 test('does not render Central test actions for a non-Admin session', async () => {
-  api.get.mockResolvedValue({ user: { userid: 'admin-1', role: 'USER' } });
+  useMockData.mockReturnValue({ access: { isAdmin: false } });
   act(() => root.render(<RequireAdmin><CentralTelegramBotSettings /></RequireAdmin>));
   await flush();
   expect(container.textContent).toContain('หน้านี้สำหรับผู้ดูแลระบบ');

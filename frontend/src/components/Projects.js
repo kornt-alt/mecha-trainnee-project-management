@@ -14,16 +14,15 @@ import {
   InputGroup,
   Form,
 } from 'react-bootstrap';
-import { api, useLoad } from '../utils/api';
+import { api } from '../utils/api';
 import { PROJECT_CATEGORIES, PROJECT_STATUSES, statusLabel } from '../utils/config';
+import { AUTO_PROJECT_STATUSES, computedProjectStatus } from '../utils/projectStatus';
 import { PRIORITY_LABELS } from '../utils/labels';
 import { today } from '../utils/localDate';
 import { useLoginSession } from '../utils/session';
 import { getProjectsDefaultView } from '../utils/browserViewPreferences';
 import { useMockData } from '../context/MockDataContext';
-import { useLoginSession } from '../utils/session';
 import { currentEmployees } from '../data/employeeStore';
-import { MOCK_DEPARTMENTS, MOCK_DIVISIONS } from '../data/mockData';
 import ProjectsTrackingTable from './ProjectsTrackingTable';
 import ProjectCard from './ProjectCard';
 import {
@@ -84,13 +83,8 @@ export default function Projects() {
   const navigate = useNavigate();
   const [search, setSearch] = useState('');
   const [filter, setFilter] = useState('');
-  const [viewMode, setViewMode] = useState(getProjectsDefaultView); // 'table' | 'card'; browser-local initial default
+  const [viewMode, setViewMode] = useState(getProjectsDefaultView); // 'table' | 'card' — ค่าเริ่มต้นจากหน้าตั้งค่า (จำในเบราว์เซอร์นี้)
   useEffect(() => { setViewMode(getProjectsDefaultView()); }, [session?.employeeId]);
-  const { data: tasksData } = useLoad('/tasks');
-  const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`);
-  const [viewMode, setViewMode] = useState('card'); // 'table' | 'card'
-  const session = useLoginSession();
-  const { data, error, loading, reload } = useLoad(`/projects${filter ? `?status=${filter}` : ''}`, session?.token);
   const [editing, setEditing] = useState(null); // null = ปิด Modal · {} ไม่มี id = เพิ่มใหม่
   const [deleting, setDeleting] = useState(null); // โปรเจกต์ที่รอยืนยันการลบ
   const [deleteError, setDeleteError] = useState(''); // Policy B / ลบไม่สำเร็จ — แสดงใน modal เอง (คง popup เปิดไว้ให้ผู้ใช้เห็นบริบท)
@@ -104,19 +98,16 @@ export default function Projects() {
   const consumedEditKeyRef = useRef(null);
 
   // Mock Mode ใช้ชุดข้อมูลกลางจาก MockDataContext (แชร์ข้ามหน้า กับ Tasks) — ไม่มี local copy อีกต่อไป
-  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
-  const currentUser = session?.user;
-  const canManage = (project) => currentUser?.role === 'ADMIN' || String(project.managerId ?? project.manager_id) === String(currentUser?.userid || actorId) || String(project.teamLeadId ?? project.team_lead_id) === String(currentUser?.userid || actorId);
-  const canEditProject = canManage;
-  const canDeleteProject = canManage;
-  const canCreateProject = currentUser?.role === 'ADMIN' || currentUser?.role === 'MANAGEMENT';
-  const { projects, setProjects, tasks, deliverables, actorId, access } = useMockData();
+  // โหมด api (utils/dataSource.js): context โหลดจาก server แล้ว — บันทึก / ลบผ่าน API ตรง แล้วสั่งโหลดใหม่ (refreshFromServer)
+  const { projects, setProjects, tasks, deliverables, actorId, dataSource, refreshFromServer, sync, access } = useMockData();
+  const reload = refreshFromServer;
+  // โหลดครั้งแรกในโหมด api (ยังไม่มีข้อมูล) — โหมด mock ไม่มีสถานะโหลด
+  const loading = dataSource === 'api' && sync.loading && projects.length === 0;
   // ซ่อนปุ่มแก้ไข/ลบตาม baseline (mutation layer ตรวจซ้ำอยู่แล้ว — UI เป็นเพียงชั้นแรก)
-  const isBackendMode = Boolean(session?.token);
-  const canEditProject = (project) => !isBackendMode && access.canManage(project);
-  const canDeleteProject = (project) => !isBackendMode && access.canDeleteProject(project);
-  // API writes use the authenticated account; the backend independently rechecks the role from the database.
-  const canCreateProject = session?.token ? session.role === 'ADMIN' : access.canCreateProject;
+  const canEditProject = (project) => access.canManage(project);
+  const canDeleteProject = (project) => access.canDeleteProject(project);
+  // สร้างโปรเจกต์: ทุกคนที่ login (ผู้เยี่ยมชมไม่ได้) — กฎเดียวกับ POST /projects
+  const canCreateProject = access.canCreateProject;
 
   useEffect(() => {
     const requestedId = location.state?.editProjectId;
@@ -124,22 +115,15 @@ export default function Projects() {
     const locationKey = location.key;
     if (consumedEditKeyRef.current === locationKey) return; // history entry นี้ถูกประมวลผลไปแล้ว
     consumedEditKeyRef.current = locationKey;
-    const target = (Array.isArray(data) ? data : []).find((project) => String(project.id) === String(requestedId));
+    const target = projects.find((project) => String(project.id) === String(requestedId));
     if (target) { setSaveError(''); setEditing(target); }
     setReturnTo(location.state?.returnTo || null);
     navigate(location.pathname, { replace: true, state: null });
-  }, [location.pathname, location.state, location.key, navigate, data]);
-
-  // The server response is authoritative; an empty successful response means no projects.
-  const isApiConnected = Array.isArray(data);
-  const baseProjects = isApiConnected ? data : [];
   }, [location.pathname, location.state, location.key, navigate, projects]);
 
-  // A successful empty API list is still connected; it must not silently route writes to mock state.
-  const isApiConnected = !loading && !error && Array.isArray(data);
-  const baseProjects = isBackendMode
-    ? (Array.isArray(data) ? data.filter((project) => !filter || project.status === filter) : [])
-    : projects.filter((project) => !filter || project.status === filter);
+  // รายการมาจาก context ทั้งสองโหมด (หน้า workspace เปิดได้ทุกอันที่เห็น) — เลิกผสมผล /projects กับ mock แบบเดิม
+  const isApiConnected = dataSource === 'api';
+  const baseProjects = projects.filter((p) => !filter || p.status === filter);
 
   // ค้นหา (ชื่อและผู้รับผิดชอบ) — ค้นหาแบบ client-side ทับทั้งแถวที่มาจาก API และ mock
   const q = search.trim().toLowerCase();
@@ -165,7 +149,7 @@ export default function Projects() {
     if (!p) return;
     setActionError('');
     setDeleteError('');
-    if (!isBackendMode) {
+    if (!isApiConnected) {
       // Policy B (ผ่านการอนุมัติ): มีงาน (Tasks) ผูกกับโปรเจกต์นี้อยู่ → ห้ามลบ ให้จัดการงานก่อน
       // (เช็คเฉพาะ Mock Mode เพราะ tasks ใน Context คือ mock; ฝั่ง API ต้องตรวจที่ backend — deferred)
       // (id เทียบแบบ String เพราะ project.id และ task.projectId ผ่านฟอร์ม input เป็น string ได้)
@@ -198,11 +182,7 @@ export default function Projects() {
   };
 
   // สถานะของลิสต์: ยังไม่มีโปรเจกต์เลยในระบบ (ไม่มี mock ก็คือไม่มีข้อมูล API ด้วย)
-  const noProjectsAtAll = isApiConnected && data.length === 0;
-  const noProjectsAtAll = isBackendMode
-    ? isApiConnected && data.length === 0
-    : projects.length === 0;
-  const canRenderProjectList = isBackendMode ? isApiConnected && data.length > 0 : projects.length > 0;
+  const noProjectsAtAll = !isApiConnected && projects.length === 0;
 
   return (
     <>
@@ -220,17 +200,7 @@ export default function Projects() {
         )}
       </div>
 
-      {error && (
-      {isBackendMode && error && <Alert variant="danger" role="alert">โหลดโปรเจกต์จาก Backend ไม่สำเร็จ: {error}</Alert>}
-      {isBackendMode && isApiConnected && data.length > 0 && <Alert variant="info" role="status">การแก้ไขและลบโปรเจกต์ยังไม่พร้อมใช้งานในโหมด Backend</Alert>}
-      {isBackendMode && loading && !data && <div className="py-3"><Spinner animation="border" size="sm" role="status" /><span className="visually-hidden">กำลังโหลดโปรเจกต์</span></div>}
-      {!isBackendMode && error && (
-        <Alert variant="info" dismissible className="py-2 small">
-          โหลดข้อมูลโปรเจกต์จาก Backend ไม่สำเร็จ — กรุณาลองใหม่อีกครั้ง
-        </Alert>
-      )}
-
-      {isBackendMode && (!isApiConnected || error) ? null : noProjectsAtAll ? (
+      {noProjectsAtAll ? (
         // ── Empty state: ยังไม่มีโปรเจกต์เลย ─────────────────────────
         <Card className="border-0 shadow-sm">
           <Card.Body className="text-center py-5">
@@ -247,7 +217,7 @@ export default function Projects() {
             )}
           </Card.Body>
         </Card>
-      ) : canRenderProjectList ? (
+      ) : (
         <>
           {/* ── แถบค้นหาและตัวกรอง + สลับมุมมอง ───────────────────── */}
           <Card className="border-0 shadow-sm mb-3 projects-toolbar">
@@ -314,7 +284,7 @@ export default function Projects() {
           </Card>
 
           {/* ── บรรทัดสรุปจำนวนที่แสดง ─────────────────────────────── */}
-          {loading && !data ? (
+          {loading ? (
             <Spinner animation="border" size="sm" className="mb-3" />
           ) : (
             <div className="d-flex align-items-center gap-2 mb-2 small">
@@ -343,7 +313,6 @@ export default function Projects() {
                     <Col key={p.id} xs={12} md={6} lg={4}>
                       <ProjectCard
                         project={p}
-                        tasks={Array.isArray(tasksData) ? tasksData.filter((task) => String(task.projectId) === String(p.id)) : []}
                         onEdit={canEditProject(p) ? (proj) => { setSaveError(''); setEditing(proj); } : undefined}
                         onDelete={canDeleteProject(p) ? (proj) => setDeleting(proj) : undefined}
                       />
@@ -354,7 +323,6 @@ export default function Projects() {
             ) : (
               <ProjectsTrackingTable
                 projects={sortedProjects}
-                tasks={Array.isArray(tasksData) ? tasksData : []}
                 canEdit={canEditProject}
                 canDelete={canDeleteProject}
                 onEdit={(proj) => { setSaveError(''); setEditing(proj); }}
@@ -363,7 +331,7 @@ export default function Projects() {
             )
           )}
         </>
-      ) : null}
+      )}
 
       {/* ── Modal เพิ่ม / แก้ไข ───────────────────────────────────── */}
       {editing && (
@@ -376,10 +344,9 @@ export default function Projects() {
             setSaveError('');
             if (returnTo) navigate(returnTo);
           }}
-          onSaved={() => {
-          mockMode={!isBackendMode}
+          mockMode={!isApiConnected}
           onSaved={(savedProject) => {
-            if (isBackendMode) {
+            if (isApiConnected) {
               setEditing(null);
               if (returnTo) navigate(returnTo);
               reload();
@@ -401,7 +368,6 @@ export default function Projects() {
             }
             setEditing(null);
             if (returnTo) navigate(returnTo);
-            reload();
           }}
         />
       )}
@@ -451,7 +417,12 @@ export default function Projects() {
 // ปกติ (API mode): ยิง POST/PATCH จริง — ล้มเหลวแสดง error และค้างฟอร์มไว้แก้/ลองใหม่
 
 function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false, saveError = '' }) {
+  // org = โครงองค์กรจริง (โหมด api มาจาก GET /org · mock = ข้อมูลตัวอย่าง) — ห้ามใช้ MOCK_DEPARTMENTS ตรง
+  const { org, tasks } = useMockData();
   const isEditing = Boolean(initial.id);
+  // วางแผน / กำลังดำเนินการ ระบบตัดสินเองตามงาน (utils/projectStatus.js) — ฟอร์มให้เลือกแค่ อัตโนมัติ / พักไว้ / ยกเลิก
+  const autoStatusNow = computedProjectStatus((tasks || [])
+    .filter((task) => initial.id && String(task.projectId) === String(initial.id)).map((task) => task.status));
 
   const initialManagerId = (() => {
     if (initial.managerId) return String(initial.managerId);
@@ -469,7 +440,7 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false, sav
     category: initial.category ?? '',
     managerId: initialManagerId,
     owner: initial.owner ?? (currentEmployees().find((employee) => String(employee.id) === String(initialManagerId))?.name || ''),
-    status: initial.id ? (initial.status ?? 'planning') : 'planning',
+    status: initial.id && !AUTO_PROJECT_STATUSES.includes(initial.status ?? 'planning') ? initial.status : 'auto',
     priority: initial.priority ?? 'normal',
     teamLeadId: initial.teamLeadId ? String(initial.teamLeadId) : '',
     teamMemberIds: Array.isArray(initial.teamMemberIds)
@@ -747,7 +718,7 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false, sav
       description: trimmedDescription,
       teamMemberIds,
       teamLeadId: form.teamLeadId && teamMemberIds.includes(form.teamLeadId) ? form.teamLeadId : null,
-      status: initial.id ? form.status : 'planning',
+      status: initial.id && form.status !== 'auto' ? form.status : (initial.id ? autoStatusNow : 'planning'),
       plannedBudget: budgetText ? Number(budgetText) : null,
     };
 
@@ -945,12 +916,18 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false, sav
                           value={form.status}
                           onChange={set('status')}
                         >
-                          {PROJECT_STATUSES.filter((s) => (s.key !== 'done' || form.status === 'done') && (initial.closure?.status !== 'closed' || s.key === 'done')).map((s) => (
+                          {initial.closure?.status !== 'closed' && form.status !== 'done' && (
+                            <option value="auto">อัตโนมัติ (ตอนนี้: {statusLabel(autoStatusNow)})</option>
+                          )}
+                          {PROJECT_STATUSES.filter((s) => !AUTO_PROJECT_STATUSES.includes(s.key) && (s.key !== 'done' || form.status === 'done') && (initial.closure?.status !== 'closed' || s.key === 'done')).map((s) => (
                             <option key={s.key} value={s.key}>
                               {s.label}
                             </option>
                           ))}
                         </select>
+                        <div className="form-text small" data-testid="project-status-auto-hint">
+                          ระบบเปลี่ยน วางแผน ↔ กำลังทำ ให้เองตามงาน (มีงานเริ่มทำ = กำลังทำ)
+                        </div>
                       </Col>
                     </Row>
                   )}
@@ -1374,12 +1351,13 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false, sav
                       ))}
                     </div>
                     <div className="text-muted small mt-1">{form.visibility === 'private' ? 'เห็นเฉพาะสมาชิก Owner Team Lead · Management ของ Section ที่เลือกหรือของสมาชิก · ผู้ดูแลระบบ' : 'ทุกคนที่เข้าระบบ (และผู้เยี่ยมชม) เห็นโปรเจกต์นี้'}</div>
+                    {org.sections.length > 0 && (<>
                     <span id="project-sections-label" className="form-label small fw-bold text-dark mt-2 mb-1 d-block">Section ที่เกี่ยวข้อง <span className="text-muted fw-normal">· ไม่บังคับ · เลือกได้หลายอัน</span></span>
                     <div role="group" aria-labelledby="project-sections-label" className="project-form-sections">
-                      {MOCK_DIVISIONS.map((division) => (
+                      {org.divisions.filter((division) => org.sections.some((section) => String(section.divisionId) === String(division.id))).map((division) => (
                         <div key={division.id} className="project-form-division">
                           <span className="project-form-division-name">{division.name}</span>
-                          {MOCK_DEPARTMENTS.filter((section) => section.divisionId === division.id).map((section) => (
+                          {org.sections.filter((section) => String(section.divisionId) === String(division.id)).map((section) => (
                             <label key={section.id} className="project-form-section">
                               <input type="checkbox" checked={form.sectionIds.includes(section.id)} onChange={() => toggleSection(section.id)} /> {section.name}
                             </label>
@@ -1387,6 +1365,7 @@ function ProjectForm({ initial, actorId, onClose, onSaved, mockMode = false, sav
                         </div>
                       ))}
                     </div>
+                    </>)}
                   </div>
 
                   {/* Project Description Textarea */}

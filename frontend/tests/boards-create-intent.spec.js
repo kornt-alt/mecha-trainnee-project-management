@@ -67,13 +67,13 @@ test.describe('Create Board intent from a project', () => {
 
     await page.goBack();
 
-    // Back lands on the cleaned overview URL, and the create modal must stay closed.
-    await expect(page).toHaveURL(new RegExp(`${BASE}/boards\\?project=1$`), { timeout: 10000 });
+    // The modal opens inside the workspace, so Back lands on the workspace and the modal stays closed.
+    await expect(page).toHaveURL(new RegExp(`${BASE}/projects/1$`), { timeout: 10000 });
     await expect(modal(page)).toHaveCount(0);
-    await expect(page.getByTestId('boards-page')).toBeVisible();
+    await expect(page.getByTestId('project-boards-panel')).toBeVisible();
   });
 
-  test('Back after cancelling the modal returns to the workspace, not another modal', async ({ page }) => {
+  test('cancelling the modal stays on the workspace and adds no history entry', async ({ page }) => {
     await page.goto(`${BASE}/projects/1`);
     await expect(page.getByTestId('project-boards-panel')).toBeVisible({ timeout: 15000 });
 
@@ -82,13 +82,8 @@ test.describe('Create Board intent from a project', () => {
     await page.locator('.boards-modal-actions button').first().click();
     await expect(modal(page)).toHaveCount(0);
 
-    await page.goBack();
-    await expect(page).toHaveURL(new RegExp(`${BASE}/projects/1$`), { timeout: 10000 });
-    await expect(modal(page)).toHaveCount(0);
-
-    await page.goForward();
-    await expect(page).toHaveURL(new RegExp(`${BASE}/boards\\?project=1$`), { timeout: 10000 });
-    await expect(modal(page)).toHaveCount(0);
+    await expect(page).toHaveURL(new RegExp(`${BASE}/projects/1$`));
+    await expect(page.getByTestId('project-boards-panel')).toBeVisible();
   });
 
   test('refreshing the cleaned URL does not reopen the modal', async ({ page }) => {

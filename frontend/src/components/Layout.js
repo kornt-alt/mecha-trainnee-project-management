@@ -22,10 +22,13 @@ import {
   Activity,
   FileText,
   Users,
+  FolderKanban,
 } from './common/Icons';
 import { useMockData } from '../context/MockDataContext';
-import { clearLoginSession, clearRememberedSession, getSessionToken, hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
+import { clearLoginSession, clearRememberedSession, hasAuthenticatedEmployee, useLoginSession } from '../utils/session';
 import { api } from '../utils/api';
+import { isApiMode } from '../utils/dataSource';
+import DataSyncBanner from './common/DataSyncBanner';
 import { useEmployeeTheme } from '../utils/themePreferences';
 
 const ICONS = {
@@ -39,6 +42,7 @@ const ICONS = {
   Activity,
   FileText,
   Users,
+  FolderKanban,
   LayoutDashboard,
 };
 
@@ -64,12 +68,10 @@ export default function Layout() {
   const session = useLoginSession();
   useEmployeeTheme(); // App shell remains subscribed so cross-tab theme changes apply on every route.
   const { employees, actorId, access } = useMockData();
-  const { employees, actorId } = useMockData();
-  const isAdmin = session?.user?.role === 'ADMIN';
   // ผู้ใช้ที่แสดงมุมล่าง = คนที่ login (actorId) ไม่ใช่ CURRENT_USER ตายตัวแบบเดิม
   const isAuthenticated = hasAuthenticatedEmployee(session);
   const me = isAuthenticated
-    ? employees.find((person) => String(person.id) === String(actorId)) || session.user
+    ? employees.find((person) => String(person.id) === String(actorId))
     : null;
   const isGuest = !isAuthenticated;
 
@@ -77,8 +79,8 @@ export default function Layout() {
   // ใช้เปลี่ยนผู้ใช้ด้วย — ข้อมูล mock ไม่หายเพราะไม่ได้รีโหลดหน้า
   const logout = () => {
     setMenuOpen(false);
-    const token = getSessionToken();
-    if (token) api.post('/auth/logout').catch(() => {});
+    // โหมด api: บันทึก log ออกจากระบบที่ server (ไม่รอ / พังก็ออกได้) — token อยู่ใน session จึงต้องยิงก่อนล้าง
+    if (isApiMode) api.post('/auth/logout').catch(() => {});
     clearLoginSession();
     clearRememberedSession();
   };
@@ -124,10 +126,10 @@ export default function Layout() {
           </nav>
 
           {/* เมนูผู้ดูแลระบบ (แยกกลุ่มจากงานประจำวัน) */}
-          {isAdmin && ( /* role มาจาก JWT ที่ backend ออกให้ */
+          {access.isAdmin && ( /* role ADMIN เท่านั้น (utils/access.js) */
             <nav className="app-nav app-nav-admin" aria-label="เมนูผู้ดูแลระบบ">
               <div className="app-nav-section-title">ผู้ดูแลระบบ (ADMIN)</div>
-              {ADMIN_NAV.map((item) => <NavItem key={item.to} item={item} />)}
+              {ADMIN_NAV.filter((item) => !(isApiMode ? item.mockOnly : item.apiOnly)).map((item) => <NavItem key={item.to} item={item} />)}
             </nav>
           )}
           </div>
@@ -161,9 +163,9 @@ export default function Layout() {
             <Dropdown.Menu className="sidebar-profile-menu shadow-sm">
               {!isGuest && me && (
                 <div className="px-3 py-2 border-bottom user-menu-header">
-                  <div className="fw-semibold text-ink">{me.name || me.userid}</div>
-                  <div className="small text-muted text-truncate">{me.email || me.position || ''}</div>
-                  {me.position && <Badge bg="primary" className="mt-1">{me.position}</Badge>}
+                  <div className="fw-semibold text-ink">{me.name}</div>
+                  <div className="small text-muted text-truncate">{me.email}</div>
+                  <Badge bg="primary" className="mt-1">{me.position}</Badge>
                 </div>
               )}
               {/* เมนูโปรไฟล์แสดงข้อมูลบัญชีและการออกจากระบบ; หน้าตั้งค่าอยู่ในเมนูหลักสำหรับผู้ใช้ที่เข้าสู่ระบบ */}
@@ -180,6 +182,7 @@ export default function Layout() {
       <div className="app-main-wrapper flex-grow-1 d-flex flex-column">
         <Header />
         <main className="app-main flex-grow-1">
+          <DataSyncBanner />
           <Outlet />
         </main>
       </div>

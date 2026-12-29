@@ -10,18 +10,18 @@ const express = require('express');
 const cors = require('cors');
 
 const env = require('./config/env');
-const { loadRuntimePool } = require('./config/runtimeDatabase');
-const runtimePool = loadRuntimePool(env, 'api');
-const { ping } = runtimePool;
+const { ping } = require('./db/pool');
 const { errorHandler, notFoundApi } = require('./middleware/errorHandler');
 const { notImplemented } = require('./middleware/notImplemented');
-const { startApiAfterIdentity } = require('./services/runtimeApiStartup');
 
 const app = express();
 const API = `${env.APP_BASE}/api`;
 
-app.use(express.json());
-app.use(cors());
+// เก็บ body ดิบไว้ตรวจลายเซ็น webhook (HMAC ต้องคำนวณจาก byte เดิม ไม่ใช่ JSON ที่ parse แล้ว)
+const jsonBody = express.json({ limit: '2mb', verify: (req, _res, buf) => { req.rawBody = buf; } });
+// /boards parse เองที่ 15MB (รูปใน Post-it เป็น data URL — routes/boards.js) · ที่เหลือ 2MB
+app.use((req, res, next) => (req.path.startsWith(`${API}/boards`) ? next() : jsonBody(req, res, next)));
+app.use(cors({ origin: env.CORS_ORIGINS }));
 
 // ── routes ────────────────────────────────────────────────────────────────
 
@@ -29,15 +29,23 @@ app.get(`${API}/health`, health);
 
 app.use(`${API}/auth`, require('./routes/auth'));
 app.use(`${API}/users`, require('./routes/users'));
+app.use(`${API}/org`, require('./routes/org'));
 app.use(`${API}/projects`, require('./routes/projects'));
 app.use(`${API}/tasks`, require('./routes/tasks'));
+app.use(`${API}/labels`, require('./routes/labels'));
 app.use(`${API}/notifications`, require('./routes/notifications'));
-app.use(`${API}/company-holidays`, require('./routes/companyHolidays'));
-app.use(`${API}/company-calendar`, require('./routes/companyCalendar'));
-app.use(`${API}/telegram`, require('./routes/telegram'));
-app.use(`${API}/telegram`, require('./routes/telegramCentralRouting').createCentralTelegramRoutingRouter());
-app.use(`${API}/telegram/central-bot`, require('./routes/telegramCentralBot').createTelegramCentralBotRouter());
-app.use(API, require('./routes/reference')); // /employees, /departments, /teams, /labels
+app.use(`${API}/integrations`, require('./routes/integrations'));
+app.use(`${API}/logs`, require('./routes/logs')); // บันทึกการตรวจสอบ (ADMIN)
+app.use(`${API}/attachments`, require('./routes/attachments')); // ไฟล์แนบของงาน (อัปโหลดดิบ ≤ 10MB)
+app.use(`${API}/boards`, require('./routes/boards')); // บอร์ด Post-it
+app.use(`${API}/company-holidays`, require('./routes/companyHolidays')); // วันหยุดบริษัทที่ ADMIN เพิ่ม
+app.use(`${API}/company-calendar`, require('./routes/companyCalendar')); // ปฏิทิน Minebea (proxy)
+app.use(`${API}/telegram`, require('./middleware/telegramReady').telegramReady); // ยังไม่ตั้งกุญแจ = 503
+app.use(`${API}/telegram`, require('./routes/telegram')); // Bot ส่วนตัวของพนักงาน
+app.use(`${API}/telegram`, require('./routes/telegramCentralRouting').createCentralTelegramRoutingRouter()); // ปลายทาง / เส้นทาง / ประวัติ (ADMIN)
+app.use(`${API}/telegram/central-bot`, require('./routes/telegramCentralBot').createTelegramCentralBotRouter()); // Bot กลาง (ADMIN)
+app.use(API, require('./routes/workspace')); // /deliverables, /activities, /costs (เส้นรวม) + แก้ / ลบสิ่งส่งมอบ
+app.use(API, require('./routes/reference')); // /employees, /departments, /teams
 
 // เส้นเขียนที่ยังไม่ทำตอบ 501 (รอ Phase B) — ต้องอยู่หลัง router จริง
 app.use(API, notImplemented);
@@ -53,49 +61,12 @@ async function health(req, res) {
 
 // ── start ─────────────────────────────────────────────────────────────────
 
-const validationIpcEnabled = process.argv.slice(2).length === 1 && process.argv[2] === '--runtime-db-identity-ipc';
-let ipc;
-let shutdownPromise;
-let server;
-async function startApi() {
-  server = await startApiAfterIdentity({
-    verifyIdentity: runtimePool.verifyIdentity,
-    closePool: runtimePool.close,
-    log: (category) => console.error(`[db] ${category}`),
-    listen: () => app.listen(env.PORT, async () => {
+if (require.main === module) app.listen(env.PORT, async () => {
   console.log(`[server] พร้อมใช้งานที่ port ${env.PORT} · API อยู่ที่ ${API}`);
-  const dbStatus = await ping();
-  if (dbStatus) console.warn(`[db] ${dbStatus}`);
-  else console.log('[db] DB_READY');
-  if (validationIpcEnabled) {
-    try {
-      const { createRuntimeIdentityIpc } = require('./services/runtimeDatabaseIdentityIpc');
-      ipc = createRuntimeIdentityIpc({ pool: runtimePool.pool, env });
-      await ipc.start();
-    } catch (error) {
-      const { classifyStartupError } = require('./services/runtimeDatabaseIdentityIpc');
-      console.error(`[identity-diagnostic] IPC unavailable: ${classifyStartupError(error)}`);
-      await shutdown();
-      process.exitCode = 1;
-    }
-  }
-    }),
-  });
-  if (!server) process.exitCode = 1;
-}
-void startApi();
+  // เตือนอย่างเดียว ไม่ล้ม startup — DB ล่มชั่วคราวแล้วกลับมา server ใช้ต่อได้เอง (pool ต่อใหม่ให้)
+  const dbErr = await ping();
+  if (dbErr) console.warn(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ไม่ได้: ${dbErr} — ทุก API ที่แตะ DB จะตอบ 500`);
+  else console.log(`[db] ต่อ ${env.DB_HOST}/${env.DB_NAME} ได้`);
+});
 
-async function shutdown() {
-  if (shutdownPromise) return shutdownPromise;
-  shutdownPromise = (async () => {
-    await ipc?.close().catch(() => {});
-    if (server) await new Promise((resolve) => server.close(resolve));
-    await runtimePool.close?.().catch(() => {});
-  })();
-  return shutdownPromise;
-}
-
-if (validationIpcEnabled) {
-  process.once('SIGINT', () => { void shutdown(); });
-  process.once('SIGTERM', () => { void shutdown(); });
-}
+module.exports = app;

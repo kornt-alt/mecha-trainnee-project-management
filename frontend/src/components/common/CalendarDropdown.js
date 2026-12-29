@@ -12,13 +12,13 @@ import {
   Pencil,
   Trash2,
 } from './Icons';
-import { api, useLoad } from '../../utils/api';
-import { getLoginSession } from '../../utils/session';
+import { useMockData } from '../../context/MockDataContext';
 import { taskStatusLabel } from '../../utils/labels';
 import { THAI_MONTH_NAMES_FULL } from '../../utils/thaiMonths';
 import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { toLocalDateKey } from '../../utils/localDate';
-import { normalizeCompanyCalendarRecords, presentCalendarColor, shortCalendarTitle } from '../../utils/companyCalendar';
+import useCompanyHolidays from '../../utils/useCompanyHolidays';
+import { presentCalendarColor, shortCalendarTitle } from '../../utils/companyCalendar';
 import { addCompanyHolidayPreset, companyHolidayColorPresentation, deleteCompanyHolidayPreset, readCompanyHolidayPresets, readRecentHolidayColors, rememberHolidayColor, resolveCompanyHolidayColor, updateCompanyHolidayPreset } from '../../utils/companyHolidays';
 import { addPersonalEvent, deletePersonalEvent, readPersonalEvents, subscribePersonalEvents, updatePersonalEvent } from '../../utils/personalCalendarEvents';
 import { addPersonalEventPreset, deletePersonalEventPreset, readPersonalEventPresets, readPersonalRecentColors, rememberPersonalColor, subscribePersonalCalendarPreferences, updatePersonalEventPreset } from '../../utils/personalCalendarPreferences';
@@ -35,18 +35,14 @@ export default function CalendarDropdown({
   onClose,
   currentTime = new Date(),
 }) {
-  const actorId = getLoginSession()?.user?.userid;
-  const session = getLoginSession();
-  const { data: taskData } = useLoad(isOpen ? '/tasks' : null);
-  const { data: holidayData, loading: holidaysLoading, error: holidaysError, reload: reloadHolidays } = useLoad(isOpen ? '/company-holidays' : null);
+  // งาน / ผู้ใช้ / สิทธิ์มาจาก context กลาง (ใช้ได้ทั้ง mock และ api) · วันหยุดแยกโหมดใน utils/useCompanyHolidays.js
+  const { tasks, access, actorId } = useMockData();
+  const isAdmin = Boolean(access?.isAdmin);
   const [viewRange, setViewRange] = useState(null);
-  const { data: minebeaData, loading: minebeaLoading, error: minebeaError } = useLoad(isOpen && viewRange ? `/company-calendar?start=${encodeURIComponent(`${viewRange.start}T00:00:00+07:00`)}&end=${encodeURIComponent(`${viewRange.end}T23:59:59+07:00`)}` : null);
-  const minebeaCalendar = useMemo(() => normalizeCompanyCalendarRecords(Array.isArray(minebeaData) ? minebeaData : [], viewRange?.start, viewRange?.end), [minebeaData, viewRange]);
+  const { holidays, minebeaCalendar, loading: holidaysLoading, error: holidaysError, minebeaError, reload: reloadHolidays, save: saveHoliday, remove: removeHoliday } = useCompanyHolidays({ enabled: isOpen, range: viewRange });
+  const [holidayActionError, setHolidayActionError] = useState('');
   const minebeaEvents = minebeaCalendar.events;
   const minebeaBackgrounds = useMemo(() => minebeaCalendar.backgroundMarkers.reduce((map, item) => { (map[item.date] ||= []).push(item); return map; }, {}), [minebeaCalendar]);
-  const tasks = useMemo(() => (Array.isArray(taskData) ? taskData : []), [taskData]);
-  const isAdmin = session?.user?.role === 'ADMIN';
-  const holidays = useMemo(() => (Array.isArray(holidayData) ? holidayData.map((item) => ({ ...item, name: item.title, color: item.color, presetId: '' })) : []), [holidayData]);
   const [holidayPresets, setHolidayPresets] = useState(readCompanyHolidayPresets);
   const [presetDraft, setPresetDraft] = useState(null);
   const [recentHolidayColors, setRecentHolidayColors] = useState(readRecentHolidayColors);
@@ -62,7 +58,7 @@ export default function CalendarDropdown({
   const [holidayDraft, setHolidayDraft] = useState(null);
   const [dateFormat] = useEmployeeDateFormat();
   const containerRef = useRef(null);
-  useEffect(() => { if (!isOpen) { setExpanded(false); setHolidayDraft(null); setPersonalDraft(null); setPresetDraft(null); setPersonalPresetDraft(null); } }, [isOpen]);
+  useEffect(() => { if (!isOpen) { setExpanded(false); setHolidayActionError(''); setHolidayDraft(null); setPersonalDraft(null); setPresetDraft(null); setPersonalPresetDraft(null); } }, [isOpen]);
   const [selectedTask, setSelectedTask] = useState(null);
   useEffect(() => {
     if (!isOpen) {
@@ -236,11 +232,10 @@ export default function CalendarDropdown({
   const commitHoliday = async () => {
     const preset = holidayPresets.find((item) => item.id === holidayDraft?.presetId);
     const draft = { ...holidayDraft, color: preset?.color || holidayDraft?.color };
-    try {
-      if (holidayDraft?.holidayId) await api.patch(`/company-holidays/${holidayDraft.holidayId}`, { title: draft.name, date: draft.date, description: draft.description, color: draft.color });
-      else await api.post('/company-holidays', { title: draft.name, date: draft.date, description: draft.description, color: draft.color });
-      rememberHolidayColor(draft.color); setRecentHolidayColors(readRecentHolidayColors()); setHolidayDraft(null); reloadHolidays();
-    } catch (error) { window.alert(error.message); }
+    const result = await saveHoliday(holidayDraft?.holidayId || '', draft);
+    if (!result.ok) { setHolidayActionError(result.error); return; }
+    setHolidayActionError('');
+    rememberHolidayColor(draft.color); setRecentHolidayColors(readRecentHolidayColors()); setHolidayDraft(null);
   };
 
   // การแสดงผลวันที่เลือกแบบทางการ
@@ -397,8 +392,6 @@ export default function CalendarDropdown({
           const hasPersonalEvents = cellPersonalEvents.length > 0;
           const cellHolidays = holidaysByDate[cell.isoStr] || [];
           const cellMinebeaEvents = minebeaByDate[cell.isoStr] || [];
-          const isSunday = cell.date.getDay() === 0;
-          const isSaturday = cell.date.getDay() === 6;
           const hasHoliday = cellHolidays.length > 0;
           const cellHolidayPresentation = companyHolidayColorPresentation(cellHolidays[0]?.color);
           const cellHolidayColor = cellHolidayPresentation.background;
@@ -456,12 +449,12 @@ export default function CalendarDropdown({
           )}
         </div>
 
-        <section className="calendar-holidays" aria-label="วันหยุดบริษัท">{(holidaysLoading || minebeaLoading) && <div className="calendar-no-holiday">กำลังโหลดวันหยุดบริษัท…</div>}{(holidaysError || minebeaError) && <div className="calendar-no-holiday">ไม่สามารถโหลดวันหยุดบริษัทได้ <button type="button" onClick={reloadHolidays}>ลองใหม่</button></div>}
+        <section className="calendar-holidays" aria-label="วันหยุดบริษัท">{holidaysLoading && <div className="calendar-no-holiday">กำลังโหลดวันหยุดบริษัท…</div>}{holidayActionError && <div className="calendar-no-holiday text-danger" role="alert">{holidayActionError}</div>}{(holidaysError || minebeaError) && <div className="calendar-no-holiday">{holidaysError ? 'ไม่สามารถโหลดวันหยุดบริษัทได้' : 'ไม่สามารถโหลดปฏิทิน Minebea ได้'} <button type="button" onClick={reloadHolidays}>ลองใหม่</button></div>}
           <div className="calendar-holiday-heading">วันหยุดบริษัท {isAdmin && <button type="button" className="calendar-holiday-add calendar-company-holiday-add" onClick={() => setHolidayDraft({ date: selectedDateIso, name: '', description: '', color: '#f08070', presetId: '', holidayId: '' })}><Plus size={14} /> เพิ่มวันหยุด</button>}</div>
           {selectedDayCompanyHolidays.map((holiday) => { const presentation = holiday.source === 'MECHA' ? companyHolidayColorPresentation(holiday.color) : null; return <div className={`calendar-holiday-item${holiday.source === 'MECHA' ? ' calendar-holiday-item-mecha' : ''}`} key={holiday.key} style={presentation ? { '--holiday-color': presentation.background, '--holiday-ink': presentation.text, '--holiday-accent': presentation.accent, backgroundColor: presentation.background, borderLeftColor: presentation.accent } : { '--holiday-color': holiday.color || '#E8F5E9' }}>
             <div className="calendar-holiday-content"><div className="calendar-holiday-copy"><strong title={holiday.name}>{holiday.name}</strong><span>{formatDateDisplay(holiday.date, dateFormat)}{holiday.description ? ` · ${holiday.description}` : ''} · <em className={`calendar-holiday-source calendar-holiday-source-${holiday.source.toLowerCase()}`}>{holiday.source}</em></span></div></div>
             {holiday.source === 'MECHA' && isAdmin && <div className="calendar-source-groups">
-              <div className="calendar-source-group" role="group" aria-label={`วันหยุดที่ Admin เพิ่มเอง ${holiday.name}`}><span className="calendar-source-label">วันหยุดที่ Admin เพิ่มเอง</span><div className="calendar-holiday-actions"><button type="button" aria-label={`แก้ไขวันหยุด ${holiday.name}`} onClick={() => setHolidayDraft({ ...holiday, color: resolveCompanyHolidayColor(holiday.color), holidayId: holiday.id })}><Pencil size={14} /> แก้ไข</button><button type="button" aria-label={`ลบวันหยุด ${holiday.name}`} onClick={async () => { try { await api.del(`/company-holidays/${holiday.id}`); reloadHolidays(); } catch (error) { window.alert(error.message); } }}><Trash2 size={14} /> ลบ</button></div></div>
+              <div className="calendar-source-group" role="group" aria-label={`วันหยุดที่ Admin เพิ่มเอง ${holiday.name}`}><span className="calendar-source-label">วันหยุดที่ Admin เพิ่มเอง</span><div className="calendar-holiday-actions"><button type="button" aria-label={`แก้ไขวันหยุด ${holiday.name}`} onClick={() => setHolidayDraft({ ...holiday, color: resolveCompanyHolidayColor(holiday.color), holidayId: holiday.id })}><Pencil size={14} /> แก้ไข</button><button type="button" aria-label={`ลบวันหยุด ${holiday.name}`} onClick={async () => { const result = await removeHoliday(holiday.id); setHolidayActionError(result.ok ? '' : result.error); }}><Trash2 size={14} /> ลบ</button></div></div>
 
             </div>}
           </div>; })}

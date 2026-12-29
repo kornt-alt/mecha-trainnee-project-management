@@ -10,6 +10,11 @@
 .boards-search { min-width: 260px; max-width: 360px; }
 .boards-project-filter { min-width: 220px; max-width: 320px; }
 .boards-note { font-size: 0.85rem; color: var(--muted); margin-bottom: 1rem; }
+.boards-note-error { color: var(--red); }
+/* สถานะบันทึกบอร์ด (โหมด api — BoardCanvas.js) */
+.board-save-status { margin-left: 8px; padding: 2px 8px; border-radius: 999px; background: var(--workspace-subtle-bg); color: var(--muted); font-size: 0.75rem; white-space: nowrap; }
+.board-save-status.is-error { background: var(--red-tint); color: var(--red); }
+.board-readonly-banner { position: absolute; top: 64px; left: 50%; z-index: 30; transform: translateX(-50%); padding: 6px 14px; border-radius: 999px; background: var(--blue-tint); color: var(--blue); font-size: 0.8rem; box-shadow: 0 2px 8px rgba(15, 23, 42, .12); }
 
 .boards-section { margin-bottom: 2rem; }
 .boards-section-head { display: flex; align-items: baseline; justify-content: space-between; margin-bottom: 0.75rem; }

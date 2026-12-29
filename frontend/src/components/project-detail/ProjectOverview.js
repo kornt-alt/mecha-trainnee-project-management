@@ -1,9 +1,10 @@
 // frontend/src/components/project-detail/ProjectOverview.js — แท็บภาพรวมโปรเจกต์ (KPI, งานที่ต้องติดตาม, งาน, ทีม, งบประมาณ, การปิดโปรเจกต์)
 import { useState } from 'react';
 import { Badge, Button, Form, ProgressBar } from 'react-bootstrap';
-import { useMockData } from '../../context/MockDataContext';
 import { projectSpend } from '../../utils/executiveMetrics';
 import { TASK_STATUS_ORDER, taskStatusLabel } from '../../utils/labels';
+import { currentEmployees } from '../../data/employeeStore';
+import { useMockData } from '../../context/MockDataContext';
 import { daysBetween, initials, today } from '../../utils/projectTrackingUtils';
 import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { Plus } from '../common/Icons';
@@ -21,7 +22,7 @@ const STATUS_COLORS = {
 };
 const TASK_STATUSES = TASK_STATUS_ORDER.map((key) => ({ key, label: taskStatusLabel(key), color: STATUS_COLORS[key] }));
 
-const employeeById = (id, employees = []) => employees.find((employee) => String(employee.id) === String(id));
+const employeeById = (id) => currentEmployees().find((employee) => String(employee.id) === String(id));
 
 const ATTENTION_TITLE = 'งานที่ต้องติดตาม';
 
@@ -129,8 +130,8 @@ function AttentionKpi({ items }) {
   );
 }
 
-function TaskAssignee({ task, compact = false, employees = [] }) {
-  const employee = employeeById(task.assigneeId, employees);
+function TaskAssignee({ task, compact = false }) {
+  const employee = employeeById(task.assigneeId);
   if (!employee) return null;
   return (
     <span className="project-detail-task-assignee" title={employee.name}>
@@ -166,7 +167,7 @@ function AttentionPanel({ items, onOpenTask }) {
   );
 }
 
-function TaskPreview({ tasks, labels, employees = [], onOpenTask, onNavigateSection, onCreateTask }) {
+function TaskPreview({ tasks, labels, onOpenTask, onNavigateSection, onCreateTask }) {
   const preview = [...tasks]
     .sort((left, right) => Number(left.status === 'completed') - Number(right.status === 'completed')
       || String(left.dueDate || '9999-12-31').localeCompare(String(right.dueDate || '9999-12-31')))
@@ -295,10 +296,11 @@ function BudgetPanel({ project }) {
   );
 }
 
-export default function ProjectOverview({ project, tasks, stats, deliverables = [], labels = [], employees = [], onNavigateSection, onOpenTask, onCreateTask, actorId, onUpdateProject }) {
+export default function ProjectOverview({ project, tasks, stats, onNavigateSection, onOpenTask, onCreateTask }) {
   const [dateFormat] = useEmployeeDateFormat();
+  const { deliverables, labels } = useMockData();
   const currentDay = today();
-  const attention = buildAttention(tasks, currentDay, (id) => employeeById(id, employees), dateFormat);
+  const attention = buildAttention(tasks, currentDay, employeeById, dateFormat);
   const projectDeliverables = deliverables.filter((item) => String(item.projectId) === String(project.id));
 
   return (
@@ -323,12 +325,12 @@ export default function ProjectOverview({ project, tasks, stats, deliverables = 
       <div className="project-detail-overview-columns">
         <div className="project-detail-overview-main">
           <AttentionPanel items={attention} onOpenTask={onOpenTask} />
-          <TaskPreview tasks={tasks} labels={labels} employees={employees} onOpenTask={onOpenTask} onNavigateSection={onNavigateSection} onCreateTask={onCreateTask} />
+          <TaskPreview tasks={tasks} labels={labels} onOpenTask={onOpenTask} onNavigateSection={onNavigateSection} onCreateTask={onCreateTask} />
         </div>
         <aside className="project-detail-overview-side">
           <ProjectTeam project={project} tasks={tasks} onNavigateSection={onNavigateSection} />
           <BudgetPanel project={project} />
-          <ProjectClosure projectId={project.id} project={project} actorId={actorId} onUpdateProject={onUpdateProject} tasks={tasks} deliverables={projectDeliverables} />
+          <ProjectClosure projectId={project.id} tasks={tasks} deliverables={projectDeliverables} />
         </aside>
       </div>
       <ProjectBoardsPanel project={project} projectId={project.id} />

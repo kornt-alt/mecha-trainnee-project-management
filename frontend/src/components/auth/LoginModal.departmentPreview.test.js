@@ -47,12 +47,27 @@ afterEach(() => {
   window.sessionStorage.clear();
 });
 
-test('typing a department-bearing employee id does not reveal an unauthenticated employee preview', () => {
+test('the department code follows the employee id as it is typed and switched', () => {
   const view = mount(<LoginModal onDismiss={() => {}} />);
   const input = view.container.querySelector('#login-employee-id');
-  setInputValue(input, 'emp-001');
-  // The current login flow only receives employee details after the auth API succeeds.
+
+  // Typing a partial id shows the skeleton card, with no department row yet.
+  setInputValue(input, 'em');
   expect(departmentOfCard(view.container)).toBeNull();
-  expect(view.container.textContent).not.toContain('PRODUCTION ENGINEER');
+
+  // A complete id resolves the employee and the department code appears.
+  setInputValue(input, 'emp-001');
+  expect(departmentOfCard(view.container).textContent).toBe('PE');
+  expect(departmentOfCard(view.container).getAttribute('title')).toBe('PRODUCTION ENGINEER');
+
+  // Switching to an employee in another department updates the code in place.
+  setInputValue(input, 'emp-005');
+  expect(departmentOfCard(view.container).textContent).toBe('MECH');
+  expect(departmentOfCard(view.container).getAttribute('title')).toBe('Mechanical');
+
+  // Clearing the id returns to the empty card, which has no department row.
+  setInputValue(input, '');
+  expect(departmentOfCard(view.container)).toBeNull();
+
   view.unmount();
 });

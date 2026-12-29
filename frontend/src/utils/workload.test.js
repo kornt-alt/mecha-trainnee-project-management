@@ -1,5 +1,5 @@
 // frontend/src/utils/workload.test.js — เทสกฎวัดภาระงานเป็นแต้มตามขนาดงาน (utils/workload.js)
-import { memberWorkload, memberWorkloadSummary, remainingPoints, sortByUrgency } from './workload';
+import { checklistShare, memberWorkload, memberWorkloadSummary, remainingPoints, sortByUrgency } from './workload';
 
 const NOW = new Date(2026, 10, 21, 9, 0, 0); // 21 พ.ย. 2026 (เวลาเครื่อง)
 const people = ['a', 'b', 'c', 'd'].map((id) => ({ id, name: id.toUpperCase() }));
@@ -90,5 +90,35 @@ describe('sortByUrgency', () => {
     const overdue = task({ title: 'overdue', dueDate: '2026-11-01' });
     const soon = task({ title: 'soon', dueDate: '2026-11-24' });
     expect(sortByUrgency([later, soon, overdue], NOW).map((item) => item.title)).toEqual(['overdue', 'soon', 'later']);
+  });
+});
+
+describe('เช็กลิสต์แบ่งแต้มตามเจ้าของรายการ', () => {
+  const items = [
+    { id: 1, title: '1', completed: false, ownerId: 'a' },
+    { id: 2, title: '2', completed: false, ownerId: 'a' },
+    { id: 3, title: '3', completed: false, ownerId: 'b' },
+    { id: 4, title: '4', completed: true, ownerId: 'c' },
+  ];
+  it('งานใหญ่ 8 แต้ม 4 ข้อ: A 2 ข้อ = 4 · B 1 ข้อ = 2 · C ติ๊กแล้ว = 0 · รวม = แต้มที่เหลือของงาน', () => {
+    const big = task({ assigneeId: 'a', collaborators: ['c'], size: 'large', checklist: items });
+    expect(checklistShare(big, 'a')).toEqual({ points: 4, items: 2 });
+    const rows = memberWorkload(people, [big], { now: NOW });
+    expect(rowOf(rows, 'a').points).toBe(4);
+    expect(rowOf(rows, 'b').points).toBe(2);
+    expect(rowOf(rows, 'b').tasks[0].role).toBe('checklist');
+    expect(rowOf(rows, 'b').helping).toBe(1);
+    expect(rowOf(rows, 'c').points).toBe(0); // ผู้ร่วมงานที่ไม่มีข้อค้าง ไม่นับ ½ ซ้ำ
+    expect(rowOf(rows, 'a').points + rowOf(rows, 'b').points).toBe(remainingPoints(big));
+  });
+  it('ทุกข้อเป็นของคนอื่น — ผู้รับผิดชอบยังเห็นงาน แต่ 0 แต้ม · รายการไม่มีเจ้าของ = ของผู้รับผิดชอบ', () => {
+    const rows = memberWorkload(people, [
+      task({ assigneeId: 'a', size: 'medium', checklist: [{ id: 1, title: 'x', completed: false, ownerId: 'b' }] }),
+      task({ assigneeId: 'c', size: 'medium', checklist: [{ id: 2, title: 'y', completed: false }] }),
+    ], { now: NOW });
+    expect(rowOf(rows, 'a').points).toBe(0);
+    expect(rowOf(rows, 'a').tasks).toHaveLength(1);
+    expect(rowOf(rows, 'b').points).toBe(3);
+    expect(rowOf(rows, 'c').points).toBe(3);
   });
 });

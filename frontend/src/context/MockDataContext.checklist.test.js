@@ -19,8 +19,7 @@ function Probe() {
 
 beforeEach(() => {
   window.IS_REACT_ACT_ENVIRONMENT = true;
-  const token = `header.${window.btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}.signature`;
-  sessionStorage.setItem('mecha.session', JSON.stringify({ token, user: { userid: 'emp-008', role: 'ADMIN' }, employeeId: 'emp-008', role: 'ADMIN' }));
+  sessionStorage.setItem('mecha.session', JSON.stringify({ employeeId: 'emp-008' }));
   root = createRoot(document.createElement('div'));
   act(() => root.render(<MockDataProvider><Probe /></MockDataProvider>));
 });

@@ -5,19 +5,24 @@
 
 const { parseJson, splitList } = require('../utils/json');
 
-// guest ไม่ได้ email — เห็นแค่ข้อมูลที่ต้องใช้แสดงชื่อในโปรเจกต์ public
-const employeeView = (u, { includeEmail = true } = {}) => ({
+// guest ไม่ได้ email / สังกัด — เห็นแค่ข้อมูลที่ต้องใช้แสดงชื่อในโปรเจกต์ public
+// org = { sectionIds, teamIds, scope } จาก db/org.js orgForUsers (ผู้ใช้ที่ login ได้ — หน้าเว็บคิดสิทธิ์ด้วย utils/access.js)
+const employeeView = (u, { includeEmail = true, org = null } = {}) => ({
   id: u.userid,
   name: u.name,
   departmentId: u.department_id ?? null,
   department: u.department_name ?? '',
   position: u.position ?? '',
   ...(includeEmail ? { email: u.email ?? '' } : {}),
+  ...(org ? {
+    role: u.role, isActive: !!Number(u.is_active),
+    sectionIds: org.sectionIds, scope: org.scope,
+  } : {}),
 });
 
-const departmentView = (d) => ({ id: d.id, name: d.name, code: d.code ?? '' });
+const departmentView = (d) => ({ id: d.id, name: d.name, code: d.code ?? '', divisionId: d.division_id ?? null });
 
-const teamView = (t) => ({ id: t.id, name: t.name, memberEmployeeIds: splitList(t.member_ids) });
+const teamView = (t) => ({ id: t.id, name: t.name, sectionId: t.section_id ?? null, memberEmployeeIds: splitList(t.member_ids) });
 
 const labelView = (l) => ({ id: l.id, name: l.name, color: l.color });
 

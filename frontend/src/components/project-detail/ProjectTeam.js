@@ -3,28 +3,32 @@
 // UX-06: เพิ่มสมาชิกไม่ต้องกรอกเหตุผลแล้ว (นำออกก็ไม่ต้อง) · เปลี่ยน Team Lead ยังต้องมีเหตุผล (เปลี่ยนผู้อนุมัติปิดโปรเจกต์)
 import { useMemo, useState } from 'react';
 import { Alert, Badge, Button, Card, Form, Modal } from 'react-bootstrap';
+import { currentEmployees } from '../../data/employeeStore';
+import { useMockData } from '../../context/MockDataContext';
 import { initials } from '../../utils/projectTrackingUtils';
 import { WORKSPACE_AVATAR_COLORS } from '../TaskBadges';
 
+const findEmployee = (id) => currentEmployees().find((person) => String(person.id) === String(id));
 
-
-export default function ProjectTeam({ projectId, project, tasks = [], employees = [], onAddMember, onRemoveMember, onAssignTeamLead, canManage = false, notice, onNoticeChange, onNavigateTasks }) {
+export default function ProjectTeam({ projectId, notice, onNoticeChange, onNavigateTasks }) {
+  const { projects, tasks, addProjectMember, assignTeamLeader, removeProjectMember, access } = useMockData();
+  const project = projects.find((item) => String(item.id) === String(projectId));
   const [addMemberId, setAddMemberId] = useState('');
   const [pendingLeadId, setPendingLeadId] = useState('');
   const [leadReason, setLeadReason] = useState('');
   const [error, setError] = useState('');
   const projectTasks = tasks.filter((task) => String(task.projectId) === String(projectId));
-
+  const canManage = Boolean(project && access.canManage(project)); // Owner / Lead / ADMIN / Management ในขอบเขต
   const memberIds = useMemo(() => [...new Set([
     ...(project?.teamMemberIds || []).map(String), String(project?.managerId || ''), String(project?.teamLeadId || ''),
   ].filter(Boolean))], [project]);
-  const members = memberIds.map((id) => employees.find((person) => String(person.id) === String(id))).filter(Boolean);
-  const availableEmployees = employees.filter((person) => person.isActive !== false && !memberIds.includes(String(person.id))); // บัญชีที่ปิดเพิ่มไม่ได้
+  const members = memberIds.map(findEmployee).filter(Boolean);
+  const availableEmployees = currentEmployees().filter((person) => person.isActive !== false && !memberIds.includes(String(person.id))); // บัญชีที่ปิดเพิ่มไม่ได้
   if (!project) return <div className="project-detail-empty">ไม่พบโปรเจกต์</div>;
 
-  const addMember = async () => {
+  const addMember = () => {
     if (!addMemberId || memberIds.includes(String(addMemberId))) return;
-    const result = await onAddMember?.(addMemberId);
+    const result = addProjectMember(project.id, addMemberId);
     if (!result || result.error) return setError(result?.error || 'เพิ่มสมาชิกไม่สำเร็จ กรุณาตรวจสอบสิทธิ์และข้อมูล');
     setAddMemberId('');
     setError('');
@@ -33,14 +37,14 @@ export default function ProjectTeam({ projectId, project, tasks = [], employees 
     setPendingLeadId(event.target.value || '__clear__');
     setLeadReason('');
   };
-  const saveLead = async () => {
-    const result = await onAssignTeamLead?.(pendingLeadId, leadReason);
+  const saveLead = () => {
+    const result = assignTeamLeader(project.id, pendingLeadId === '__clear__' ? null : pendingLeadId, leadReason);
     if (!result || result.error) return setError(result?.error || 'เปลี่ยน Team Lead ไม่สำเร็จ กรุณาระบุเหตุผลและตรวจสอบสิทธิ์');
     setPendingLeadId('');
     setLeadReason('');
     setError('');
   };
-  const removeMember = async (person) => {
+  const removeMember = (person) => {
     setError('');
     const unfinishedPrimaryTasks = projectTasks.filter((task) => (
       String(task.assigneeId) === String(person.id) && task.status !== 'completed'
@@ -53,7 +57,7 @@ export default function ProjectTeam({ projectId, project, tasks = [], employees 
       });
       return;
     }
-    const result = await onRemoveMember?.(person.id);
+    const result = removeProjectMember(project.id, person.id, null, 'นำออกจากทีม');
     if (result?.error) return setError(result.error);
     onNoticeChange?.(null);
   };

@@ -6,14 +6,14 @@
 
 const bcrypt = require('bcryptjs');
 const jwt = require('jsonwebtoken');
-const getRuntimeEnv = () => require('../config/env');
+const env = require('../config/env');
 
 const SALT_ROUNDS = 10;
 const MIN_PASSWORD = 6;
 
 // ⚠️ ต้องตรงกับ ENUM ของ users.role ใน db/schema.sql
 // guest = ไม่ได้ login (ไม่มี role ใน DB) — ดูได้เฉพาะ project public (services/visibility.js)
-const ROLES = ['ADMIN', 'USER'];
+const ROLES = ['ADMIN', 'MANAGEMENT', 'USER'];
 // สมัครเองได้แค่ USER — ADMIN สร้างด้วย `npm run user:add` / `user:role` หรือให้ ADMIN คนอื่นเลื่อนให้เท่านั้น
 const SELF_REGISTER_ROLES = ['USER'];
 
@@ -48,16 +48,14 @@ const publicUser = (u) => ({
   departmentId: u.department_id ?? null,
 });
 
-const signToken = (user) => {
-  const env = getRuntimeEnv();
-  return jwt.sign({ userid: user.userid, role: user.role }, env.JWT_SECRET, { expiresIn: `${env.JWT_HOURS}h` });
-};
+const signToken = (user) =>
+  jwt.sign({ userid: user.userid, role: user.role }, env.JWT_SECRET, { expiresIn: `${env.JWT_HOURS}h` });
 
 // คืน payload เมื่อผ่าน · ลายเซ็นผิด / หมดอายุ / รูปเพี้ยน คืน null
 const verifyToken = (token) => {
   if (typeof token !== 'string' || !token) return null;
   try {
-    return jwt.verify(token, getRuntimeEnv().JWT_SECRET);
+    return jwt.verify(token, env.JWT_SECRET);
   } catch {
     return null;
   }

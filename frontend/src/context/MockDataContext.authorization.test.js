@@ -1,7 +1,7 @@
 // frontend/src/context/MockDataContext.authorization.test.js — Mutation-layer authorization for projects and deliverables.
 //
-// Provisional Phase 2 baseline: only ADMIN / Owner / Team Lead / in-scope MANAGEMENT may mutate projects and
-// deliverables. Guest and regular USER must be rejected, and rejected mutations must leave shared state unchanged.
+// Same rules as the backend: any signed-in user may create a project (POST /projects); editing needs ADMIN / Owner /
+// Team Lead / in-scope MANAGEMENT. Guests are rejected, and rejected mutations must leave shared state unchanged.
 import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MockDataProvider, useMockData } from './MockDataContext';
@@ -17,10 +17,7 @@ function Capture() {
 function mountAs(employeeId) {
   window.sessionStorage.clear();
   window.localStorage.clear();
-  if (employeeId) {
-    const token = `header.${window.btoa(JSON.stringify({ exp: Math.floor(Date.now() / 1000) + 3600 })).replace(/=/g, '').replace(/\+/g, '-').replace(/\//g, '_')}.signature`;
-    window.sessionStorage.setItem('mecha.session', JSON.stringify({ token, user: { userid: employeeId, role: 'USER' }, employeeId, role: 'USER' }));
-  }
+  if (employeeId) window.sessionStorage.setItem('mecha.session', JSON.stringify({ employeeId }));
   const container = document.createElement('div');
   document.body.appendChild(container);
   const root = createRoot(container);
@@ -44,12 +41,13 @@ describe('project mutation authorization', () => {
     view.unmount();
   });
 
-  test('regular USER cannot create a project', () => {
+  test('regular USER can create a project (same rule as POST /projects)', async () => {
     const view = mountAs('emp-001');
     const before = api.projects.length;
-    const result = api.setProjects((prev) => [...prev, { id: 999, name: 'USER', visibility: 'private', sectionIds: [], teamMemberIds: [] }]);
-    expect(result).toEqual({ error: expect.any(String) });
-    expect(api.projects.length).toBe(before);
+    const result = api.setProjects((prev) => [...prev, { id: 999, name: 'USER', visibility: 'private', sectionIds: [], managerId: 'emp-001', teamMemberIds: ['emp-001'] }]);
+    expect(result && result.error).toBeUndefined();
+    await act(async () => { await Promise.resolve(); });
+    expect(api.projects.length).toBe(before + 1);
     view.unmount();
   });
 
@@ -234,58 +232,16 @@ describe('MANAGEMENT scope restriction', () => {
   });
 });
 
-describe('C1 — MANAGEMENT project creation scope enforcement', () => {
-  test('MANAGEMENT cannot create a public project outside its scope (dept-4)', () => {
-    const view = mountAs('emp-005'); // MANAGEMENT, div-1 scope (dept-1/2/3)
-    const before = api.projects.length;
-    const result = api.setProjects((prev) => [...prev, {
-      id: 999, name: 'OUT-OF-SCOPE-PUBLIC', visibility: 'public', sectionIds: ['dept-4'], teamMemberIds: ['emp-005'],
-    }]);
-    expect(result).toEqual({ error: expect.any(String) });
-    expect(api.projects.length).toBe(before);
-    view.unmount();
-  });
-
-  test('MANAGEMENT cannot bypass scope by marking a project public', () => {
-    const view = mountAs('emp-005');
-    const before = api.projects.length;
-    // No sectionIds at all, public visibility — must still be denied (cannot establish scope).
-    const result = api.setProjects((prev) => [...prev, {
-      id: 1000, name: 'PUBLIC-NO-SECTION', visibility: 'public', sectionIds: [], teamMemberIds: [],
-    }]);
-    expect(result).toEqual({ error: expect.any(String) });
-    expect(api.projects.length).toBe(before);
-    view.unmount();
-  });
-
-  test('MANAGEMENT can create a project within its verified scope', async () => {
-    const view = mountAs('emp-005'); // div-1 scope includes dept-1
-    const before = api.projects.length;
-    const result = api.setProjects((prev) => [...prev, {
-      id: 1001, name: 'IN-SCOPE-NEW', visibility: 'private', sectionIds: ['dept-1'], teamMemberIds: ['emp-005'],
-    }]);
-    expect(result && result.error).toBeUndefined();
-    await act(async () => { await Promise.resolve(); });
-    expect(api.projects.length).toBe(before + 1);
-    view.unmount();
-  });
-
-  test('MANAGEMENT creation with missing section data fails safely', () => {
+describe('C1 — MANAGEMENT project creation (same rule as POST /projects: any signed-in user)', () => {
+  test.each([
+    ['inside its scope', ['dept-1']],
+    ['outside its scope', ['dept-4']],
+    ['without a section', []],
+  ])('MANAGEMENT can create a project %s', async (_label, sectionIds) => {
     const view = mountAs('emp-005');
     const before = api.projects.length;
     const result = api.setProjects((prev) => [...prev, {
-      id: 1002, name: 'NO-SECTION-FIELD', visibility: 'private', teamMemberIds: ['emp-005'],
-    }]);
-    expect(result).toEqual({ error: expect.any(String) });
-    expect(api.projects.length).toBe(before);
-    view.unmount();
-  });
-
-  test('ADMIN creation remains functional', async () => {
-    const view = mountAs('emp-008');
-    const before = api.projects.length;
-    const result = api.setProjects((prev) => [...prev, {
-      id: 1003, name: 'ADMIN-ANY-SCOPE', visibility: 'public', sectionIds: ['dept-4'], teamMemberIds: ['emp-008'],
+      id: 1001, name: 'MANAGEMENT-NEW', visibility: 'private', sectionIds, managerId: 'emp-005', teamMemberIds: ['emp-005'],
     }]);
     expect(result && result.error).toBeUndefined();
     await act(async () => { await Promise.resolve(); });

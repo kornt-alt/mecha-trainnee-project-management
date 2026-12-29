@@ -94,7 +94,7 @@ test('Create Task: submitted fields (assignee, reviewer, size, dates) are saved'
   const meta = detail.locator('.workspace-task-detail-meta');
   await expect(meta).toContainText('Supachai Meesuk');   // assignee emp-008
   await expect(meta).toContainText('Korn Tawonphon');    // reviewer emp-009
-  await expect(meta).toContainText('2026-11-01 – 2026-12-20');
+  await expect(meta).toContainText('1 พ.ย. 2569 – 20 ธ.ค. 2569');
   await expect(meta).toContainText('ใหญ่');              // size persisted
   await expect(detail.locator('.workspace-checklist li')).toHaveCount(4);
   await expect(detail.getByRole('region', { name: 'เช็กลิสต์ทั่วไป' }).getByRole('checkbox')).toHaveCount(0);
@@ -213,6 +213,79 @@ test('Task Data Integrity: reviewer, checklist and status survive the review wor
   await expect(detail.locator('.workspace-task-detail-meta')).toContainText('Korn Tawonphon');
 });
 
+// 6b. REOPEN COMPLETED — งานที่เสร็จแล้ว (กดเสร็จผิด) เปิดใหม่ได้เฉพาะ Owner / Team Lead + ต้องมีเหตุผล
+test('Reopen Completed: only owner / lead can reopen a completed task, editing comes back', async ({ page }) => {
+  const title = `Regression reopen ${Date.now()}`;
+  const WORKER = 'emp-001';
+  await openProject(page, 1);
+  await addMember(page, WORKER);
+  await createTask(page, { title, assigneeId: WORKER, reviewerId: WORKER }); // งานตรวจเอง
+
+  // ผู้รับผิดชอบ (USER) ทำเสร็จเอง → ไม่เห็นปุ่มเปิดงานใหม่
+  await switchUser(page, WORKER);
+  let detail = await openTaskDetail(page, title);
+  await detail.getByRole('button', { name: 'เริ่มงาน' }).click();
+  await detail.getByRole('button', { name: 'ทำเสร็จ' }).click();
+  await getWorkspaceTaskAction(page).getByRole('button', { name: 'ยืนยัน' }).click();
+  await expect(taskRow(page, title)).toHaveClass(/status-completed/);
+  await expect(detail.getByRole('button', { name: 'เปิดงานใหม่' })).toHaveCount(0);
+  await expect(detail.getByRole('button', { name: 'แก้ไขงาน' })).toHaveCount(0);
+
+  // Owner (ADMIN) เปิดใหม่ — ต้องใส่เหตุผลก่อนยืนยัน
+  await switchUser(page, ACTOR);
+  detail = await openTaskDetail(page, title);
+  await detail.getByRole('button', { name: 'เปิดงานใหม่' }).click();
+  const panel = getWorkspaceTaskAction(page);
+  await expect(panel.getByRole('button', { name: 'ยืนยัน' })).toBeDisabled();
+  await panel.getByLabel(/เหตุผล/).fill('กดเสร็จผิด งานยังไม่ครบ');
+  await panel.getByRole('button', { name: 'ยืนยัน' }).click();
+  await expect(taskRow(page, title)).toHaveClass(/status-in_progress/);
+  await expect(getWorkspaceTaskDetail(page).getByRole('button', { name: 'แก้ไขงาน' })).toBeVisible();
+  await expect(getWorkspaceTaskDetail(page).getByRole('button', { name: 'เปิดงานใหม่' })).toHaveCount(0);
+});
+
+// 6b. CHECKLIST OWNER — ticked items show on the timeline at the tick date; owners split workload points.
+test('Checklist items: ticked items appear on the timeline and owners split workload points', async ({ page }) => {
+  const title = `Checklist split ${Date.now()}`;
+  const HELPER = 'emp-001';
+  await openProject(page, 1);
+  await addMember(page, HELPER);
+  await openTab(page, 'งาน');
+  await page.getByRole('button', { name: 'เพิ่มงาน', exact: true }).click();
+  const dialog = page.getByRole('dialog').last();
+  await dialog.locator('#workspace-task-title').fill(title);
+  await dialog.locator('#workspace-task-assignee').selectOption(ACTOR);
+  await dialog.locator('#workspace-task-reviewer').selectOption(REVIEWER);
+  await dialog.locator('#workspace-task-due').fill('2026-12-12'); // ต้องอยู่ในช่วงโปรเจกต์ 1 (ถึง 15 ธ.ค.) ไม่งั้นไทม์ไลน์ซ่อนงาน
+  for (const item of ['ข้อของผู้รับผิดชอบ', 'ข้อของผู้ช่วย']) {
+    await dialog.getByLabel('รายการ Checklist ใหม่').fill(item);
+    await dialog.getByRole('button', { name: '+ เพิ่ม' }).click();
+  }
+  await dialog.getByLabel('เจ้าของรายการ ข้อของผู้ช่วย').selectOption(HELPER);
+  await expect(dialog.locator('input[type="date"][aria-label^="กำหนดเสร็จ"]')).toHaveCount(0); // ไม่ต้องกรอกวันรายข้อ
+  await dialog.getByRole('button', { name: 'สร้างงาน' }).click();
+  await expect(taskRow(page, title)).toBeVisible();
+
+  // รายละเอียดงาน: ข้อของคนอื่นขึ้นชื่อเจ้าของ · ติ๊กข้อของผู้รับผิดชอบเสร็จ
+  const detail = await openTaskDetail(page, title);
+  await expect(detail.locator('.workspace-checklist li').filter({ hasText: 'ข้อของผู้ช่วย' }).getByTestId('checklist-tag')).toContainText('Kittipat');
+  await detail.locator('.workspace-checklist li').filter({ hasText: 'ข้อของผู้รับผิดชอบ' }).getByRole('checkbox').check();
+
+  // ไทม์ไลน์: ข้อที่ติ๊กแล้ว = จุดเขียววันที่ติ๊ก · ข้อที่ยังไม่เสร็จ = แถบจางเท่าช่วงงาน
+  await openTab(page, 'ไทม์ไลน์');
+  await expect(page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้รับผิดชอบ' }).locator('.timeline-checklist-dot.is-done')).toHaveCount(1);
+  await expect(page.getByTestId('timeline-checklist-row').filter({ hasText: 'ข้อของผู้ช่วย' }).locator('.timeline-checklist-span')).toHaveCount(1);
+
+  // Workload: งานกลาง 3 แต้ม 2 ข้อ → ผู้ช่วยถือ 1 ข้อ = 1.5 แต้ม (เดิมไม่ได้อะไรเลย)
+  await page.getByRole('link', { name: 'Workload' }).click();
+  const helperName = (await page.locator('.workload-member-name').filter({ hasText: 'Kittipat' }).first().textContent()).trim();
+  await page.locator('.workload-member-row').filter({ hasText: 'Kittipat' }).first().click();
+  const item = page.locator('.workload-member-tasks li').filter({ hasText: title });
+  await expect(item).toContainText('ถือรายการเช็กลิสต์');
+  await expect(item).toContainText('1.5 แต้ม');
+  expect(helperName).toContain('Kittipat');
+});
+
 // 7. TASK POINTS / WORKLOAD — size drives points; workload renders with no hour concepts.
 test('Task Points and Workload: size drives points and workload has no hour concepts', async ({ page }) => {
   const stamp = Date.now();
@@ -250,7 +323,8 @@ test.describe('Task start date defaults', () => {
       await expect(start).toHaveValue('2026-12-03');
       const due = dialog.locator('#workspace-task-due');
       if (!workspace) await dialog.locator('#workspace-task-project').selectOption('1');
-      await expect(due).toHaveValue('');
+      // กำหนดส่งเติมให้ = วันจบโปรเจกต์ 1 (docs/ux-review.md UX-04)
+      await expect(due).toHaveValue('2026-12-15');
       for (const date of ['2026-12-07', '2026-12-23']) {
         await due.fill(date);
         await expect(due).toHaveValue(date);
@@ -263,9 +337,20 @@ test.describe('Task start date defaults', () => {
       await page.clock.setFixedTime(new Date('2026-12-03T18:00:00Z'));
       await open.click();
       await expect(start).toHaveValue('2026-12-04');
-      await expect(due).toHaveValue('');
+      await expect(due).toHaveValue(workspace ? '2026-12-15' : '');
     });
   }
+
+  test('an untouched default start date never blocks a past due date', async ({ page }) => {
+    await page.clock.setFixedTime(new Date('2026-12-22T18:00:00Z')); // หลังวันจบโปรเจกต์ 1
+    await openProject(page, 1);
+    await openTab(page, 'งาน');
+    await page.getByRole('button', { name: 'เพิ่มงาน', exact: true }).click();
+    const dialog = page.getByRole('dialog');
+    await expect(dialog.locator('#workspace-task-start')).toHaveValue('');
+    await dialog.locator('#workspace-task-due').fill('2026-12-30');
+    await expect(dialog.locator('#workspace-task-start')).toHaveValue('2026-12-23');
+  });
 
   test('editing preserves the saved start date, including a cleared date', async ({ page }) => {
     await page.clock.setFixedTime(new Date('2026-12-02T18:00:00Z'));

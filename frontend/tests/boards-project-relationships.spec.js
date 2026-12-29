@@ -239,7 +239,7 @@ test.describe('Relationship changes reach the rest of the module', () => {
     await page.goto(`${BASE}/projects/1`);
     await expect(page.getByTestId('project-boards-panel')).toBeVisible({ timeout: 15000 });
     await expect(page.getByTestId('project-boards-empty')).toBeVisible();
-    await expect(page.getByTestId('project-boards-count')).toHaveText('0 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('0');
 
     // Link it from the canvas.
     await openCanvas(page, 'rel-panel');
@@ -249,7 +249,7 @@ test.describe('Relationship changes reach the rest of the module', () => {
     // Back in the workspace the board is now listed.
     await page.goto(`${BASE}/projects/1`);
     await expect(page.getByTestId('project-boards-panel')).toBeVisible({ timeout: 15000 });
-    await expect(page.getByTestId('project-boards-count')).toHaveText('1 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('1');
     await expect(page.getByTestId('project-board-link-rel-panel')).toBeVisible();
     await expect(page.getByTestId('project-boards-empty')).toHaveCount(0);
   });

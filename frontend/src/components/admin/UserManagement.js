@@ -1,12 +1,11 @@
-// frontend/src/components/admin/UserManagement.js — หน้าจัดการผู้ใช้ (ADMIN): เพิ่ม / แก้ข้อมูล / สิทธิ์ / สังกัด / บัตร / รหัสผ่าน / ปิด-เปิดบัญชี
+// frontend/src/components/admin/UserManagement.js — หน้าจัดการผู้ใช้ (ADMIN): คำขอสมัคร / เพิ่ม / แก้ข้อมูล / สิทธิ์ / สังกัด / บัตร / รหัสผ่าน / ปิด-เปิดบัญชี
 //
-// ข้อมูลและกฎอยู่ที่ MockDataContext (createUser / updateUser — กฎเดียวกับ backend/routes/users.js) · หน้านี้แสดงผลอย่างเดียว
+// ข้อมูลและกฎอยู่ที่ MockDataContext (createUser / updateUser / rejectUser — กฎเดียวกับ backend/routes/users.js) · หน้านี้แสดงผลอย่างเดียว
 // สังกัด = Division → Section → Team (คนหนึ่งอยู่ได้หลายที่) · role MANAGEMENT ติ๊กขอบเขตที่เห็น (กฎการเห็นใน utils/access.js)
-// ⚠️ ต่อ API จริง: GET /users, PATCH /users/:userid, ⏳ POST /users (docs/api-contract.md) — ตอนนี้ยังเป็น mock
+// คำขอสมัคร (pendingUsers — โหมด api เท่านั้น): อนุมัติ = เปิดฟอร์มเดิมจัดสังกัด / สิทธิ์ แล้วบันทึกพร้อม isActive true · ปฏิเสธ = ลบคำขอ
 import React, { useMemo, useState } from 'react';
-import { useLoginSession } from '../../utils/session';
 import { Alert, Button, Card, Col, Form, Modal, Row } from 'react-bootstrap';
-import { api, useLoad } from '../../utils/api';
+import { useMockData } from '../../context/MockDataContext';
 import { USER_ROLE_LABELS, USER_ROLE_HINTS } from '../../utils/labels';
 import { USER_ROLES, orgOf } from '../../utils/access';
 import './userManagement.css';
@@ -20,35 +19,51 @@ function RoleBadge({ role }) {
 const toggle = (list, id) => (list.includes(id) ? list.filter((item) => item !== id) : [...list, id]);
 
 // ต้นไม้สังกัด: Division → Section (ติ๊กเป็นสมาชิก) → Team (ติ๊กเป็นสมาชิกทีม)
-function MembershipSection({ section, org, sectionIds, teamIds, onChange }) {
-  const teams = org.teams.filter((team) => String(team.sectionId) === section.id);
-  return <div className="user-org-section">
-    <Form.Check id={`user-section-${section.id}`} label={section.name} checked={sectionIds.includes(section.id)} onChange={() => {
-      const isSelected = sectionIds.includes(section.id);
-      onChange({ sectionIds: toggle(sectionIds, section.id), teamIds: isSelected ? teamIds.filter((teamId) => !teams.some((team) => String(team.id) === String(teamId))) : teamIds });
-    }} />
-    {teams.length > 0 && <div className="user-org-teams">{teams.map((team) => <Form.Check key={team.id} id={`user-team-${team.id}`} label={`ทีม ${team.name}`} checked={teamIds.includes(String(team.id))} onChange={() => {
-      const nextTeams = toggle(teamIds, String(team.id));
-      const nextSections = nextTeams.includes(String(team.id)) && !sectionIds.includes(section.id) ? [...sectionIds, section.id] : sectionIds;
-      onChange({ sectionIds: nextSections, teamIds: nextTeams });
-    }} />)}</div>}
-  </div>;
-}
-
 export function MembershipTree({ org, sectionIds, teamIds, onChange }) {
   return (
     <div className="user-org-tree" role="group" aria-label="สังกัด">
       {org.divisions.map((division) => (
         <fieldset key={division.id} className="user-org-division">
           <legend>{division.name}</legend>
-          {org.sections.filter((section) => section.divisionId === division.id).map((section) => <MembershipSection key={section.id} section={section} org={org} sectionIds={sectionIds} teamIds={teamIds} onChange={onChange} />)}
+          {org.sections.filter((section) => section.divisionId === division.id).map((section) => {
+            const teams = org.teams.filter((team) => String(team.sectionId) === section.id);
+            return (
+              <div key={section.id} className="user-org-section">
+                <Form.Check
+                  id={`user-section-${section.id}`}
+                  label={section.name}
+                  checked={sectionIds.includes(section.id)}
+                  onChange={() => {
+                    const isSelected = sectionIds.includes(section.id);
+                    onChange({
+                      sectionIds: toggle(sectionIds, section.id),
+                      teamIds: isSelected ? teamIds.filter((teamId) => !teams.some((team) => String(team.id) === String(teamId))) : teamIds,
+                    });
+                  }}
+                />
+                {teams.length > 0 && (
+                  <div className="user-org-teams">
+                    {teams.map((team) => (
+                      <Form.Check
+                        key={team.id}
+                        id={`user-team-${team.id}`}
+                        label={`ทีม ${team.name}`}
+                        checked={teamIds.includes(String(team.id))}
+                        onChange={() => {
+                          const nextTeams = toggle(teamIds, String(team.id));
+                          // อยู่ทีมไหน = อยู่ Section ของทีมนั้นด้วย
+                          const nextSections = nextTeams.includes(String(team.id)) && !sectionIds.includes(section.id) ? [...sectionIds, section.id] : sectionIds;
+                          onChange({ sectionIds: nextSections, teamIds: nextTeams });
+                        }}
+                      />
+                    ))}
+                  </div>
+                )}
+              </div>
+            );
+          })}
         </fieldset>
       ))}
-      {org.sections.some((section) => !org.divisions.some((division) => division.id === section.divisionId)) && (
-        <fieldset className="user-org-division"><legend>Sections</legend>
-          {org.sections.filter((section) => !org.divisions.some((division) => division.id === section.divisionId)).map((section) => <MembershipSection key={section.id} section={section} org={org} sectionIds={sectionIds} teamIds={teamIds} onChange={onChange} />)}
-        </fieldset>
-      )}
     </div>
   );
 }
@@ -92,11 +107,8 @@ function ScopeTree({ org, scope, onChange }) {
   );
 }
 
-function UserFormModal({ user, onClose, org, actorId, reload }) {
-  const tasks = useMemo(() => [], []);
-
-  const createUser = async (values) => api.post('/users', { userid: values.id, ...values });
-  const updateUser = async (id, values) => api.patch(`/users/${id}`, values);
+function UserFormModal({ user, approving = false, onClose }) {
+  const { org, tasks, actorId, createUser, updateUser } = useMockData();
   const isCreate = !user;
   const isSelf = Boolean(user) && String(user.id) === String(actorId);
   const [form, setForm] = useState(() => ({
@@ -110,39 +122,47 @@ function UserFormModal({ user, onClose, org, actorId, reload }) {
     teamIds: user ? org.teams.filter((team) => (team.memberEmployeeIds || []).map(String).includes(String(user.id))).map((team) => String(team.id)) : [],
     scope: user?.scope || EMPTY_SCOPE,
     rfid: user?.rfid || '',
-    isActive: user ? user.isActive !== false : true,
+    isActive: approving || (user ? user.isActive !== false : true),
     password: '',
   }));
   const [showPassword, setShowPassword] = useState(isCreate);
   const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
   const set = (key) => (event) => setForm((previous) => ({ ...previous, [key]: event.target.value }));
   const deactivating = Boolean(user) && user.isActive !== false && !form.isActive;
   const openTasks = useMemo(() => (user ? tasks.filter((task) => task.status !== 'completed' && String(task.assigneeId) === String(user.id)).length : 0), [tasks, user]);
   const primaryOptions = org.sections.filter((section) => form.sectionIds.includes(section.id));
 
+  // โหมด api: createUser / updateUser คืน Promise (รอ server) — await ใช้ได้ทั้งสองโหมด
   const submit = async (event) => {
     event.preventDefault();
+    if (saving) return;
     const departmentId = form.sectionIds.includes(form.departmentId) ? form.departmentId : form.sectionIds[0];
     const values = {
-      name: form.name, position: form.position, email: form.email, role: form.role, departmentId,
+      name: form.name, position: form.position, email: form.email, role: form.role,
+      sectionIds: form.sectionIds, departmentId, teamIds: form.teamIds, scope: form.scope,
       rfid: form.rfid, isActive: form.isActive,
       ...(showPassword ? { password: form.password } : {}),
     };
-    try {
-      const result = isCreate ? await createUser({ ...values, id: form.id }) : await updateUser(user.id, values);
-      reload();
-      onClose(result);
-    } catch (err) { setError(err.message); }
+    setSaving(true);
+    const result = await (isCreate ? createUser({ ...values, id: form.id }) : updateUser(user.id, values));
+    setSaving(false);
+    if (result.error) { setError(result.error); return; }
+    onClose(result.user);
   };
 
   return (
     <Modal show onHide={() => onClose(null)} centered size="lg" className="user-form-modal" aria-labelledby="user-form-title">
       <Form onSubmit={submit} noValidate>
         <Modal.Header closeButton>
-          <Modal.Title id="user-form-title" className="fs-5 fw-bold">{isCreate ? 'เพิ่มผู้ใช้' : `แก้ไขผู้ใช้ · ${user.id}`}</Modal.Title>
+          <Modal.Title id="user-form-title" className="fs-5 fw-bold">{isCreate ? 'เพิ่มผู้ใช้' : approving ? `อนุมัติคำขอ · ${user.id}` : `แก้ไขผู้ใช้ · ${user.id}`}</Modal.Title>
         </Modal.Header>
         <Modal.Body>
-          <Alert variant="warning" className="py-2 small">การบันทึกครั้งนี้รองรับเฉพาะข้อมูลบัญชีหลักและแผนกหลักจาก Backend เท่านั้น การเลือก Section/ทีม/ขอบเขต Management ยังไม่สามารถบันทึกถาวรได้</Alert>
+          {approving && (
+            <Alert variant="info" className="py-2 small">
+              ตรวจชื่อ / สังกัด / สิทธิ์ แล้วกด “อนุมัติและบันทึก” — {user.name} จะเข้าสู่ระบบด้วยรหัสผ่านที่ตั้งไว้ตอนสมัครได้ทันที
+            </Alert>
+          )}
           <Row className="g-3">
             <Col md={4}>
               <Form.Label htmlFor="user-id">รหัสพนักงาน</Form.Label>
@@ -222,7 +242,7 @@ function UserFormModal({ user, onClose, org, actorId, reload }) {
               )}
             </Col>
 
-            {!isCreate && (
+            {!isCreate && !approving && (
               <Col xs={12}>
                 <Form.Check
                   type="switch"
@@ -246,27 +266,84 @@ function UserFormModal({ user, onClose, org, actorId, reload }) {
         </Modal.Body>
         <Modal.Footer>
           <Button variant="outline-secondary" onClick={() => onClose(null)}>ยกเลิก</Button>
-          <Button type="submit" variant={deactivating ? 'danger' : 'primary'}>{isCreate ? 'เพิ่มผู้ใช้' : deactivating ? 'ยืนยันปิดบัญชีและบันทึก' : 'บันทึก'}</Button>
+          <Button type="submit" variant={deactivating ? 'danger' : approving ? 'success' : 'primary'} disabled={saving}>
+            {isCreate ? 'เพิ่มผู้ใช้' : approving ? 'อนุมัติและบันทึก' : deactivating ? 'ยืนยันปิดบัญชีและบันทึก' : 'บันทึก'}
+          </Button>
         </Modal.Footer>
       </Form>
     </Modal>
   );
 }
 
+// คำขอสมัครใช้งานที่รออนุมัติ — แสดงเมื่อมีเท่านั้น
+function PendingRequests({ requests, sectionName, onApprove, onReject }) {
+  if (!requests.length) return null;
+  return (
+    <Card className="border-0 shadow-sm mb-3 user-pending-card" aria-labelledby="user-pending-title">
+      <Card.Body>
+        <h2 id="user-pending-title" className="h6 fw-bold mb-1">คำขอสมัครใช้งาน <span className="user-pending-count">{requests.length}</span></h2>
+        <p className="text-muted small mb-2">ยังเข้าสู่ระบบไม่ได้จนกว่าจะอนุมัติ — ตอนอนุมัติจัดสังกัด / สิทธิ์ได้เลย</p>
+        <ul className="user-pending-list">
+          {requests.map((request) => (
+            <li key={request.id} data-user-id={request.id}>
+              <span className="user-admin-name">
+                <strong>{request.name}</strong>
+                <small>
+                  {request.id}{request.position ? ` · ${request.position}` : ''}
+                  {request.departmentId ? ` · ขอเข้า ${sectionName(request.departmentId)}` : ''}
+                  {request.createdAt ? ` · สมัครเมื่อ ${new Date(request.createdAt).toLocaleString('th-TH', { dateStyle: 'medium', timeStyle: 'short' })}` : ''}
+                </small>
+              </span>
+              <span className="d-flex gap-2">
+                <Button size="sm" variant="success" onClick={() => onApprove(request)} aria-label={`อนุมัติ ${request.name}`}>อนุมัติ</Button>
+                <Button size="sm" variant="outline-danger" onClick={() => onReject(request)} aria-label={`ปฏิเสธ ${request.name}`}>ปฏิเสธ</Button>
+              </span>
+            </li>
+          ))}
+        </ul>
+      </Card.Body>
+    </Card>
+  );
+}
+
+// ยืนยันปฏิเสธคำขอ — ลบคำขอ (สมัครใหม่ด้วยรหัสเดิมได้)
+function RejectModal({ request, onClose }) {
+  const { rejectUser } = useMockData();
+  const [error, setError] = useState('');
+  const [saving, setSaving] = useState(false);
+  const confirm = async () => {
+    setSaving(true);
+    const result = await rejectUser(request.id);
+    setSaving(false);
+    if (result.error) { setError(result.error); return; }
+    onClose(request);
+  };
+  return (
+    <Modal show onHide={() => onClose(null)} centered aria-labelledby="user-reject-title">
+      <Modal.Header closeButton>
+        <Modal.Title id="user-reject-title" className="fs-5 fw-bold">ปฏิเสธคำขอของ {request.name}?</Modal.Title>
+      </Modal.Header>
+      <Modal.Body>
+        <p className="mb-0">คำขอ <strong>{request.id}</strong> จะถูกลบ — ถ้าข้อมูลผิด เจ้าตัวสมัครใหม่ด้วยรหัสเดิมได้</p>
+        {error && <Alert variant="danger" className="mt-3 mb-0 py-2" role="alert">{error}</Alert>}
+      </Modal.Body>
+      <Modal.Footer>
+        <Button variant="outline-secondary" onClick={() => onClose(null)}>ยกเลิก</Button>
+        <Button variant="danger" onClick={confirm} disabled={saving}>ปฏิเสธคำขอ</Button>
+      </Modal.Footer>
+    </Modal>
+  );
+}
+
 export default function UserManagement() {
-  const { data: employeesData, loading, error, reload } = useLoad('/users');
-  const { data: departmentsData, error: departmentsError, loading: departmentsLoading, reload: reloadDepartments } = useLoad('/departments');
-  const { data: teamsData, error: teamsError, loading: teamsLoading, reload: reloadTeams } = useLoad('/teams');
-  const session = useLoginSession();
-  const actorId = session?.employeeId || session?.user?.employeeId || session?.user?.userid || '';
-  const employees = useMemo(() => (Array.isArray(employeesData) ? employeesData.map((u) => ({ ...u, id: u.id || u.userid, isActive: u.isActive !== false })) : []), [employeesData]);
-  const org = useMemo(() => ({ divisions: [], sections: (departmentsData || []).map((d) => ({ ...d, divisionId: d.divisionId || null })), teams: teamsData || [] }), [departmentsData, teamsData]);
+  const { employees, pendingUsers = [], org, actorId } = useMockData();
+  const [rejecting, setRejecting] = useState(null);
   const [search, setSearch] = useState('');
   const [divisionId, setDivisionId] = useState('all');
   const [sectionId, setSectionId] = useState('all');
   const [role, setRole] = useState('all');
   const [status, setStatus] = useState('all');
-  const [editing, setEditing] = useState(null); // null | { user } (user = null → เพิ่มใหม่)
+  const [editing, setEditing] = useState(null); // null | { user, approving? } (user = null → เพิ่มใหม่)
   const [message, setMessage] = useState('');
 
   const rows = useMemo(() => employees.map((employee) => ({ employee, org: orgOf(employee, org) })), [employees, org]);
@@ -286,8 +363,12 @@ export default function UserManagement() {
   const sectionOptions = org.sections.filter((section) => divisionId === 'all' || section.divisionId === divisionId);
 
   const closeForm = (saved) => {
-    if (saved) setMessage(`บันทึก ${saved.name} (${saved.id}) แล้ว`);
+    if (saved) setMessage(editing?.approving ? `อนุมัติ ${saved.name} (${saved.id}) แล้ว — เข้าสู่ระบบได้ทันที` : `บันทึก ${saved.name} (${saved.id}) แล้ว`);
     setEditing(null);
+  };
+  const closeReject = (rejected) => {
+    if (rejected) setMessage(`ปฏิเสธคำขอของ ${rejected.name} (${rejected.id}) แล้ว`);
+    setRejecting(null);
   };
 
   return (
@@ -318,6 +399,13 @@ export default function UserManagement() {
 
       {message && <Alert variant="success" className="py-2" onClose={() => setMessage('')} dismissible>{message}</Alert>}
 
+      <PendingRequests
+        requests={pendingUsers}
+        sectionName={sectionName}
+        onApprove={(request) => { setMessage(''); setEditing({ user: request, approving: true }); }}
+        onReject={(request) => { setMessage(''); setRejecting(request); }}
+      />
+
       <Card className="border-0 shadow-sm">
         <Card.Body>
           <div className="user-admin-toolbar">
@@ -341,11 +429,7 @@ export default function UserManagement() {
             </Form.Select>
           </div>
 
-          {loading && <p className="text-muted small">กำลังโหลดข้อมูลผู้ใช้...</p>}
-      {error && <Alert variant="danger">{error}</Alert>}
-      {(departmentsError || teamsError) && <Alert variant="danger">โหลดข้อมูลสังกัดไม่สำเร็จ <Button size="sm" variant="outline-danger" onClick={() => { reloadDepartments(); reloadTeams(); }}>ลองใหม่</Button></Alert>}
-      {(departmentsLoading || teamsLoading) && <p className="text-muted small">กำลังโหลดข้อมูลสังกัด...</p>}
-      {!loading && filtered.length === 0 ? <p className="text-muted small mb-0">ไม่พบผู้ใช้ตามตัวกรอง</p> : (
+          {filtered.length === 0 ? <p className="text-muted small mb-0">ไม่พบผู้ใช้ตามตัวกรอง</p> : (
             <div className="user-admin-table" role="table" aria-label="รายชื่อผู้ใช้">
               <div className="user-admin-head" role="row">
                 <span role="columnheader">ผู้ใช้</span>
@@ -383,7 +467,8 @@ export default function UserManagement() {
         </Card.Body>
       </Card>
 
-      {editing && <UserFormModal user={editing.user} org={org} actorId={actorId} reload={reload} onClose={closeForm} />}
+      {editing && <UserFormModal user={editing.user} approving={Boolean(editing.approving)} onClose={closeForm} />}
+      {rejecting && <RejectModal request={rejecting} onClose={closeReject} />}
     </div>
   );
 }

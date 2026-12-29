@@ -54,7 +54,7 @@ test('the full Boards × Projects journey', async ({ page }) => {
   await expect(page.getByTestId('project-boards-panel')).toBeVisible({ timeout: 15000 });
 
   // 2. View its linked Boards — only the linked one, not the orphan.
-  await expect(page.getByTestId('project-boards-count')).toHaveText('1 บอร์ด');
+  await expect(page.getByTestId('project-boards-count')).toHaveText('1');
   await expect(page.getByTestId('project-board-link-journey-board')).toBeVisible();
   await expect(page.getByTestId('project-board-link-journey-orphan')).toHaveCount(0);
 
@@ -114,7 +114,7 @@ test('the full Boards × Projects journey', async ({ page }) => {
   // 9. Return to the Project Workspace and verify the list and count.
   await page.goto(`${BASE}/projects/1`);
   await expect(page.getByTestId('project-boards-panel')).toBeVisible({ timeout: 15000 });
-  await expect(page.getByTestId('project-boards-count')).toHaveText('2 บอร์ด');
+  await expect(page.getByTestId('project-boards-count')).toHaveText('2');
   await expect(page.getByTestId('project-board-link-journey-board')).toBeVisible();
   await expect(page.getByTestId('project-board-link-journey-orphan')).toBeVisible();
   // The board that was unlinked is no longer listed.

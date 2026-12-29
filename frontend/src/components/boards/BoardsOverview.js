@@ -1,9 +1,10 @@
 // frontend/src/components/boards/BoardsOverview.js — หน้ารวมบอร์ด: My Boards / Shared With Me / Public Boards, ค้นหา, กรองโปรเจกต์, สร้าง/เปิดบอร์ด
+// โหมด mock = localStorage (utils/boardStore.js) · โหมด api = server (listBoardsRemote / createBoardRemote — สิทธิ์การเห็นตัดสินที่ server)
 import { useMemo, useRef, useState, useEffect } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Button, Form } from 'react-bootstrap';
 import { useMockData } from '../../context/MockDataContext';
-import { canViewBoard, boardPath, isOwnedByActor, loadBoards, normalizeBoardId, normalizeProjectId, removeStoredBoard, resolveBoardProject } from '../../utils/boardStore';
+import { boardsOnServer, canViewBoard, boardPath, deleteBoardAnywhere, isOwnedByActor, listBoardsRemote, loadBoards, normalizeBoardId, normalizeProjectId, resolveBoardProject } from '../../utils/boardStore';
 import { boardOriginState } from '../../utils/boardNavigation';
 import { Folder, LayoutDashboard, Plus, Trash2 } from '../common/Icons';
 import CreateBoardModal from './CreateBoardModal';
@@ -19,7 +20,18 @@ export default function BoardsOverview() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const { projects, actorId } = useMockData();
-  const [boards, setBoards] = useState(() => loadBoards());
+  const [boards, setBoards] = useState(() => (boardsOnServer ? [] : loadBoards()));
+  const [loadState, setLoadState] = useState({ loading: boardsOnServer, error: '' });
+
+  // โหมด api: โหลดรายการจาก server ทุกครั้งที่เข้าหน้า (คนอื่นอาจสร้าง / แชร์บอร์ดเพิ่ม)
+  useEffect(() => {
+    if (!boardsOnServer) return undefined;
+    let alive = true;
+    listBoardsRemote()
+      .then((list) => { if (alive) { setBoards(list); setLoadState({ loading: false, error: '' }); } })
+      .catch((err) => { if (alive) setLoadState({ loading: false, error: err.message }); });
+    return () => { alive = false; };
+  }, []);
   const [query, setQuery] = useState('');
   const [projectFilter, setProjectFilter] = useState('all');
   const [showCreate, setShowCreate] = useState(false);
@@ -88,11 +100,10 @@ export default function BoardsOverview() {
   }, [boards, query, projectFilter]);
 
   const sectionBoards = useMemo(() => {
-    const me = String(actorId || '');
     const visible = filtered.filter((board) => canViewBoard(board, actorId));
     return {
-      mine: visible.filter((b) => String(b.ownerId || '') === me && b.visibility !== 'public'),
-      shared: visible.filter((b) => String(b.ownerId || '') !== me),
+      mine: visible.filter((b) => isOwnedByActor(b, actorId) && b.visibility !== 'public'),
+      shared: visible.filter((b) => !isOwnedByActor(b, actorId)),
       public: visible.filter((b) => b.visibility === 'public'),
     };
   }, [filtered, actorId]);
@@ -103,22 +114,26 @@ export default function BoardsOverview() {
   // Deleting from a list is irreversible here, so it always goes through a confirmation dialog that
   // names the board. Only boards owned by the current actor expose the action (local UI rule only).
   const [pendingDelete, setPendingDelete] = useState(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteError, setDeleteError] = useState('');
 
   const requestDelete = (board) => {
     if (!isOwnedByActor(board, actorId)) return;
     setPendingDelete(board);
   };
 
-  const cancelDelete = () => setPendingDelete(null);
+  const cancelDelete = () => { setPendingDelete(null); setDeleteError(''); };
 
-  const confirmDelete = () => {
-    if (!pendingDelete) return;
+  const confirmDelete = async () => {
+    if (!pendingDelete || deleting) return;
     const id = normalizeBoardId(pendingDelete.id);
-    // Re-read storage so a stale in-memory list can never drop somebody else's board.
-    const result = removeStoredBoard(id, actorId);
-    if (!result.ok) return;
-    if (result.removed) setBoards(result.boards);
-    setPendingDelete(null);
+    setDeleting(true);
+    // mock: อ่าน storage ใหม่ก่อนลบ (กันลิสต์เก่าทับบอร์ดคนอื่น) · api: server ตรวจเจ้าของอีกชั้น
+    const result = await deleteBoardAnywhere(id, actorId);
+    setDeleting(false);
+    if (!result.ok) { setDeleteError(result.error || 'ลบบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
+    if (result.removed) setBoards((current) => result.boards || current.filter((board) => normalizeBoardId(board.id) !== id));
+    cancelDelete();
   };
 
   // Stamp the origin so the canvas can send the user back here (filters included) via Exit/Delete.
@@ -163,9 +178,16 @@ export default function BoardsOverview() {
         </Form.Select>
       </div>
 
-      <div className="boards-note">
-        ข้อมูลบอร์ด การตั้งค่าสาธารณะ และผู้ร่วมงานมีผลเฉพาะข้อมูลในเบราว์เซอร์นี้เท่านั้น ไม่ซิงก์ข้ามบัญชี เบราว์เซอร์ หรืออุปกรณ์ และไม่เผยแพร่บนอินเทอร์เน็ต
-      </div>
+      {boardsOnServer ? (
+        <>
+          {loadState.loading && <div className="boards-note" role="status">กำลังโหลดบอร์ด…</div>}
+          {loadState.error && <div className="boards-note boards-note-error" role="alert">{loadState.error}</div>}
+        </>
+      ) : (
+        <div className="boards-note">
+          ข้อมูลบอร์ด การตั้งค่าสาธารณะ และผู้ร่วมงานมีผลเฉพาะข้อมูลในเบราว์เซอร์นี้เท่านั้น ไม่ซิงก์ข้ามบัญชี เบราว์เซอร์ หรืออุปกรณ์ และไม่เผยแพร่บนอินเทอร์เน็ต
+        </div>
+      )}
 
       {SECTIONS.map((section) => {
         const items = sectionBoards[section.key] || [];
@@ -256,12 +278,13 @@ export default function BoardsOverview() {
           <div className="boards-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="boards-delete-title">
             <h3 className="boards-modal-title" id="boards-delete-title">ลบบอร์ดนี้?</h3>
             <p className="boards-modal-text" data-testid="boards-delete-text">
-              “{pendingDelete.title || 'Untitled board'}” จะถูกลบออกจากเบราว์เซอร์เครื่องนี้อย่างถาวร
+              “{pendingDelete.title || 'Untitled board'}” {boardsOnServer ? 'จะถูกลบถาวร ทุกคนที่เห็นบอร์ดนี้จะเปิดไม่ได้อีก' : 'จะถูกลบออกจากเบราว์เซอร์เครื่องนี้อย่างถาวร'}
               {pendingDelete.projectId ? ' — ตัวโปรเจกต์และงานในโปรเจกต์จะไม่ถูกลบ' : ''}
             </p>
+            {deleteError && <p className="text-danger small mb-0" role="alert">{deleteError}</p>}
             <div className="boards-modal-actions">
               <Button variant="light" type="button" onClick={cancelDelete} data-testid="boards-delete-cancel">ยกเลิก</Button>
-              <Button variant="danger" type="button" onClick={confirmDelete} data-testid="boards-delete-confirm">ลบบอร์ด</Button>
+              <Button variant="danger" type="button" disabled={deleting} onClick={confirmDelete} data-testid="boards-delete-confirm">ลบบอร์ด</Button>
             </div>
           </div>
         </div>
@@ -276,7 +299,7 @@ export default function BoardsOverview() {
         initialProjectLocked={projectLocked}
         initialStaleProjectId={staleProjectId}
         onCreated={(created, next) => {
-          setBoards(next);
+          if (next) setBoards(next); // โหมด api โหลดรายการใหม่เองเมื่อกลับมาหน้านี้
           setShowCreate(false);
           setProjectLocked(false);
           navigate(boardPath(created.id), { state: boardOriginState('overview') });

@@ -2,6 +2,7 @@
 import { useEffect, useMemo, useState } from 'react';
 import { Button, Card, Form } from 'react-bootstrap';
 import { currentEmployees } from '../../data/employeeStore';
+import { useMockData } from '../../context/MockDataContext';
 import { daysBetween, today } from '../../utils/projectTrackingUtils';
 import { formatDateDisplay, useEmployeeDateFormat } from '../../utils/datePreferences';
 import { TaskStatusBadge, WorkspaceTaskMetadata } from '../TaskBadges';
@@ -33,23 +34,10 @@ export default function ProjectTasks({
   taskWorkEntries,
   onAddTaskComment,
   actorId,
-  project,
-  tasks = [],
-  labels = [],
-  onCreateTask,
-  onUpdateTask,
-  onDeleteTask,
-  loading = false,
-  error = '',
-  activity = [],
-  employees = [],
-  onCreateChecklist,
-  onCreateLabel,
-  onUpdateChecklist,
-  onDeleteChecklist,
-  onReorderChecklist,
 }) {
+  const { projects, tasks, labels, createTask, updateTask } = useMockData();
   const [dateFormat] = useEmployeeDateFormat();
+  const project = projects.find((item) => String(item.id) === String(projectId));
   const [internalStatusFilter, setInternalStatusFilter] = useState('all');
   const [internalSelectedTaskId, setInternalSelectedTaskId] = useState(null);
   const [searchTerm, setSearchTerm] = useState('');
@@ -142,7 +130,7 @@ export default function ProjectTasks({
             </Form.Select>
             <Button type="button" className="project-tasks-clear-filters" variant="outline-secondary" disabled={!hasActiveFilters} onClick={clearFilters}>ล้างตัวกรอง</Button>
           </div>
-          <Card className="project-tasks-card"><Card.Body>{loading && <p role="status">กำลังโหลดงาน...</p>}{error && <p className="text-danger" role="alert">{error}</p>}
+          <Card className="project-tasks-card"><Card.Body>
             {visibleTasks.length === 0 ? <div className="project-tasks-empty" role="status">ไม่มีงานในสถานะนี้</div>
                 : <div className="project-tasks-list" aria-label="รายการงานในโปรเจกต์">{visibleTasks.map((task) => {
               const checklist = Array.isArray(task.checklist) ? task.checklist : [];
@@ -174,7 +162,6 @@ export default function ProjectTasks({
         {selectedTask && <TaskDetailModal
           key={`${project.id}:${selectedTask.id}`}
           task={selectedTask}
-          project={project}
           projectId={project.id}
           initialAction={selectedTaskAction}
           onClearInitialAction={onClearTaskAction}
@@ -183,25 +170,17 @@ export default function ProjectTasks({
           workEntries={taskWorkEntries || { comments: [] }}
           onAddComment={onAddTaskComment}
           actorId={actorId}
-          employees={employees}
-          onUpdateTask={onUpdateTask}
-          onDeleteTask={onDeleteTask}
-          labels={labels}
-          activity={activity}
-          onCreateChecklist={onCreateChecklist}
-          onUpdateChecklist={onUpdateChecklist}
-          onDeleteChecklist={onDeleteChecklist}
-          onReorderChecklist={onReorderChecklist}
         />}
       </div>
-      {showTaskForm && <TaskFormModal project={project} task={editingTask} employees={employees} labels={labels} onCreateLabel={onCreateLabel} workspaceMode onClose={() => setShowTaskForm(false)} onSave={(values) => {
-        const operation = editingTask
-          ? onUpdateTask?.(editingTask.id, values)
-          : onCreateTask?.({ ...values, status: 'not_started' });
-        return Promise.resolve(operation).then((result) => {
-          if (result) { setShowTaskForm(false); setEditingTask(null); }
-          return result;
-        });
+      {showTaskForm && <TaskFormModal project={project} task={editingTask} workspaceMode onClose={() => setShowTaskForm(false)} onSave={async (values) => {
+        const result = editingTask
+          ? updateTask(editingTask.id, values, { type: 'task_updated', description: `แก้ไขรายละเอียดงาน “${values.title}”` })
+          : await createTask({ ...values, status: 'not_started' });
+        if (result) {
+          setShowTaskForm(false);
+          setEditingTask(null);
+        }
+        return result;
       }} />}
     </section>
   );

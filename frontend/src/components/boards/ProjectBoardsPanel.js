@@ -1,12 +1,12 @@
 // frontend/src/components/boards/ProjectBoardsPanel.js — แผง "บอร์ดโปรเจกต์" ในแท็บภาพรวมของ Project Workspace
 //
-// Reads the existing frontend-only board storage (utils/boardStore.js) and shows only the boards
+// โหมด mock อ่าน localStorage · โหมด api อ่าน server (listBoardsRemote) — Shows only the boards
 // linked to one project. It owns no state of its own beyond the derived list: there is no second
 // copy of board data and no cache, so the panel can never drift from the Boards Overview.
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import { Button } from 'react-bootstrap';
-import { BOARD_STORAGE_KEY, boardPath, boardsOfProject, canViewBoard, isOwnedByActor, loadBoards, normalizeBoardId, removeStoredBoard } from '../../utils/boardStore';
+import { BOARD_STORAGE_KEY, boardPath, boardsOfProject, boardsOnServer, deleteBoardAnywhere, canViewBoard, isOwnedByActor, listBoardsRemote, loadBoards, normalizeBoardId } from '../../utils/boardStore';
 import { useMockData } from '../../context/MockDataContext';
 import { boardOriginState } from '../../utils/boardNavigation';
 import { ChevronRight, LayoutDashboard, Pencil, Plus, Trash2 } from '../common/Icons';
@@ -33,17 +33,28 @@ export default function ProjectBoardsPanel({ project, projectId }) {
   const resolvedProjectId = projectId !== undefined && projectId !== null ? projectId : project?.id;
   const hasProject = resolvedProjectId !== undefined && resolvedProjectId !== null && String(resolvedProjectId) !== '';
 
-  const [linkedBoards, setBoards] = useState(() => (hasProject ? boardsOfProject(loadBoards(), resolvedProjectId) : []));
+  const [linkedBoards, setBoards] = useState(() => (hasProject && !boardsOnServer ? boardsOfProject(loadBoards(), resolvedProjectId) : []));
 
   // loadBoards() already swallows malformed/quota/privacy failures and returns [], and
   // boardsOfProject returns [] for unusable input, so a broken storage never crashes the workspace.
+  // โหมด api: requestRef กันคำตอบเก่า (เปลี่ยนโปรเจกต์ / ออกจากหน้าไปแล้ว) ทับข้อมูลใหม่
+  const requestRef = useRef(0);
   const refresh = useCallback(() => {
+    if (boardsOnServer) {
+      const request = ++requestRef.current;
+      if (!hasProject) { setBoards([]); return; }
+      listBoardsRemote()
+        .then((list) => { if (request === requestRef.current) { setBoards(boardsOfProject(list, resolvedProjectId)); setSaveError(''); } })
+        .catch((err) => { if (request === requestRef.current) setSaveError(`โหลดบอร์ดไม่สำเร็จ: ${err.message}`); });
+      return;
+    }
     setBoards(hasProject ? boardsOfProject(loadBoards(), resolvedProjectId) : []);
   }, [hasProject, resolvedProjectId]);
 
   // Re-read on mount and whenever the project changes.
   useEffect(() => {
     refresh();
+    return () => { requestRef.current += 1; };
   }, [refresh]);
 
   useEffect(() => {
@@ -194,7 +205,7 @@ export default function ProjectBoardsPanel({ project, projectId }) {
           <div className="boards-modal" onClick={(e) => e.stopPropagation()}>
             <h3 className="boards-modal-title">ยืนยันการลบบอร์ด</h3>
             <p className="text-muted small mb-0">
-              “{pendingDelete.title || 'Untitled board'}” จะถูกลบออกจากเบราว์เซอร์เครื่องนี้อย่างถาวร — ตัวโปรเจกต์และงานในโปรเจกต์จะไม่ถูกลบ
+              “{pendingDelete.title || 'Untitled board'}” {boardsOnServer ? 'จะถูกลบถาวร ทุกคนที่เห็นบอร์ดนี้จะเปิดไม่ได้อีก' : 'จะถูกลบออกจากเบราว์เซอร์เครื่องนี้อย่างถาวร'} — ตัวโปรเจกต์และงานในโปรเจกต์จะไม่ถูกลบ
             </p>
             <div className="boards-modal-actions">
               <Button variant="light" type="button" onClick={() => setPendingDelete(null)}>ยกเลิก</Button>
@@ -202,11 +213,11 @@ export default function ProjectBoardsPanel({ project, projectId }) {
                 variant="danger"
                 type="button"
                 data-testid="project-boards-delete-confirm"
-                onClick={() => {
+                onClick={async () => {
                   const id = normalizeBoardId(pendingDelete.id);
-                  const result = removeStoredBoard(id, actorId);
-                  if (!result.ok) { setSaveError('ลบบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
-                  if (result.removed) setBoards(boardsOfProject(result.boards, resolvedProjectId));
+                  const result = await deleteBoardAnywhere(id, actorId);
+                  if (!result.ok) { setSaveError(result.error ? `ลบบอร์ดไม่สำเร็จ: ${result.error}` : 'ลบบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
+                  if (result.removed) setBoards((current) => (result.boards ? boardsOfProject(result.boards, resolvedProjectId) : current.filter((board) => normalizeBoardId(board.id) !== id)));
                   setSaveError('');
                   setPendingDelete(null);
                 }}

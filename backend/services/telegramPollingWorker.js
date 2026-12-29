@@ -91,8 +91,7 @@ function createTelegramPollingWorker(deps = {}) {
          WHERE status = 'active'
            AND (poll_lease_expires_at IS NULL OR poll_lease_expires_at < NOW())
          ORDER BY id ASC
-         LIMIT ?`,
-        [availableSlots]
+         LIMIT ${Number(availableSlots)}`
       );
 
       const claimed = [];

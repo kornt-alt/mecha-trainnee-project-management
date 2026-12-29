@@ -2,15 +2,16 @@
 import { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import Reports from './Reports';
-import { useLoad } from '../utils/api';
+import { useMockData } from '../context/MockDataContext';
 
 jest.mock('react-router-dom', () => ({
   Link: ({ children, to, ...rest }) => <a href={to} {...rest}>{children}</a>,
   useNavigate: () => jest.fn(),
 }));
 
-jest.mock('../utils/api', () => ({ useLoad: jest.fn() }));
-jest.mock('./reports/ExecutiveOverview', () => () => null);
+jest.mock('../context/MockDataContext', () => ({
+  useMockData: jest.fn(),
+}));
 
 const setInputValue = (el, value) => {
   const proto = el.tagName === 'SELECT' ? HTMLSelectElement.prototype : HTMLInputElement.prototype;
@@ -29,6 +30,7 @@ const mockData = {
     { id: 201, projectId: 2, assigneeId: 20, title: 'งาน B', category: 'การตลาด', status: 'in_progress', dueDate: '2026-12-10' },
   ],
   projectCosts: [{ projectId: 1, month: '2026-11', amount: 400 }],
+  org: { divisions: [], sections: [], teams: [] },
   peopleInView: [
     { id: 10, name: 'สมชาย', departmentId: 'MECH' },
     { id: 20, name: 'สมหญิง', departmentId: 'SALE' },
@@ -40,7 +42,7 @@ describe('Reports', () => {
   let root;
 
   beforeEach(() => {
-    useLoad.mockImplementation((url) => ({ data: url === '/projects' ? mockData.projects : url === '/tasks' ? mockData.tasks : url === '/employees' ? mockData.peopleInView : [], loading: false, error: null }));
+    useMockData.mockReturnValue(mockData);
     container = document.createElement('div');
     document.body.appendChild(container);
     root = createRoot(container);
@@ -57,7 +59,7 @@ describe('Reports', () => {
     act(() => {
       root.render(<Reports />);
     });
-    expect(container.textContent).toContain('เสร็จ 1 จาก 2 โปรเจกต์');
+    expect(container.textContent).toContain('จากทั้งหมด 2 โปรเจกต์');
     expect(container.textContent).toContain('พัฒนา');
     expect(container.textContent).toContain('การตลาด');
 
@@ -65,7 +67,7 @@ describe('Reports', () => {
     act(() => {
       setInputValue(projectSelect, '1');
     });
-    expect(container.textContent).toContain('เสร็จ 0 จาก 1 โปรเจกต์');
+    expect(container.textContent).toContain('จากทั้งหมด 1 โปรเจกต์');
     expect(container.textContent).toContain('พัฒนา1 งาน100% ของทั้งหมด');
     expect(container.textContent).not.toContain('การตลาด1 งาน');
 
@@ -73,7 +75,7 @@ describe('Reports', () => {
     act(() => {
       resetBtn.click();
     });
-    expect(container.textContent).toContain('เสร็จ 1 จาก 2 โปรเจกต์');
+    expect(container.textContent).toContain('จากทั้งหมด 2 โปรเจกต์');
   });
 
   it('แสดงข้อความแจ้งเตือนเมื่อช่วงวันที่ไม่ถูกต้องและแสดง empty state เมื่อไม่พบงาน', () => {

@@ -8,8 +8,9 @@
     "start": "node index.js",
     "dev": "nodemon index.js",
     "worker": "node worker.js",
-    "worker:central-delivery": "node worker.js --central-only",
-    "db:apply": "node db/migrate.js schema.sql && node db/migrate.js telegram_central_bot.sql && node db/migrate.js telegram_central_routing.sql && node db/migrate.js telegram_central_delivery_attempts.sql && node db/migrate.js telegram_central_delivery_outcomes.sql && node db/migrate.js telegram_central_reconciliation.sql",
+    "worker:central": "node worker.js --central-only",
+    "db:apply": "node db/migrate.js schema.sql",
+    "db:reset": "node scripts/resetForTrial.js",
     "db:seed": "node scripts/seedMock.js",
     "user:add": "node scripts/user.js add",
     "user:passwd": "node scripts/user.js passwd",
@@ -17,11 +18,14 @@
     "user:card": "node scripts/user.js card",
     "user:role": "node scripts/user.js role",
     "user:list": "node scripts/user.js list",
-    "db:migrate": "node db/migrate.js up",
-    "db:reconcile": "node db/migrate.js reconcile"
-    "worker:polling": "node scripts/runTelegramPollingWorker.js",
-    "db:migrate-test": "node db/migrateTest.js",
-    "db:migrate-production": "node db/productionMigrate.js"
+    "test": "node --test \"test/*.test.js\"",
+    "smoke": "node scripts/smoke.js",
+    "token:create": "node scripts/token.js create",
+    "token:revoke": "node scripts/token.js revoke",
+    "token:list": "node scripts/token.js list",
+    "repo:link": "node scripts/repo.js link",
+    "repo:unlink": "node scripts/repo.js unlink",
+    "repo:list": "node scripts/repo.js list"
   },
   "dependencies": {
     "bcryptjs": "^3.0.3",

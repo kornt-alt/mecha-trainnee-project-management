@@ -1,7 +1,7 @@
 // frontend/tests/permissions.spec.js — Frontend authorization regression for projects and deliverables.
 //
-// Verifies the Phase 2 provisional baseline at the UI boundary: guest and regular USER must not see or
-// perform project/deliverable mutations, ADMIN retains settings access, and guest/USER are denied settings.
+// Same rules as the backend at the UI boundary: guests cannot mutate anything, any signed-in user may create a
+// project, and USER cannot edit projects / deliverables they do not own. /settings is personal (open to everyone).
 import { test, expect } from '@playwright/test';
 import { loginAs } from './helpers/session';
 
@@ -36,10 +36,11 @@ test.describe('guest permissions', () => {
     if (await toggle.count()) await expect(toggle).toBeDisabled();
   });
 
-  test('guest is denied settings', async ({ page }) => {
+  test('guest can open settings but must log in to change them', async ({ page }) => {
     await dismissLogin(page);
     await page.goto(`${BASE}/settings`);
-    await expect(page.locator('.admin-denied')).toBeVisible();
+    await expect(page.locator('.admin-denied')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'การตั้งค่าส่วนบุคคล' })).toBeVisible();
   });
 });
 
@@ -61,17 +62,18 @@ test.describe('regular USER permissions', () => {
     await expect(page.locator('#deliverable-quick-title')).toHaveCount(0);
   });
 
-  test('USER is denied settings', async ({ page }) => {
+  test('USER can open their personal settings', async ({ page }) => {
     await loginAs(page, 'emp-001');
     await page.goto(`${BASE}/settings`);
-    await expect(page.locator('.admin-denied')).toBeVisible();
+    await expect(page.locator('.admin-denied')).toHaveCount(0);
+    await expect(page.getByRole('heading', { name: 'การตั้งค่าส่วนบุคคล' })).toBeVisible();
   });
 
-  test('USER cannot create projects', async ({ page }) => {
+  test('USER can create projects (same rule as POST /projects)', async ({ page }) => {
     await loginAs(page, 'emp-001');
     await page.goto(`${BASE}/projects`);
     await page.locator('.project-card-item').first().waitFor();
-    await expect(page.getByRole('button', { name: /เพิ่มโปรเจกต์/ })).toHaveCount(0);
+    await expect(page.getByRole('button', { name: /เพิ่มโปรเจกต์/ }).first()).toBeVisible();
   });
 });
 
@@ -80,7 +82,7 @@ test.describe('ADMIN retains access', () => {
     await loginAs(page, 'emp-008');
     await page.goto(`${BASE}/settings`);
     await expect(page.locator('.admin-denied')).toHaveCount(0);
-    await expect(page.getByRole('heading', { name: 'ตั้งค่าระบบ' })).toBeVisible();
+    await expect(page.getByRole('heading', { name: 'การตั้งค่าส่วนบุคคล' })).toBeVisible();
   });
 
   test('ADMIN can see project edit controls', async ({ page }) => {

@@ -18,15 +18,15 @@ test.beforeEach(async ({ page }) => {
 
   await page.goto(PROJECT_URL);
 
-  // emp-001 (USER) เห็นเฉพาะโปรเจกต์ public 3 อัน — ใช้เป็นสัญญาณว่าหน้าโหลดเสร็จ
-  // (USER สร้างโปรเจกต์ไม่ได้ตาม baseline → เทสต์ที่สร้างโปรเจกต์ต้องสลับไปใช้ ADMIN)
+  await expect(
+    page.getByRole('button', { name: /เพิ่มโปรเจกต์/ }).first()
+  ).toBeVisible();
+  // emp-001 (USER) เห็นเฉพาะโปรเจกต์ public 3 อัน — private 6–7 ไม่ใช่ของเขา (utils/access.js)
   await expect(page.locator('.project-card-item')).toHaveCount(3);
 });
 
 // Helper: เปิด Modal เพิ่มโปรเจกต์ (ฟอร์มหน้าเดียว)
-// ตาม baseline แล้ว USER สร้างโปรเจกต์ไม่ได้ → สลับไปใช้ ADMIN (emp-008) ก่อนเปิดฟอร์ม
 async function openAddModal(page) {
-  await switchUser(page, 'emp-008');
   await page
     .getByRole('button', { name: /เพิ่มโปรเจกต์/ })
     .first()
@@ -178,7 +178,7 @@ test('Project form: ชื่อว่างแจ้งเตือน แล�
   const card = page.locator('.project-card-item').filter({ hasText: projectName });
   await expect(card).toBeVisible();
   await expect(card.locator('.tracking-pill-status.status-planning')).toBeVisible();
-  await expect(card.locator('.project-card-owner-name')).toHaveText('Supachai Meesuk');
+  await expect(card.locator('.project-card-owner-name')).toHaveText('Kittipat Samran');
 });
 
 // Test 4: Project Owner selection stays synchronized with the Project Team.
@@ -188,9 +188,9 @@ test('Project form: Project Owner can be changed and stays in the Project Team',
 
   const ownerSelect = dialog.getByLabel('เลือก Project Owner');
   await expect(ownerSelect).toBeVisible();
-  await expect(ownerSelect).toHaveValue('emp-008');
+  await expect(ownerSelect).toHaveValue('emp-001');
   await expect(ownerSelect).toBeEnabled();
-  const originalOwnerCheckbox = dialog.locator('#project-team-emp-008');
+  const originalOwnerCheckbox = dialog.locator('#project-team-emp-001');
   await expect(originalOwnerCheckbox).toBeChecked();
   await expect(originalOwnerCheckbox).toBeDisabled();
   await dialog.locator('#project-team-emp-003').check();
@@ -205,8 +205,8 @@ test('Project form: Project Owner can be changed and stays in the Project Team',
   await expect(dialog.getByText(/สมาชิกที่เลือก:/)).toContainText('2 คน');
 
   await ownerSelect.selectOption('emp-001');
-  await expect(dialog.locator('#project-team-emp-001')).toBeChecked();
-  await expect(dialog.locator('#project-team-emp-001')).toBeDisabled();
+  await expect(originalOwnerCheckbox).toBeChecked();
+  await expect(originalOwnerCheckbox).toBeDisabled();
   await expect(dialog.locator('#project-team-emp-002')).not.toBeChecked();
   await expect(dialog.locator('#project-team-emp-003')).toBeChecked();
   await expect(dialog.getByText(/สมาชิกที่เลือก:/)).toContainText('2 คน');
@@ -270,7 +270,7 @@ test('Project form: Team Lead is chosen from team members and shown in the works
 });
 
 test('Dual-View: สลับระหว่างมุมมอง Table และ Card ค้นหา กรอง และเรียกใช้ Action ได้อย่างถูกต้อง', async ({ page }) => {
-  // การแก้ไข/ลบโปรเจกต์ต้องทำโดยเจ้าของหรือ ADMIN (baseline) — ใช้ ADMIN emp-008
+  // ปุ่มแก้ไข / ลบขึ้นเฉพาะคนที่มีสิทธิ์ (backend ก็ไม่ให้คนอื่นแก้) — ใช้ ADMIN emp-008
   await switchUser(page, 'emp-008');
   // ตรวจสอบค่าเริ่มต้นเป็น Card View
   const tableToggle = page.getByRole('button', { name: /มุมมองตาราง/ });
@@ -341,8 +341,7 @@ test('Dual-View: สลับระหว่างมุมมอง Table แ�
 });
 
 test('Card View: แสดงข้อมูล Priority, Status, และ Milestone Progress สอดคล้องกับ Table View', async ({ page }) => {
-  // ปุ่มแก้ไข/ลบโปรเจกต์ต้องทำโดยเจ้าของหรือ ADMIN (baseline) — ใช้ ADMIN emp-008
-  await switchUser(page, 'emp-008');
+  await switchUser(page, 'emp-008'); // ปุ่มแก้ไข / ลบขึ้นเฉพาะคนที่มีสิทธิ์
   // สลับไปยัง Card View
   const cardToggle = page.getByRole('button', { name: /มุมมองการ์ด/ });
   await cardToggle.click();
@@ -503,8 +502,7 @@ test('Project Workspace: Overview ใช้งานได้บนหน้า�
 });
 
 test('Project Workspace: ใช้ข้อมูลจริงใน Header และเปิด Project Edit modal เดิม', async ({ page }) => {
-  // โปรเจกต์ 5 เป็นเจ้าของโดย emp-008 — การแก้ไขต้องทำโดยเจ้าของหรือ ADMIN (baseline)
-  await switchUser(page, 'emp-008');
+  await switchUser(page, 'emp-008'); // เจ้าของโปรเจกต์ 5 — ปุ่มแก้ไขขึ้นเฉพาะคนที่มีสิทธิ์
   await openWorkspaceProject(page, 5);
 
   const header = page.locator('.project-detail-header');
@@ -520,6 +518,35 @@ test('Project Workspace: ใช้ข้อมูลจริงใน Header �
   const dialog = page.getByRole('dialog');
   await expect(dialog).toBeVisible();
   await expect(dialog.getByText('แก้ไขโปรเจกต์')).toBeVisible();
+});
+
+test('Project status: วางแผน → กำลังทำ เองเมื่อมีงานเริ่ม และฟอร์มเลือกได้แค่ อัตโนมัติ / พักไว้ / ยกเลิก', async ({ page }) => {
+  const title = `Auto status ${Date.now()}`;
+  // โปรเจกต์ 3 = วางแผน ไม่มีงาน · สร้างงานไว้เฉย ๆ ยังเป็นวางแผน
+  await createWorkspaceTask(page, { projectId: 3, title, dueDate: '2026-11-20' });
+  const header = page.locator('.project-detail-header');
+  await expect(header.getByText('วางแผน', { exact: true })).toBeVisible();
+
+  await page.locator('.project-tasks-row').filter({ hasText: title }).click();
+  const detail = getWorkspaceTaskDetail(page);
+  await detail.getByRole('button', { name: 'เริ่มงาน' }).click();
+  await detail.getByRole('button', { name: 'ปิดรายละเอียดงาน' }).click();
+  await expect(header.getByText('กำลังทำ', { exact: true })).toBeVisible();
+
+  await header.getByRole('button', { name: 'แก้ไขโปรเจกต์' }).click();
+  const dialog = page.getByRole('dialog');
+  const statusSelect = dialog.locator('select.stepper-fld').filter({ has: page.locator('option[value="auto"]') });
+  await expect(statusSelect).toHaveValue('auto');
+  await expect(statusSelect.locator('option')).toHaveText(['อัตโนมัติ (ตอนนี้: กำลังทำ)', 'พักไว้', 'ยกเลิก']);
+
+  // พักไว้ = ระบบไม่แตะ · กลับเป็นอัตโนมัติ = คำนวณจากงานทันที
+  await statusSelect.selectOption('on_hold');
+  await dialog.getByRole('button', { name: /บันทึก/ }).last().click();
+  await expect(header.getByText('พักไว้', { exact: true })).toBeVisible();
+  await header.getByRole('button', { name: 'แก้ไขโปรเจกต์' }).click();
+  await page.getByRole('dialog').locator('select.stepper-fld').filter({ has: page.locator('option[value="auto"]') }).selectOption('auto');
+  await page.getByRole('dialog').getByRole('button', { name: /บันทึก/ }).last().click();
+  await expect(header.getByText('กำลังทำ', { exact: true })).toBeVisible();
 });
 
 test('Project Workspace: งานจาก Attention เปิดรายละเอียดงานแบบ Inline', async ({ page }) => {
@@ -933,10 +960,10 @@ test('Project Workspace: inline detail matches reference dimensions and wraps at
     expect(measurements.padding).toBe('22px');
     expect(measurements.declaredBorder).toMatch(/^1\.5px solid/);
     expect(measurements.borderTopWidth).toBe('1px');
-    expect(measurements.borderTopColor).toBe('rgb(47, 91, 208)');
+    expect(measurements.borderTopColor).toBe('rgb(226, 232, 240)'); // --line (สีตามธีม)
     expect(measurements.borderRadius).toBe('20px');
     expect(measurements.backgroundColor).toBe('rgb(255, 255, 255)');
-    expect(measurements.boxShadow).toContain('rgba(47, 91, 208, 0.2) 0px 18px 44px');
+    expect(measurements.boxShadow).toContain('rgba(11, 31, 58, 0.05) 0px 1px 3px'); // --shadow-card (ตามธีม)
     expect(measurements.display).toBe('flex');
     expect(measurements.flexWrap).toBe('wrap');
     expect(measurements.gap).toBe('16px');
@@ -1141,21 +1168,20 @@ test('Project Workspace: reference text colors and interface contrast targets', 
     { selector: '.project-detail-task-row .workspace-task-metadata-priority' },
   ]);
   await expect(page.locator('.project-detail-status-legend i').first()).toHaveCSS('background-color', 'rgb(148, 163, 184)');
+  // แท็บที่เลือกเป็นสีพื้นตามธีม (--surface-selected) ไม่ใช่ไล่สีแล้ว — ตัวอักษรยังต้องอ่านออก
   const activeTabStyle = await page.locator('.project-detail-navigation .project-detail-nav-button.active').evaluate((element) => ({
     foreground: getComputedStyle(element).color,
-    backgroundImage: getComputedStyle(element).backgroundImage,
+    background: getComputedStyle(element).backgroundColor,
   }));
-  const activeTabGradientStops = activeTabStyle.backgroundImage.match(/rgb\([^)]+\)/g) || [];
-  expect(activeTabGradientStops.length).toBeGreaterThanOrEqual(2);
-  const activeTabGradientContrast = activeTabGradientStops.map((background) => contrastRatio(activeTabStyle.foreground, background));
-  expect(Math.min(...activeTabGradientContrast)).toBeGreaterThanOrEqual(4.5);
+  const activeTabContrast = contrastRatio(activeTabStyle.foreground, activeTabStyle.background);
+  expect(activeTabContrast).toBeGreaterThanOrEqual(4.5);
   const statusSegmentColors = await page.locator('.project-detail-status-bar span').evaluateAll((segments) => (
     segments.map((segment) => getComputedStyle(segment).backgroundColor)
   ));
   expect(statusSegmentColors).toContain('rgb(148, 163, 184)');
 
   await page.getByRole('tab', { name: /^งาน/ }).click();
-  await expect(page.locator('.project-detail-nav-button.active')).toHaveCSS('background-image', /linear-gradient/);
+  await expect(page.locator('.project-detail-nav-button.active')).toHaveCSS('background-image', 'none');
   const taskPairs = await assertReadable([
     { selector: '.project-tasks-row' },
     { selector: '.project-tasks-title-button' },
@@ -1174,8 +1200,7 @@ test('Project Workspace: reference text colors and interface contrast targets', 
   ]);
   const taskDetailCloseButton = page.getByRole('button', { name: 'ปิดรายละเอียดงาน' });
   await taskDetailCloseButton.hover();
-  await expect(taskDetailCloseButton).toHaveCSS('background-color', 'rgb(241, 245, 249)');
-  await expect(taskDetailCloseButton).toHaveCSS('color', 'rgb(15, 23, 42)');
+  await expect(taskDetailCloseButton).toHaveCSS('background-color', 'rgb(234, 240, 249)'); // --blue-tint
   const taskDetailHoverPairs = await assertReadable([
     { selector: '.workspace-task-detail-close' },
   ]);
@@ -1221,7 +1246,7 @@ test('Project Workspace: reference text colors and interface contrast targets', 
 
   console.log('Project Workspace contrast ratios:', JSON.stringify({
     overview: overviewPairs,
-    activeTabGradient: activeTabGradientContrast.map((ratio) => Number(ratio.toFixed(2))),
+    activeTab: Number(activeTabContrast.toFixed(2)),
     statusSegmentColors,
     tasks: {
       text: taskPairs,
@@ -1269,7 +1294,8 @@ test('Project Workspace: checklist ownership and Task Review use the required wo
   const ownerDialog = getWorkspaceTaskDetail(page);
   const editableChecklistItem = ownerDialog.locator('.workspace-checklist li').first();
   await editableChecklistItem.getByRole('button', { name: 'แก้ไข' }).click();
-  await editableChecklistItem.getByRole('textbox').fill(`${checklistTitle} · Owner edit`);
+  // ฟอร์มแก้รายการมีช่องกำหนดเสร็จ (date) ด้วย — เลือกช่องชื่อด้วย label
+  await editableChecklistItem.getByLabel(/^แก้ไขรายการ/).fill(`${checklistTitle} · Owner edit`);
   await editableChecklistItem.getByRole('button', { name: 'บันทึก' }).click();
   await expect(ownerDialog.locator('.workspace-checklist')).toContainText('Owner edit');
   await ownerDialog.getByRole('button', { name: 'ปิดรายละเอียดงาน' }).click();
@@ -1584,6 +1610,22 @@ test('Project Workspace: Project Closure requires Owner review, Team Leader appr
   await expect(closure.locator('.workspace-closure-complete')).toBeVisible();
   await page.getByRole('tab', { name: /^ประวัติ/ }).click();
   await expect(page.locator('.workspace-reference-activity-list')).toContainText('ปิดโปรเจกต์');
+
+  // งานอัปเดตหลังปิด: สมาชิกเพิ่มงานใหม่ → โปรเจกต์เปิดใหม่เป็นกำลังดำเนินการ และต้องขอปิดใหม่
+  await page.getByRole('tab', { name: /^งาน/ }).click();
+  await page.getByRole('button', { name: 'เพิ่มงาน', exact: true }).click();
+  const dialog = page.getByRole('dialog').last();
+  await expect(dialog.getByTestId('task-form-reopen-notice')).toBeVisible();
+  await dialog.locator('#workspace-task-title').fill(`Update after close ${Date.now()}`);
+  await dialog.locator('#workspace-task-assignee').selectOption(ownerId);
+  await dialog.locator('#workspace-task-reviewer').selectOption(leaderId);
+  await dialog.locator('#workspace-task-due').fill('2026-12-20');
+  await dialog.getByRole('button', { name: 'สร้างงาน' }).click();
+  await expect(page.locator('.project-detail-status')).toHaveClass(/status-in_progress/);
+  await page.getByRole('tab', { name: /^ภาพรวม/ }).click();
+  await expect(closure.locator('.workspace-closure-complete')).toHaveCount(0);
+  await page.getByRole('tab', { name: /^ประวัติ/ }).click();
+  await expect(page.locator('.workspace-reference-activity-list')).toContainText('เปิดโปรเจกต์');
 });
 
 test('Project Workspace: task metadata edits appear in all views and support filters', async ({ page }) => {
@@ -1761,6 +1803,7 @@ test('Project Workspace: Checklist progress transitions status without duplicate
   await expect(detail.locator('.task-detail-status')).toHaveClass(/status-not_started/);
 
   const firstCheckbox = detail.locator('.workspace-checklist li').filter({ hasText: firstItem }).getByRole('checkbox');
+  const secondCheckbox = detail.locator('.workspace-checklist li').filter({ hasText: secondItem }).getByRole('checkbox');
   await firstCheckbox.check();
   await expect(detail.locator('.task-detail-status')).toHaveClass(/status-in_progress/);
   await expect(taskRow.locator('.project-tasks-status')).toHaveClass(/status-in_progress/);

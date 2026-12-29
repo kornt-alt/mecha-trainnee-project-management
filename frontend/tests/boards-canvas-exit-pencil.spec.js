@@ -235,7 +235,7 @@ test.describe('Board canvas — Delete board', () => {
     await expect(page).toHaveURL(/\/projects\/1$/, { timeout: 10000 });
     expect((await readBoards(page)).map((b) => b.id)).toEqual(['survivor']);
     // The workspace panel reflects the deletion without a manual reload.
-    await expect(page.getByTestId('project-boards-count')).toHaveText('1 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('1');
     await expect(page.getByTestId('project-board-link-doomed')).toHaveCount(0);
     await expect(page.getByTestId('project-board-link-survivor')).toBeVisible();
   });

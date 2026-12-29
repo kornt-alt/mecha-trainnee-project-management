@@ -7,6 +7,14 @@
 //   they do NOT enforce real access control or sharing.
 // - Clearing browser storage removes boards.
 //
+// โหมด api (utils/dataSource.js): ข้อจำกัดข้างบนไม่ใช้ — บอร์ดเก็บใน DB ผ่าน backend/routes/boards.js
+//   ใช้ฟังก์ชัน *Remote ข้างล่าง (คืน Promise) · สิทธิ์จริงที่ server: เห็น = เจ้าของ / คนที่เชิญ / public · แก้ = เจ้าของ / เชิญแบบแก้ไขได้
+//   board ที่ได้จาก server มี version (กันเขียนทับ — ไม่ตรง = 409) + canEdit / isOwner ของผู้ใช้ปัจจุบัน
+import { api } from './api';
+import { isApiMode } from './dataSource';
+
+export const boardsOnServer = isApiMode;
+//
 // Project linking: a board keeps a single optional `projectId` string that references a real
 // Project id. resolveBoardProject() classifies it as none / linked / unavailable against an
 // already access-filtered project list. The stored value is never rewritten or dropped here —
@@ -147,8 +155,10 @@ export function deleteBoardById(boards, boardId) {
 // Boards are stored in this browser only. `ownerId` matches the current actor id; this is UI gating
 // for a local mock, NOT server-side authorisation — there is no backend session or permission check.
 // A board with no owner metadata is not treated as owned, so an unknown actor cannot delete it.
+// โหมด api: server บอกสิทธิ์มากับบอร์ดแล้ว (isOwner / canEdit จาก backend/services/boardRules.js) — ใช้ค่านั้นตรง ๆ
 export function isOwnedByActor(board, actorId) {
   if (!board || typeof board !== 'object') return false;
+  if (boardsOnServer && typeof board.isOwner === 'boolean') return board.isOwner;
   const owner = String(board.ownerId || '').trim();
   const actor = String(actorId || '').trim();
   return owner !== '' && owner === actor;
@@ -157,6 +167,7 @@ export function isOwnedByActor(board, actorId) {
 // Shared display rules for locally stored boards.
 export function canEditBoard(board, actorId) {
   if (!board) return false;
+  if (boardsOnServer && typeof board.canEdit === 'boolean') return board.canEdit;
   if (isOwnedByActor(board, actorId)) return true;
   const actor = String(actorId || '');
   return Boolean(actor && Array.isArray(board.collaborators)
@@ -165,6 +176,7 @@ export function canEditBoard(board, actorId) {
 
 export function canViewBoard(board, actorId) {
   if (!board) return false;
+  if (boardsOnServer) return true; // server ส่งมาเฉพาะบอร์ดที่เห็นได้
   const actor = String(actorId || '');
   return board.visibility === 'public' || isOwnedByActor(board, actorId)
     || Boolean(actor && Array.isArray(board.collaborators)
@@ -210,6 +222,25 @@ export function touchBoard(board) {
 export function boardMatchesProject(board, project) {
   if (!board || !project) return false;
   return String(board.projectId || '') === String(project.id);
+}
+
+// ── โหมด api ────────────────────────────────────────────────────────────────
+// รายการ = หัวบอร์ด (ไม่มี items / groups — หน้ารวมไม่ต้องโหลดรูปทั้งก้อน)
+export const listBoardsRemote = () => api.get('/boards');
+export const getBoardRemote = (id) => api.get(`/boards/${encodeURIComponent(id)}`);
+export const createBoardRemote = (board) => api.post('/boards', board);
+// ส่งทั้งบอร์ดพร้อม version ที่โหลดมา → คืนบอร์ดฉบับ server (version ใหม่) · 409 = มีคนแก้ก่อน
+export const saveBoardRemote = (board, version) => api.put(`/boards/${encodeURIComponent(board.id)}`, { ...board, version });
+export const deleteBoardRemote = (id) => api.del(`/boards/${encodeURIComponent(id)}`);
+
+// สร้าง / ลบ ใช้ได้ทั้งสองโหมด (หน้ารวม · แผงในโปรเจกต์ · แคนวาส) → { ok, error?, boards? } · boards มีเฉพาะ mock
+export async function createBoardAnywhere(board) {
+  if (!boardsOnServer) return addStoredBoard(board);
+  try { await createBoardRemote(board); return { ok: true }; } catch (err) { return { ok: false, error: err.message }; }
+}
+export async function deleteBoardAnywhere(boardId, actorId) {
+  if (!boardsOnServer) return removeStoredBoard(boardId, actorId);
+  try { await deleteBoardRemote(boardId); return { ok: true, removed: true }; } catch (err) { return { ok: false, removed: false, error: err.message }; }
 }
 
 // ── Project integration ──────────────────────────────────────────────────────

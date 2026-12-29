@@ -49,7 +49,7 @@ describe('ProjectBoardsPanel', () => {
     localStorage.removeItem(BOARD_STORAGE_KEY);
   });
 
-  it('เปิด modal ตั้งค่าชื่อและการมองเห็น แล้วสร้างบอร์ดผูกโปรเจกต์และเปิด Canvas ทันที', () => {
+  it('เปิด modal ตั้งค่าชื่อและการมองเห็น แล้วสร้างบอร์ดผูกโปรเจกต์และเปิด Canvas ทันที', async () => {
     act(() => {
       root.render(<ProjectBoardsPanel projectId={7} />);
     });
@@ -71,7 +71,7 @@ describe('ProjectBoardsPanel', () => {
       setInputValue(titleInput, 'Sprint Board');
       setInputValue(visibilitySelect, 'public');
     });
-    act(() => {
+    await act(async () => {
       form.dispatchEvent(new Event('submit', { bubbles: true, cancelable: true }));
     });
 
@@ -125,7 +125,7 @@ describe('ProjectBoardsPanel', () => {
     );
   });
 
-  it('เจ้าของบอร์ดเห็นปุ่มลบและยืนยันลบแล้วรายการอัปเดตทันที ส่วนผู้ที่ไม่ใช่เจ้าของไม่เห็นปุ่มลบ', () => {
+  it('เจ้าของบอร์ดเห็นปุ่มลบและยืนยันลบแล้วรายการอัปเดตทันที ส่วนผู้ที่ไม่ใช่เจ้าของไม่เห็นปุ่มลบ', async () => {
     localStorage.setItem(
       BOARD_STORAGE_KEY,
       JSON.stringify([
@@ -146,7 +146,7 @@ describe('ProjectBoardsPanel', () => {
     });
     expect(container.querySelector('[data-testid="project-boards-delete-modal"]')).not.toBeNull();
 
-    act(() => {
+    await act(async () => {
       container.querySelector('[data-testid="project-boards-delete-confirm"]').click();
     });
 

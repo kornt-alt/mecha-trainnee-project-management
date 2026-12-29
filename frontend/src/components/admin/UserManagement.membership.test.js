@@ -2,10 +2,7 @@ import React, { act } from 'react';
 import { createRoot } from 'react-dom/client';
 import { MembershipTree } from './UserManagement';
 import UserManagement from './UserManagement';
-import { useLoad, api } from '../../utils/api';
-import { useLoginSession } from '../../utils/session';
-jest.mock('../../utils/api', () => ({ useLoad: jest.fn(), api: { put: jest.fn(), post: jest.fn() } }));
-jest.mock('../../utils/session', () => ({ useLoginSession: jest.fn() }));
+import { MockDataContext } from '../../context/MockDataContext';
 
 window.IS_REACT_ACT_ENVIRONMENT = true;
 const org = {
@@ -62,9 +59,8 @@ test('editing employees displays team-derived Sections and preserves direct memb
       { id: 'team-003', name: 'Electrical', sectionId: 'dept-2', memberEmployeeIds: ['emp-020'] },
     ],
   };
-  useLoginSession.mockReturnValue({ employeeId: 'admin', user: { userid: 'admin', role: 'ADMIN' } });
-  useLoad.mockImplementation((url) => ({ data: url === '/users' ? [employee] : url === '/departments' ? realOrg.sections : url === '/teams' ? realOrg.teams : [], loading: false, error: null, reload: jest.fn() }));
-  const view = mount(<UserManagement />);
+  const context = { employees: [employee], org: realOrg, actorId: 'admin', tasks: [], createUser: jest.fn(), updateUser: jest.fn(() => ({ user: employee })) };
+  const view = mount(<MockDataContext.Provider value={context}><UserManagement /></MockDataContext.Provider>);
   try {
     act(() => view.container.querySelector('button[aria-label="แก้ไข Thitikan Bunserm"]').click());
     expect(document.querySelector('#user-section-dept-1').checked).toBe(true);

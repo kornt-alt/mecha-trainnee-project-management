@@ -4,12 +4,14 @@
 // existing icon set (Icons.js), and the dot-grid canvas look from post it.html.
 //
 // Persistence: frontend-only localStorage via boardStore.js (no backend dependency, no real cross-user sync).
+// โหมด api: โหลด / บันทึกบอร์ดที่เปิดอยู่ผ่าน server (getBoardRemote / saveBoardRemote) — บันทึกหน่วง 800ms หลังแก้ล่าสุด
+//   ส่ง version ที่โหลดมา (ไม่ตรง = 409 มีคนแก้ก่อน → ให้โหลดใหม่) · ไม่มีสิทธิ์แก้ = ไม่ส่ง + แถบ "ดูได้อย่างเดียว" · ยังไม่ real-time
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import { useMockData } from '../../context/MockDataContext';
 import {
-  canEditBoard, canViewBoard, createBlankBoard, createObjectId, isOwnedByActor, loadBoards, normalizeBoardId,
-  resolveBoardProject, touchBoard, updateStoredBoard, addStoredBoard, removeStoredBoard,
+  boardsOnServer, canEditBoard, canViewBoard, createBlankBoard, createBoardAnywhere, createObjectId, deleteBoardAnywhere, getBoardRemote,
+  isOwnedByActor, listBoardsRemote, loadBoards, normalizeBoardId, resolveBoardProject, saveBoardRemote, touchBoard, updateStoredBoard,
 } from '../../utils/boardStore';
 import {
   BOARD_ORIGIN_STATE_KEY, boardExitLabel, readBoardOrigin, resolveBoardDeleteDestination, resolveBoardExit,
@@ -174,8 +176,16 @@ export function eraseStrokesAtPoint(items = [], x, y, options = {}) {
 export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   // ── Component state ──────────────────────────────────────────────────────────
-  const { actorId, projects } = useMockData();
+  const { actorId, viewer, projects } = useMockData();
   const navigate = useNavigate();
+  // โหมด api — สถานะบันทึก: '' | 'saving' | 'saved' | 'error' | 'conflict' · version ล่าสุดที่ server ยืนยัน
+  const [saveStatus, setSaveStatus] = useState('');
+  const [loadError, setLoadError] = useState('');
+  const versionRef = useRef(null);
+  const remoteTimerRef = useRef(null);
+  const remoteBusyRef = useRef(false);
+  const remoteAgainRef = useRef(false);
+  const creatingRef = useRef(false); // กันกดสร้างบอร์ดซ้ำระหว่างรอ server
   const location = useLocation();
   // Prefer the state the route wrapper captured; fall back to the router's own location state so the
   // canvas also works when mounted directly (e.g. in isolation).
@@ -199,6 +209,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, []);
   const canEditCurrentBoard = canEditBoard(board, actorId);
   const canManageCurrentBoard = isOwnedByActor(board, actorId);
+  // เปลี่ยนชื่อ: mock = เจ้าของ · api = ทุกคนที่แก้ได้ (PUT /boards/:id ให้ผู้ร่วมแก้เปลี่ยนชื่อได้)
+  const canRenameBoard = boardsOnServer ? canEditCurrentBoard : canManageCurrentBoard;
   const loadedBoardIdRef = useRef(null);
   useEffect(() => { boardStateRef.current = board; }, [board]);
   useEffect(() => { boardsRef.current = boards; }, [boards]);
@@ -292,6 +304,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   const interaction = useRef(null);
   const textSaveTimer = useRef(null);
+  const lastPointerButtonRef = useRef(null);
   // Live alignment guides while dragging. Rendered as a temporary overlay inside the world layer and
   // cleared the instant the drag ends, so nothing permanent is added to the canvas.
   const [activeGuides, setActiveGuides] = useState([]);
@@ -310,28 +323,46 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, []);
 
   useEffect(() => {
+    if (boardsOnServer) {
+      listBoardsRemote().then(setBoards).catch(() => setBoards([]));
+      return;
+    }
     setBoards(loadBoards());
   }, []);
 
   useEffect(() => {
-    const all = boardsRef.current.length ? boardsRef.current : loadBoards();
+    const missing = () => { boardStateRef.current = null; setBoardState(null); loadedBoardIdRef.current = null; setNotFound(true); };
     const requestedId = normalizeBoardId(boardId);
-    if (!requestedId) {
-      // A URL without a usable id cannot identify a single board. Previously this silently fell back
-      // to the first stored board, which both mislabelled the URL and risked editing the wrong board.
-      boardStateRef.current = null;
-      setBoardState(null);
-      loadedBoardIdRef.current = null;
-      setNotFound(true);
-      return;
+    // A URL without a usable id cannot identify a single board. Previously this silently fell back
+    // to the first stored board, which both mislabelled the URL and risked editing the wrong board.
+    if (!requestedId) { missing(); return undefined; }
+    if (!boardsOnServer) {
+      const all = boardsRef.current.length ? boardsRef.current : loadBoards();
+      const found = all.find((b) => normalizeBoardId(b.id) === requestedId) || null;
+      // A direct URL must pass the same visibility rule as the overview / project panel (canViewBoard):
+      // a private board owned by someone else — and not listing this actor as a collaborator — resolves
+      // to "not found" instead of opening. Owner, listed collaborator, and public boards still load.
+      // Storage is never touched on the blocked path, so the board is not exposed or rewritten.
+      if (!found || !canViewBoard(found, actorId)) { missing(); return undefined; }
+      setNotFound(false);
+      hydrateBoard(found);
+      return undefined;
     }
-    const found = all.find((b) => normalizeBoardId(b.id) === requestedId) || null;
-    // A direct URL must pass the same visibility rule as the overview / project panel (canViewBoard):
-    // a private board owned by someone else — and not listing this actor as a collaborator — resolves
-    // to "not found" instead of opening. Owner, listed collaborator, and public boards still load.
-    // Storage is never touched on the blocked path, so the board is not exposed or rewritten.
-    if (!found || !canViewBoard(found, actorId)) { boardStateRef.current = null; setBoardState(null); loadedBoardIdRef.current = null; setNotFound(true); return; }
+    // โหมด api: เปิดบอร์ดจาก server (บอร์ดที่ไม่มีสิทธิ์เห็น = 404 → ไม่พบบอร์ด)
+    // เปลี่ยนบอร์ด / เปลี่ยนผู้ใช้ → ส่งการแก้ที่ค้างของบอร์ดเดิมก่อน แล้วโหลดใหม่ทั้งบอร์ด (สิทธิ์อาจต่างกัน)
+    if (remoteTimerRef.current) flushRemote();
+    let alive = true;
+    loadedBoardIdRef.current = null;
+    setLoadError('');
     setNotFound(false);
+    getBoardRemote(requestedId)
+      .then((found) => { if (alive) { versionRef.current = found.version; setSaveStatus(''); hydrateBoard(found); } })
+      .catch((err) => { if (alive) { setLoadError(err.status === 404 ? '' : err.message); missing(); } });
+    return () => { alive = false; };
+  }, [boardId, actorId]); // eslint-disable-line react-hooks/exhaustive-deps -- hydrateBoard / flushRemote ใช้แค่ ref + setter
+
+  // ใส่บอร์ดที่โหลดมาลง state + รีเซ็ตสถานะแคนวาส (เรียกเมื่อเปิดบอร์ดใหม่เท่านั้น)
+  function hydrateBoard(found) {
     // Only re-hydrate transient canvas state when opening a (different) board,
     // not when the same board is saved back during editing.
     if (loadedBoardIdRef.current === found.id) return;
@@ -374,7 +405,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     setOpenFlyout(null);
     setCurrentTool('select');
     setConnectorFromId(null);
-  }, [boardId, actorId]);
+  }
 
   // ── History (undo/redo) ─────────────────────────────────────────────────────
   // A snapshot is the serialised canvas content; selection, viewport and view state are deliberately
@@ -422,9 +453,46 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // Always persists the latest board state. Accepts an explicit board so callers
   // never rely on a stale `board` closure. Writing the same open board back does
   // NOT reset transient canvas state (viewport/selection/history are untouched).
+  // โหมด api: ส่งบอร์ดล่าสุด (อ่านจาก ref ตอนส่ง — ได้ทุกการแก้ที่สะสมมา) ทีละคำขอ · แก้ระหว่างส่ง = ส่งซ้ำอีกรอบ
+  const flushRemote = useCallback(async () => {
+    clearTimeout(remoteTimerRef.current);
+    remoteTimerRef.current = null;
+    const b = boardStateRef.current;
+    if (!b || b.canEdit === false || versionRef.current === null) return;
+    if (remoteBusyRef.current) { remoteAgainRef.current = true; return; }
+    remoteBusyRef.current = true;
+    setSaveStatus('saving');
+    try {
+      const saved = await saveBoardRemote(b, versionRef.current);
+      // ระหว่างรออาจสลับไปบอร์ดอื่นแล้ว — ห้ามเอา version ของบอร์ดเก่าไปทับ
+      if (boardStateRef.current?.id === b.id) { versionRef.current = saved.version; setSaveStatus('saved'); }
+    } catch (err) {
+      if (boardStateRef.current?.id === b.id) {
+        setSaveStatus(err.status === 409 ? 'conflict' : 'error');
+        if (err.status !== 409) setSaveError(`บันทึกไม่สำเร็จ: ${err.message}`);
+      }
+      remoteAgainRef.current = false;
+    } finally {
+      remoteBusyRef.current = false;
+    }
+    if (remoteAgainRef.current) { remoteAgainRef.current = false; flushRemote(); }
+  }, []);
+
   const saveCurrentBoard = useCallback((nextBoard) => {
     const b = nextBoard || boardStateRef.current;
     if (!b || !canEditBoard(boardStateRef.current || b, actorId)) return false;
+    if (boardsOnServer) {
+      // ถือว่ารับการแก้แล้ว (ผลจริงขึ้นที่ป้ายสถานะ) — หัวบอร์ดในรายการสลับอัปเดตทันที · เนื้อหาส่ง server หลังหยุดแก้ 800ms
+      const mutation = pendingMutationRef.current;
+      pendingMutationRef.current = null;
+      setBoards((prev) => prev.map((bb) => (bb.id === b.id ? { ...bb, title: b.title, updatedAt: b.updatedAt } : bb)));
+      lastSavedBoardRef.current = cloneDeep(b);
+      if (mutation?.snapshot) pushHistorySnapshot(mutation.snapshot);
+      setSaveError('');
+      clearTimeout(remoteTimerRef.current);
+      remoteTimerRef.current = setTimeout(flushRemote, 800);
+      return true;
+    }
     const result = updateStoredBoard(b);
     const pendingMutation = pendingMutationRef.current;
     pendingMutationRef.current = null;
@@ -445,7 +513,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (pendingMutation?.snapshot) pushHistorySnapshot(pendingMutation.snapshot);
     setSaveError('');
     return true;
-  }, [actorId, setBoard, pushHistorySnapshot]);
+  }, [actorId, setBoard, pushHistorySnapshot, flushRemote]);
+
+  // ออกจากหน้าบอร์ดขณะยังมีการแก้ที่รอส่ง → ส่งทันที
+  useEffect(() => () => { if (remoteTimerRef.current) flushRemote(); }, [flushRemote]);
 
   // Commit a fully-formed next board: updates React state and persists to localStorage.
   const commitBoard = useCallback((nextBoard) => {
@@ -544,7 +615,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   // Exit button would use. Only the local owner may delete: `isOwnedByActor` compares stored ownerId
   // with the current actor — UI gating for browser-local mock data, not real server-side permission.
   const canDeleteBoard = isOwnedByActor(board, actorId);
-  const confirmDeleteBoard = useCallback(() => {
+  const confirmDeleteBoard = useCallback(async () => {
     const current = boardStateRef.current;
     if (!current || !isOwnedByActor(current, actorId)) { setDeleteModalOpen(false); return; }
     if (!flushTextSave()) return;
@@ -552,10 +623,12 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       origin: entryStateRef.current,
       boardProjectId: current.projectId,
     });
-    const deletion = removeStoredBoard(current.id, actorId);
-    if (!deletion.ok) { setSaveError('ลบบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
-    const { removed, boards: next } = deletion;
-    if (removed) setBoards(next);
+    // โหมด api: ไม่ต้องส่งการแก้ที่ค้างของบอร์ดที่กำลังจะลบ
+    clearTimeout(remoteTimerRef.current);
+    remoteTimerRef.current = null;
+    const deletion = await deleteBoardAnywhere(current.id, actorId);
+    if (!deletion.ok) { setSaveError(deletion.error ? `ลบบอร์ดไม่สำเร็จ: ${deletion.error}` : 'ลบบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
+    if (deletion.removed) setBoards((prev) => deletion.boards || prev.filter((entry) => entry.id !== current.id));
     loadedBoardIdRef.current = null;
     setDeleteModalOpen(false);
     setShareModalOpen(false);
@@ -1525,7 +1598,11 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     // Everything below is a canvas shortcut. While the user is typing (including Ctrl+Z and Space)
     // the field must keep the keystroke, so the canvas stays out of the way entirely.
     if (editing) return;
-    if (e.code === 'Space' && activeTag === 'BUTTON') return;
+    // ปุ่มที่โฟกัสด้วยคีย์บอร์ด: Space = กดปุ่ม · ปุ่มที่เพิ่งคลิกด้วยเมาส์ (เช่นเลือกดินสอ): Space = เลื่อนแคนวาสชั่วคราว
+    if (e.code === 'Space' && activeTag === 'BUTTON') {
+      if (active !== lastPointerButtonRef.current) return;
+      active.blur();
+    }
     if (e.code === 'Space') {
       e.preventDefault();
       // Temporary pan must not destroy the user's tool choice: keep the flyout mounted so it reappears
@@ -1549,6 +1626,13 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   }, [activeNoteColor, activateTool, openToolFlyout, addStickyNote, addTextItem, deleteSelected, duplicateSelected, undo, redo, cancelConnectorMode, setRightDrawerMode, currentTool, spacePan, endTextEdit, actorId]);
 
   const onKeyUp = useCallback((e) => { if (e.code === 'Space') { setSpacePan(false); setSpaceDragging(false); } }, []);
+
+  // จำปุ่มที่กดด้วยเมาส์ล่าสุด (onKeyDown ใช้แยกจากปุ่มที่โฟกัสด้วยคีย์บอร์ด)
+  useEffect(() => {
+    const remember = (e) => { lastPointerButtonRef.current = e.target?.closest?.('button') || null; };
+    window.addEventListener('pointerdown', remember, true);
+    return () => window.removeEventListener('pointerdown', remember, true);
+  }, []);
 
   // A window blur while Space is held would otherwise leave the canvas stuck in pan mode.
   useEffect(() => {
@@ -1597,7 +1681,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
 
   // ── Board lifecycle actions ─────────────────────────────────────────────────
   const renameBoard = useCallback((val) => {
-    if (!board || !isOwnedByActor(board, actorId)) return;
+    if (!board || !(boardsOnServer ? canEditBoard(board, actorId) : isOwnedByActor(board, actorId))) return;
     const clean = val.trim() || 'Untitled board';
     setBoardTitleEdit(clean);
     const next = touchBoard({ ...boardStateRef.current, title: clean });
@@ -1747,10 +1831,10 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
           <div className="board-not-found-icon" aria-hidden="true">
             <LayoutGrid size={28} strokeWidth={2} />
           </div>
-          <h1 className="board-not-found-title">ไม่พบบอร์ดนี้</h1>
+          <h1 className="board-not-found-title">{loadError ? 'เปิดบอร์ดไม่สำเร็จ' : 'ไม่พบบอร์ดนี้'}</h1>
           <p className="board-not-found-text">
             {requestedId
-              ? 'บอร์ดนี้อาจถูกลบไปแล้ว หรือลิงก์ที่เปิดมาไม่ถูกต้อง'
+              ? (loadError || 'บอร์ดนี้อาจถูกลบไปแล้ว หรือลิงก์ที่เปิดมาไม่ถูกต้อง')
               : 'ลิงก์ที่เปิดมาไม่มีรหัสบอร์ดที่ใช้งานได้'}
           </p>
           {requestedId && <p className="board-not-found-id">รหัสที่ร้องขอ: {requestedId}</p>}
@@ -1770,7 +1854,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
   return (
     <section className={`board-canvas-shell${canEditCurrentBoard ? '' : ' board-canvas-readonly'}`} data-testid="board-canvas" data-readonly={!canEditCurrentBoard}>
       {saveError && <p className="board-readonly-notice" role="alert">{saveError}</p>}
-      {!canEditCurrentBoard && <p className="board-readonly-notice" role="status">สิทธิ์ดูเท่านั้น — ไม่สามารถแก้ไขเนื้อหาบอร์ดได้</p>}
+      {(board || !boardsOnServer) && !canEditCurrentBoard && <p className="board-readonly-notice" role="status">สิทธิ์ดูเท่านั้น — ไม่สามารถแก้ไขเนื้อหาบอร์ดได้</p>}
       <nav className="board-top-left" aria-label="กระดานข้อมูล">
         <div className="board-pill board-pill-brand">
           <button
@@ -1792,7 +1876,12 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
             </svg>
           </button>
           <div className="board-title-wrap relative flex items-center">
-            <input type="text" readOnly={!canManageCurrentBoard} value={boardTitleEdit} onChange={(e) => setBoardTitleEdit(e.target.value)} onBlur={(e) => renameBoard(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && renameBoard(e.target.value)} className="board-title-input" title="คลิกเพื่อเปลี่ยนชื่อบอร์ด" />
+            <input type="text" readOnly={!canRenameBoard} value={boardTitleEdit} onChange={(e) => setBoardTitleEdit(e.target.value)} onBlur={(e) => renameBoard(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && renameBoard(e.target.value)} className="board-title-input" title="คลิกเพื่อเปลี่ยนชื่อบอร์ด" />
+            {boardsOnServer && saveStatus && (
+              <span className={`board-save-status${saveStatus === 'error' || saveStatus === 'conflict' ? ' is-error' : ''}`} role="status" data-testid="board-save-status">
+                {saveStatus === 'saving' ? 'กำลังบันทึก…' : saveStatus === 'saved' ? 'บันทึกแล้ว' : saveStatus === 'conflict' ? 'มีคนแก้บอร์ดนี้ — รีเฟรชเพื่อโหลดล่าสุด' : 'บันทึกไม่ได้'}
+              </span>
+            )}
             <button type="button" onClick={() => setNavDropdownOpen((o) => !o)} className="board-menu-btn" title="เมนูบอร์ดและมุมมอง"><ChevronRight size={14} strokeWidth={2.2} /></button>
             {navDropdownOpen && (
               <div className="board-dropdown">
@@ -2468,7 +2557,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
             <div className="board-modal-header"><h3 className="board-modal-title">แชร์บอร์ด</h3><button type="button" onClick={() => setShareModalOpen(false)} className="board-modal-close">✕</button></div>
             <form onSubmit={handleInviteCollaborator} className="board-share-form"><input type="text" required placeholder="รหัสพนักงานหรืออีเมล..." className="board-share-input" /><select className="board-share-input" aria-label="สิทธิ์ผู้ร่วมงาน"><option value="edit">แก้ไขได้</option><option value="view">ดูได้อย่างเดียว</option></select><button type="submit" className="board-share-invite">เชิญ</button></form>
             <div className="board-share-members">{renderShareMembers()}</div>
-            <p className="board-share-local-note">การแชร์และบอร์ดสาธารณะใช้ข้อมูลในเบราว์เซอร์นี้เท่านั้น ไม่ซิงก์ข้ามบัญชี อุปกรณ์ หรือเบราว์เซอร์ และไม่ใช่การเผยแพร่บนอินเทอร์เน็ต</p><div className="board-share-public"><label className="board-share-public-label">แสดงในบอร์ดสาธารณะ <input type="checkbox" defaultChecked={board?.visibility === 'public'} onChange={(e) => toggleBoardPublic(e.target.checked)} /> </label></div>
+            <p className="board-share-local-note">{boardsOnServer ? 'คนที่เชิญเห็นบอร์ดนี้จากบัญชีของตัวเอง · บอร์ดสาธารณะเห็นได้ทุกคนที่เข้าสู่ระบบ' : 'การแชร์และบอร์ดสาธารณะใช้ข้อมูลในเบราว์เซอร์นี้เท่านั้น ไม่ซิงก์ข้ามบัญชี อุปกรณ์ หรือเบราว์เซอร์ และไม่ใช่การเผยแพร่บนอินเทอร์เน็ต'}</p><div className="board-share-public"><label className="board-share-public-label">แสดงในบอร์ดสาธารณะ <input type="checkbox" defaultChecked={board?.visibility === 'public'} onChange={(e) => toggleBoardPublic(e.target.checked)} /> </label></div>
             <div className="board-modal-actions"><button type="button" onClick={() => setShareModalOpen(false)} className="board-modal-cancel">เสร็จสิ้น</button></div>
           </div>
         </div>
@@ -2503,7 +2592,7 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
           <div className="board-modal" onClick={(e) => e.stopPropagation()} role="dialog" aria-modal="true" aria-labelledby="board-delete-title" data-testid="board-delete-modal">
             <h3 className="board-modal-title" id="board-delete-title">ลบบอร์ดนี้?</h3>
             <p className="board-delete-text" data-testid="board-delete-text">
-              “{board?.title || 'Untitled board'}” จะถูกลบออกจากเบราว์เซอร์เครื่องนี้อย่างถาวร
+              “{board?.title || 'Untitled board'}” {boardsOnServer ? 'จะถูกลบถาวร ทุกคนที่เห็นบอร์ดนี้จะเปิดไม่ได้อีก' : 'จะถูกลบออกจากเบราว์เซอร์เครื่องนี้อย่างถาวร'}
               {linkedProjectId ? ' — ตัวโปรเจกต์และงานในโปรเจกต์จะไม่ถูกลบ' : ''}
             </p>
             <div className="board-modal-actions">
@@ -2521,6 +2610,8 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
     if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return;
     if (!canEditBoard(boardStateRef.current, actorId)) return;
     const file = e.target.files?.[0]; if (!file) return;
+    // โหมด api: รูปเก็บเป็น data URL ในบอร์ด (server รับทั้งบอร์ด ≤ 15MB) — จำกัดรูปละ 2MB ให้บอร์ดไม่หนักเกิน
+    if (boardsOnServer && file.size > 2 * 1024 * 1024) { setSaveError('รูปใหญ่เกิน 2 MB — ย่อรูปก่อนแล้วลองใหม่'); e.target.value = ''; return; }
     const reader = new FileReader();
     reader.onload = (ev) => {
       if (!canEditBoard(boardStateRef.current, actorId)) return;
@@ -2571,35 +2662,36 @@ export default function BoardCanvas({ boardId, onClose, routeState }) {
       <>
         <div className="board-share-member-row"><span className="board-share-member-me">ME (คุณ)</span><span className="board-share-member-role">เจ้าของ</span></div>
         {board.collaborators.map((c, idx) => (
-          <div key={idx} className="board-share-member-row"><span className="board-share-member-user">{c.user}</span><div className="board-share-member-role-actions"><span className="board-share-member-role">{c.role === 'edit' ? 'แก้ไขได้' : 'ดูได้อย่างเดียว'}</span><button type="button" onClick={() => removeMember(idx)} className="board-share-remove">✕</button></div></div>
+          <div key={idx} className="board-share-member-row"><span className="board-share-member-user">{c.user || c.userId}</span><div className="board-share-member-role-actions"><span className="board-share-member-role">{c.role === 'edit' ? 'แก้ไขได้' : 'ดูได้อย่างเดียว'}</span><button type="button" onClick={() => removeMember(idx)} className="board-share-remove">✕</button></div></div>
         ))}
       </>
     );
   }
   function removeMember(idx) { if (!board || !isOwnedByActor(board, actorId)) return; const collaborators = [...board.collaborators]; collaborators.splice(idx, 1); const next = touchBoard({ ...boardStateRef.current, collaborators }); if (!saveCurrentBoard(next)) return; setBoard(next); }
-  function handleInviteCollaborator(e) { e.preventDefault(); if (!board || !isOwnedByActor(board, actorId)) return; const userField = e.currentTarget.querySelector('input[type="text"]'); const roleField = e.currentTarget.querySelector('select'); if (!userField || !roleField) return; const u = userField.value.trim(); if (!u) return; const role = roleField.value === 'view' ? 'view' : 'edit'; const next = touchBoard({ ...boardStateRef.current, collaborators: [...board.collaborators, { user: u, role }] }); if (!saveCurrentBoard(next)) return; setBoard(next); userField.value = ''; }
-  function handleCreateBoard(e) {
+  function handleInviteCollaborator(e) { e.preventDefault(); if (!board || !isOwnedByActor(board, actorId)) return; const userField = e.currentTarget.querySelector('input[type="text"]'); const roleField = e.currentTarget.querySelector('select'); if (!userField || !roleField) return; const u = userField.value.trim(); if (!u) return; const role = roleField.value === 'view' ? 'view' : 'edit'; const next = touchBoard({ ...boardStateRef.current, collaborators: [...board.collaborators, boardsOnServer ? { userId: u.toLowerCase(), role } : { user: u, role }] }); if (!saveCurrentBoard(next)) return; setBoard(next); userField.value = ''; }
+  async function handleCreateBoard(e) {
     e.preventDefault();
     // ตรวจที่ขอบเขตการบันทึก: เก็บได้เฉพาะ id ที่อยู่ในรายการโปรเจกต์ที่ผู้ใช้มองเห็น (หรือว่าง = บอร์ดเดี่ยว)
     const target = projects.find((p) => String(p.id) === String(newBoardProjectId));
-    if (!flushTextSave()) return;
+    if (creatingRef.current || !flushTextSave()) return;
     const created = createBlankBoard({ title: newBoardTitle.trim() || 'Untitled board', visibility: newBoardVisibility, projectId: target ? String(target.id) : '', ownerId: actorId || '' });
-    const creation = addStoredBoard(created);
-    if (!creation.ok) { setSaveError('สร้างบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
-    const next = creation.boards;
+    creatingRef.current = true;
+    const creation = await createBoardAnywhere(created);
+    creatingRef.current = false;
+    if (!creation.ok) { setSaveError(creation.error ? `สร้างบอร์ดไม่สำเร็จ: ${creation.error}` : 'สร้างบอร์ดไม่สำเร็จ กรุณาลองอีกครั้ง'); return; }
     const originState = openBoardRef.current
       ? { [BOARD_ORIGIN_STATE_KEY]: openBoardRef.current[BOARD_ORIGIN_STATE_KEY] }
       : {};
     // Navigate to the new board's own route instead of swapping the board under the current URL —
     // otherwise the address bar keeps pointing at the previous board while the new one is edited.
     navigate(`/boards/${created.id}`, { state: originState, replace: true });
-    setBoards(next); setCreateBoardModalOpen(false); setNewBoardProjectId(''); setNewBoardTitle(''); setCurrentTool('select');
+    setBoards((prev) => creation.boards || [created, ...prev]); setCreateBoardModalOpen(false); setNewBoardProjectId(''); setNewBoardTitle(''); setCurrentTool('select');
   }
   function exportBoardJSON() { if (!board) return; const dataStr = 'data:text/json;charset=utf-8,' + encodeURIComponent(JSON.stringify(board, null, 2)); const a = document.createElement('a'); a.setAttribute('href', dataStr); a.setAttribute('download', `${board.title.replace(/\s+/g, '_')}.json`); document.body.appendChild(a); a.click(); a.remove(); }
   function renderOutline() { if (!board) return null; const entries = [...board.groups.map((g) => ({ id: g.id, label: g.title, tag: 'กลุ่ม', x: g.x, y: g.y })), ...board.items.map((i) => ({ id: i.id, label: i.text || i.type.toUpperCase(), tag: i.type, x: i.x, y: i.y }))]; return <div className="board-outline-list">{entries.map((ent) => (<button key={ent.id} type="button" className="board-outline-entry"><span className="board-outline-label">{ent.label}</span><span className="board-outline-tag">{ent.tag}</span></button>))}</div>; }
   function renderComments() { if (!board) return null; return board.comments.map((c, idx) => (<div key={idx} className="board-comment-entry"><div className="board-comment-meta"><span className="board-comment-author">{c.author}</span><span className="board-comment-time">{c.time}</span></div><p className="board-comment-text">{c.text}</p></div>)); }
   function submitBoardComment(e) {
-    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return false; e.preventDefault(); if (!canEditBoard(boardStateRef.current, actorId)) return false; const input = document.getElementById('boardCommentInput'); if (!input) return false; const text = input.value.trim(); if (!text || !board) return false; const comments = [...board.comments, { author: 'ME (คุณ)', text, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]; const next = touchBoard({ ...boardStateRef.current, comments }); if (!saveCurrentBoard(next)) return false; setBoard(next); input.value = ''; return true; }
+    if (!canEditBoard(boardStateRef.current, actorIdRef.current)) return false; e.preventDefault(); if (!canEditBoard(boardStateRef.current, actorId)) return false; const input = document.getElementById('boardCommentInput'); if (!input) return false; const text = input.value.trim(); if (!text || !board) return false; const comments = [...board.comments, { author: boardsOnServer ? (viewer?.name || actorId) : 'ME (คุณ)', text, time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }]; const next = touchBoard({ ...boardStateRef.current, comments }); if (!saveCurrentBoard(next)) return false; setBoard(next); input.value = ''; return true; }
   function renderStickerSVG(name) {
     const map = {
       check: (<><circle cx="12" cy="12" r="10" stroke="currentColor" strokeWidth="2.4" fill="none" /><path d="m9 12 2 2 4-4" stroke="currentColor" strokeWidth="2.4" fill="none" /></>),

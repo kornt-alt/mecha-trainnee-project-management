@@ -1,0 +1,14 @@
+{
+  "name": "mecha-project-management-mcp",
+  "version": "0.1.0",
+  "private": true,
+  "description": "MCP server (read-only) for MECHA Project Management — stdio JSON-RPC, no dependencies",
+  "main": "server.js",
+  "bin": { "mecha-pm-mcp": "server.js" },
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": { "node": ">=18" },
+  "author": "Korn Tawonphon",
+  "license": "ISC"
+}

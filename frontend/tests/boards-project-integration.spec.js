@@ -87,7 +87,7 @@ test.describe('Project Workspace — Boards panel', () => {
       await expect(page.getByTestId(`project-board-link-${id}`)).toBeVisible();
     }
     await expect(page.getByTestId('project-board-link-hidden-private')).toHaveCount(0);
-    await expect(page.getByTestId('project-boards-count')).toHaveText('3 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('3');
   });
 
   test('orders boards by updatedAt descending', async ({ page }) => {
@@ -101,7 +101,7 @@ test.describe('Project Workspace — Boards panel', () => {
     await seedBoards(page, [...PROJECT_ONE_BOARDS, OTHER_PROJECT_BOARD, STANDALONE_BOARD]);
     await openWorkspace(page);
 
-    await expect(page.getByTestId('project-boards-count')).toHaveText('3 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('3');
   });
 
   test('shows an empty state when the project has no boards', async ({ page }) => {
@@ -112,7 +112,7 @@ test.describe('Project Workspace — Boards panel', () => {
 
     await expect(page.getByTestId('project-boards-empty')).toBeVisible();
     await expect(page.getByTestId('project-boards-list')).toHaveCount(0);
-    await expect(page.getByTestId('project-boards-count')).toHaveText('0 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('0');
   });
 
   test('opens the board route when a board is clicked', async ({ page }) => {
@@ -140,7 +140,7 @@ test.describe('Project Workspace — Boards panel', () => {
   test('refreshes the board list when the window regains focus', async ({ page }) => {
     await seedBoards(page, PROJECT_ONE_BOARDS);
     await openWorkspace(page);
-    await expect(page.getByTestId('project-boards-count')).toHaveText('3 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('3');
 
     // Simulate another surface (canvas / another tab) adding a board while we were away.
     await page.evaluate(([key, board]) => {
@@ -150,7 +150,7 @@ test.describe('Project Workspace — Boards panel', () => {
 
     await page.evaluate(() => window.dispatchEvent(new Event('focus')));
 
-    await expect(page.getByTestId('project-boards-count')).toHaveText('4 บอร์ด');
+    await expect(page.getByTestId('project-boards-count')).toHaveText('4');
     await expect(page.getByTestId('project-board-link-board-d')).toBeVisible();
   });
 

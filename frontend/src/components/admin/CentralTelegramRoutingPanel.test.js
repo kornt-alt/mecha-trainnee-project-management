@@ -4,7 +4,7 @@ import { createRoot } from 'react-dom/client';
 import CentralTelegramRoutingPanel from './CentralTelegramRoutingPanel';
 import * as routingApi from '../../services/centralTelegramRoutingService';
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.IS_REACT_ACT_ENVIRONMENT = true;
 jest.mock('../../services/centralTelegramRoutingService', () => ({
   createCentralDestination: jest.fn(), disableCentralDestination: jest.fn(), discoverCentralDestinations: jest.fn(),
   listCentralDeliveries: jest.fn(), listCentralDestinations: jest.fn(), listCentralRoutes: jest.fn(), saveCentralRoute: jest.fn(), sendCentralTestMessage: jest.fn(),

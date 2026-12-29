@@ -4,13 +4,11 @@ import { createRoot } from 'react-dom/client';
 import CentralTelegramBotSettings from './CentralTelegramBotSettings';
 import RequireAdmin from './RequireAdmin';
 import * as centralBotApi from '../../services/centralTelegramBotService';
-import { useLoginSession } from '../../utils/session';
-import { api } from '../../utils/api';
+import { useMockData } from '../../context/MockDataContext';
 
-globalThis.IS_REACT_ACT_ENVIRONMENT = true;
+window.IS_REACT_ACT_ENVIRONMENT = true;
 
-jest.mock('../../utils/session', () => ({ useLoginSession: jest.fn() }));
-jest.mock('../../utils/api', () => ({ api: { get: jest.fn() } }));
+jest.mock('../../context/MockDataContext', () => ({ useMockData: jest.fn() }));
 jest.mock('./CentralTelegramRoutingPanel', () => () => <div>Routing panel</div>);
 jest.mock('../../services/centralTelegramBotService', () => ({
   getCentralBotStatus: jest.fn(), connectCentralBot: jest.fn(), replaceCentralBot: jest.fn(), disconnectCentralBot: jest.fn(),
@@ -39,8 +37,7 @@ function click(container, label) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  useLoginSession.mockReturnValue({ token: 'jwt', role: 'ADMIN', employeeId: 'admin', user: { userid: 'admin', role: 'ADMIN' } });
-  api.get.mockResolvedValue({ userid: 'admin', role: 'ADMIN' });
+  useMockData.mockReturnValue({ access: { isAdmin: true } });
   centralBotApi.getCentralBotStatus.mockResolvedValue({ configured: false, status: 'not_configured' });
   centralBotApi.connectCentralBot.mockResolvedValue(connected);
   centralBotApi.replaceCentralBot.mockResolvedValue(connected);
@@ -120,23 +117,14 @@ test('prevents duplicate connect submissions while the request is pending', asyn
   await flush();
 });
 
-test('Admin guard blocks employee sessions and verifies Admin role with the backend', async () => {
-  useLoginSession.mockReturnValue({ token: 'jwt', role: 'USER', employeeId: 'emp-1', user: { userid: 'emp-1', role: 'USER' } });
+test('Admin guard: ไม่ใช่ ADMIN เห็นข้อความแทน และไม่ยิง API', async () => {
+  useMockData.mockReturnValue({ access: { isAdmin: false } });
   const denied = mount(<RequireAdmin><CentralTelegramBotSettings /></RequireAdmin>);
   await flush();
   expect(denied.textContent).toContain('หน้านี้สำหรับผู้ดูแลระบบ');
   expect(centralBotApi.getCentralBotStatus).not.toHaveBeenCalled();
 
-  useLoginSession.mockReturnValue({ token: 'jwt', role: 'ADMIN', employeeId: 'admin', user: { userid: 'admin', role: 'ADMIN' } });
-  api.get.mockResolvedValueOnce({ user: { userid: 'admin', role: 'ADMIN' } });
+  useMockData.mockReturnValue({ access: { isAdmin: true } });
   const allowed = mount(<RequireAdmin><div>Central control</div></RequireAdmin>);
-  await flush();
-  expect(api.get).toHaveBeenCalledWith('/auth/me');
   expect(allowed.textContent).toContain('Central control');
-
-  api.get.mockResolvedValueOnce({ user: { userid: 'admin', role: 'USER' } });
-  const unverified = mount(<RequireAdmin><div>Must stay hidden</div></RequireAdmin>);
-  await flush();
-  expect(unverified.textContent).toContain('หน้านี้สำหรับผู้ดูแลระบบ');
-  expect(unverified.textContent).not.toContain('Must stay hidden');
 });

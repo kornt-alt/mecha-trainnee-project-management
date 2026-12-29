@@ -12,13 +12,8 @@ frontend/div,${JSON.stringify(title)})`)),"APP",JSON.stringify(await a.evaluate(
 
 CHANGELOG.md
 CLAUDE.md
-/frontend/build/asset-manifest.json
-/frontend/build/index.html
-# Private operational credentials; loaded only by their explicit commands.
-.env.migration
-.env.seed
-.env.legacy-local
-backend/.env.user-admin
-/backend/.env.migration-test
-/backend/.env.migration.rotate-*.tmp
-/backend/.env.migration-test.provision-*.recovery
+
+.env*.local
+
+# ไฟล์แนบที่ผู้ใช้อัปโหลด (UPLOAD_PATH ค่าเริ่ม = ../uploads จาก backend/)
+uploads/
